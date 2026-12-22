@@ -68,7 +68,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-2-checks.md](docs/phase-2-checks.md) says which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far.
+[docs/phase-2-checks.md](docs/phase-2-checks.md) says which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

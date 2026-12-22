@@ -14,7 +14,9 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.Exporter
+import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoSource
 import java.io.IOException
@@ -38,12 +40,11 @@ sealed interface ExportJob {
         override val title = "$name.${container.extension}"
     }
 
-    /** One picture per frame. */
+    /** One picture per frame, numbered from [first] on. */
     data class Pictures(
-        val source: VideoSource, val frames: IntRange, val name: String, val format: PictureFormat = PictureFormat.Png,
+        val frames: List<SourceFrame>, val first: Int, val name: String, val format: PictureFormat = PictureFormat.Png,
     ) : ExportJob {
-        override val title =
-            if (frames.count() == 1) "frame ${frames.first}" else "frames ${frames.first}–${frames.last}"
+        override val title = if (frames.size == 1) "frame $first" else "frames $first–${first + frames.size - 1}"
     }
 }
 
@@ -150,21 +151,31 @@ class ExportManager(private val context: Context) {
     }
 
     private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState {
-        val count = work.frames.count()
-        StillDecoder(work.source).use { decoder ->
+        val count = work.frames.size
+        var decoder: StillDecoder? = null
+        var source: Footage? = null
+        try {
             for ((done, frame) in work.frames.withIndex()) {
+                if (frame.source != source) {
+                    decoder?.close()
+                    decoder = null
+                    source = frame.source
+                    decoder = StillDecoder(frame.source as VideoSource)
+                }
                 if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
-                val name = "%s_frame%06d.%s".format(Locale.ROOT, work.name, frame, work.format.extension)
+                val name = "%s_frame%06d.%s".format(Locale.ROOT, work.name, work.first + done, work.format.extension)
                 val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, work.format.mimeType)
                 created += uri
                 context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
-                    if (work.format == PictureFormat.Png) decoder.savePng(frame, it) else decoder.saveJpeg(frame, it)
+                    if (work.format == PictureFormat.Png) decoder!!.savePng(frame.frame, it) else decoder!!.saveJpeg(frame.frame, it)
                 }
             }
+        } finally {
+            decoder?.close()
         }
         val names = created.map { publish(it) }
         val note = "HDR picture: it may look flat in apps that ignore its color information."
-            .takeIf { work.source.info.isHdr && work.format == PictureFormat.Png }
+            .takeIf { work.frames.any { it.source.info.isHdr } && work.format == PictureFormat.Png }
         val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
         return ExportState.Saved(place, note, created[0], work.format.mimeType)
     }

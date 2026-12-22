@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.graphics.SurfaceTexture
+import android.os.Looper
+import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import androidx.test.core.app.ApplicationProvider
+import java.time.Duration
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The real player with stand-ins for the phone's decoders: they take their time, but produce no picture. */
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [HostParcelFileDescriptor::class])
+class PlaybackTest {
+    @get:Rule(order = 0) val host = HostEngine()
+    @get:Rule(order = 1) val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+
+    private val model by lazy {
+        EditorViewModel(ApplicationProvider.getApplicationContext<App>()).also {
+            it.player.setVideoSurface(Surface(SurfaceTexture(1)))
+        }
+    }
+    private val state get() = model.state.value
+    private val draft get() = state.draft!!
+
+    private fun waitFor(what: String, each: () -> Unit = {}, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 12_000
+        while (!condition()) {
+            assertTrue("Timed out: $what at ${state.draft?.frame}, ${state.message}, ${state.unplayable.size}", System.currentTimeMillis() < end)
+            // No faster than real time, or the decoders fall behind and skip frames.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5))
+            Thread.sleep(5)
+            each()
+        }
+    }
+
+    private fun open(vararg names: String) {
+        model.open(names.map(host::clip))
+        waitFor("opened") { state.opening == null && state.draft != null }
+    }
+
+    /** Plays to the end and returns every frame that was current meanwhile. */
+    private fun play(): List<Int> {
+        val seen = mutableListOf(draft.frame)
+        model.togglePlay()
+        waitFor("end", { if (draft.frame != seen.last()) seen += draft.frame }) { !state.playing }
+        assertEquals(emptySet<Any>(), state.unplayable)
+        return seen
+    }
+
+    @Test
+    fun playsAcrossCutsAndFiles() {
+        open("h264_bf.mp4", "insert.mp4")
+        model.goTo(20); model.setStart(); model.goTo(109); model.setEnd(); model.deleteMarked()
+        assertEquals(listOf(20, 60), draft.timeline.cuts)
+        model.goTo(5)
+        val seen = play()
+        assertEquals("never goes back", seen.sorted(), seen)
+        assertEquals(5, seen.first())
+        assertEquals(draft.timeline.lastFrame, seen.last())
+        // The clock of the test runs in steps of 10 ms and the display follows every 33 ms.
+        assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b - a <= 3 })
+    }
+
+    /** Compares the first picture the player shows with the frame it was asked for, by the file's own clock. */
+    @Test
+    fun startsAtTheFrameOnScreenInEveryKindOfFile() {
+        val wrong = mutableListOf<String>()
+        val names = listOf(
+            "h264_nobf.mp4", "h264_nobf.mkv", "hevc_nobf.ts", "h264_bf.mp4", "h264_bf.ts", "mpeg2_offset.ts", "editlist.mp4", "hevc_bf.mov",
+        )
+        for (name in names) {
+            open(name)
+            for (cut in listOf(false, true)) {
+                if (cut) { model.goTo(0); model.setStart(); model.goTo(9); model.setEnd(); model.deleteMarked() }
+                // The stand-in decoder does not sort B-frames, but nothing comes before a keyframe.
+                val start = if ("nobf" in name) 40 else draft.timeline.keyframeAfter(30)!!
+                model.goTo(start)
+                val shown = AtomicLong(-1)
+                (model.player as ExoPlayer).setVideoFrameMetadataListener { us, _, _, _ -> shown.compareAndSet(-1, us) }
+                model.togglePlay()
+                waitFor("$name playing") { shown.get() >= 0 || state.unplayable.isNotEmpty() }
+                val (source, frame) = draft.timeline.sourceFrame(start)
+                val wanted = source.info.playerOffsetUs + source.index.startUs(frame)
+                if (abs(shown.get() - wanted) > 2000) wrong += "$name cut=$cut: ${shown.get()} instead of $wanted"
+                model.pause()
+            }
+            model.undo()
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+}

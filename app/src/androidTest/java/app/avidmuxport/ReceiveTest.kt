@@ -61,20 +61,29 @@ class ReceiveTest {
     @Test
     fun openWith() {
         val model = send(Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/mp4"))
-        waitFor("video opened") { model.state.value.video?.uri == video }
-        assertEquals(149, model.state.value.range.last)
+        waitFor("video opened") { model.state.value.main?.uri == video }
+        assertEquals(150, model.state.value.draft!!.timeline.frameCount)
     }
 
     @Test
     fun aNewVideoDoesNotReplaceAnEditWithoutAsking() {
         val model = send(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, video))
-        waitFor("video opened") { model.state.value.video != null }
-        val opened = model.state.value.video
+        waitFor("video opened") { model.state.value.draft != null }
+        val opened = model.state.value.main
         instrumentation.runOnMainSync { model.goTo(20); model.setStart() }
         send(Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/mp4"))
         waitFor("question shown") { model.state.value.received == listOf(video) }
-        instrumentation.runOnMainSync { model.answerReceived(false) }
-        assertEquals(20..149, model.state.value.range)
-        assertTrue(opened === model.state.value.video)
+        instrumentation.runOnMainSync { model.answerReceived(EditorViewModel.Received.Ignore) }
+        assertEquals(20..149, model.state.value.draft!!.marked)
+        assertTrue(opened === model.state.value.main)
+    }
+
+    @Test
+    fun severalVideosAreJoined() {
+        val both = arrayListOf(video, video)
+        val model = send(Intent(Intent.ACTION_SEND_MULTIPLE).setType("video/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, both))
+        waitFor("videos opened") { model.state.value.draft != null }
+        assertEquals(listOf(150), model.state.value.draft!!.timeline.cuts)
+        assertEquals("the same file is opened once", 1, model.state.value.videos.size)
     }
 }

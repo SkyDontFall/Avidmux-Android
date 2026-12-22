@@ -35,7 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.FrameIndex
 import app.avidmuxport.engine.Sound
@@ -43,91 +45,80 @@ import app.avidmuxport.engine.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Exports the marked part. */
 @Composable
 fun ExportSheet(
-    video: OpenVideo,
-    range: IntRange,
+    state: EditorState,
+    draft: Draft,
     onExport: (Edit, Container) -> Unit,
     onPictures: (IntRange, PictureFormat) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val source = video.source
-    var container by remember { mutableStateOf(Container.defaultFor(source.info)) }
-    val copy = remember(range) { Edit.losslessTrim(source, range) }
-    val problem = remember(container) { Exporter.copyProblem(source, container) }
-    OptionsSheet("Export", source.info, container, { container = it }, onDismiss) {
+    val marked = draft.marked
+    val segments = remember(draft) { draft.markedSegments }
+    val main = remember(draft) { state.mainOf(segments) }
+    val info = main.source.info
+    var container by remember { mutableStateOf(Container.defaultFor(info)) }
+    OptionsSheet("Export", info, container, { container = it }, onDismiss) {
+        Text(
+            (if (draft.allMarked) "The whole edit" else "The marked part, frames ${marked.first}–${marked.last}") +
+                ": ${formatTime(segments.sumOf { it.durationUs })}" +
+                if (segments.size > 1) " in ${segments.size} segments" else "",
+        )
+        val single = segments.singleOrNull()
+        val copy = remember(segments) { single?.let { Edit.losslessTrim(main.source, it.frames) } }
+        val problem = remember(container) { Exporter.copyProblem(main.source, container) }
         Choice(
-            title = "Lossless trim",
+            title = "Lossless",
             description = "Does not re-encode: picture and sound are copied exactly. Can only cut at keyframes.",
-            problem = problem ?: "This range has no place where the video can be cut cleanly.".takeIf { copy == null },
+            problem = when {
+                problem != null -> problem
+                single == null -> "Only a single segment can be copied so far."
+                copy == null -> "This part has no place where the video can be cut cleanly."
+                else -> null
+            },
             button = "Export without re-encoding",
             onClick = { copy?.let { onExport(it, container) } },
         ) {
-            copy?.let { SnappedTimes(source.index, range, it.segments.single().frames) }
+            if (single != null && copy != null) SnappedTimes(main.source.index, single.frames, copy.segments.single().frames)
         }
         ReencodeChoice(
-            title = "Frame-exact trim",
+            title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
-            edit = remember(range) { Edit.exactTrim(source, range) },
+            edit = remember(segments) { Edit(main.source, segments, ExportMode.Reencode) },
             container = container,
             onExport = { onExport(it, container) },
-        ) { SnappedTimes(source.index, range, range) }
-        val count = range.count()
-        var format by remember { mutableStateOf(PictureFormat.Png) }
-        Choice(
-            title = "Pictures",
-            description = "Saves every frame of the range as a picture, ${source.info.pictureSize(format)}.",
-            problem = ("The range has $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
-                "time; choose a shorter range.").takeIf { count > MAX_PICTURES },
-            button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onPictures(range, format) },
         ) {
-            Chips(PictureFormat.entries, format, { it.label }) { format = it }
-            when {
-                format == PictureFormat.Jpeg -> source.info.jpegLoss?.let { Warning(it) }
-                source.info.isHdr -> Text(
-                    "HDR video: the pictures may look flat in apps that ignore their color information.",
+            val others = segments.map { it.source }.filter { it != main.source }.distinct()
+            if (others.isNotEmpty()) {
+                val silent = info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
+                Text(
+                    "Parts from other videos are fitted into the frame of ${main.name} without cropping." +
+                        if (silent) " Parts without sound will be silent." else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
-    }
-}
-
-/** Confirms where [clip] goes before the video is rendered with it. */
-@Composable
-fun InsertSheet(
-    video: OpenVideo, clip: OpenVideo, frame: Int, onExport: (Edit, Container) -> Unit, onDismiss: () -> Unit,
-) {
-    val index = video.source.index
-    var container by remember { mutableStateOf(Container.defaultFor(video.source.info)) }
-    var atEnd by remember { mutableStateOf(false) }
-    val at = if (atEnd) index.count else frame
-    val edit = remember(at) { Edit.insert(video.source, clip.source, at) }
-    OptionsSheet("Insert clip", video.source.info, container, { container = it }, onDismiss) {
-        if (frame == index.lastFrame) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            FilterChip(!atEnd, { atEnd = false }, { Text("Before the last frame") })
-            FilterChip(atEnd, { atEnd = true }, { Text("After the end") })
-        }
-        ReencodeChoice(
-            title = clip.name,
-            about = "Plays the whole clip, then continues the video.",
-            edit = edit,
-            container = container,
-            onExport = { onExport(it, container) },
+        val count = marked.count()
+        var format by remember { mutableStateOf(PictureFormat.Png) }
+        val sizes = segments.map { it.source.info.pictureSize(format) }.distinct()
+        Choice(
+            title = "Pictures",
+            description = "Saves every marked frame as a picture, " +
+                (sizes.singleOrNull() ?: "each in the size of its video") + ".",
+            problem = ("$count frames are marked. Pictures can be saved for up to $MAX_PICTURES frames at a " +
+                "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
+            button = if (count == 1) "Save 1 picture" else "Save $count pictures",
+            onClick = { onPictures(marked, format) },
         ) {
-            val start = if (atEnd) index.durationUs else index.startUs(frame)
-            Text(
-                "Starts at ${formatTime(start)}" + (if (atEnd) ", after the last frame" else ", in front of frame $frame") +
-                    "\nClip ${formatTime(clip.source.index.durationUs)}, result ${formatTime(edit.durationUs)}",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
-            )
-            val silent = clip.source.info.audio.isEmpty() && video.source.info.audio.isNotEmpty()
-            Text(
-                "The clip is fitted into the video's frame without cropping." +
-                    if (silent) " It has no sound, so that part will be silent." else "",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Chips(PictureFormat.entries, format, { it.label }) { format = it }
+            when {
+                format == PictureFormat.Jpeg -> segments.firstNotNullOfOrNull { it.source.info.jpegLoss }?.let { Warning(it) }
+                segments.any { it.source.info.isHdr } -> Text(
+                    "HDR video: the pictures may look flat in apps that ignore their color information.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 }

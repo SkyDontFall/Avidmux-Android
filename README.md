@@ -48,12 +48,14 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips
     ./gradlew :engine:testDebugUnitTest                   # range and snapping rules
     engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test
+    engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
+    ./gradlew :app:testDebugUnitTest
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
     testclips/push.sh                                     # copies the clips to the phone
     adb shell am instrument -w app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
     adb shell am instrument -w app.avidmuxport.test/androidx.test.runner.AndroidJUnitRunner
 
-`ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video.
+`ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video. On Windows, if your user folder has a space in its name, add `-Dmaven.repo.local=` with a path without spaces to the app's desktop tests.
 
 ## License
 

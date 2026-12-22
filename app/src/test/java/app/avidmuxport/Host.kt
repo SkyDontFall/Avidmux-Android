@@ -68,7 +68,7 @@ class ClipProvider : ContentProvider() {
         MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(uri.lastPathSegment)) }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val file = File(clips, uri.lastPathSegment!!)
+        val file = File(clips, uri.path!!)
         if (!file.exists()) throw FileNotFoundException("missing")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }

@@ -22,7 +22,7 @@ p.add_argument("--jobs", type=int, default=6)
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-OUT.mkdir(exist_ok=True)
+(OUT / "black").mkdir(parents=True, exist_ok=True)
 
 
 def marks(w, h, label="%{frame_num}"):
@@ -109,6 +109,11 @@ clips["size_hlg_1920x1080.mp4"] = (
     + x265("open-gop=0:bframes=3:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
            "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
            "-tag:v", "hvc1", pix="yuv420p10le") + AAC)
+# Frames 40 to 49 and 100 are black. In a folder of their own, as they have no barcode there.
+BLACK = AV + ["-vf", "drawbox=color=black:t=fill:enable='between(n,40,49)+eq(n,100)'"]
+clips["black/h264.mp4"] = BLACK + x264(3) + AAC
+clips["black/hevc10.mkv"] = BLACK + x265("open-gop=1:bframes=4", pix="yuv420p10le") + AAC
+clips["black/fullrange.mp4"] = AV + ["-vf", BLACK[-1] + ",scale=out_range=pc", "-color_range", "pc"] + x264(2) + AAC
 # Made from other clips: a rotation flag, and an edit list that hides frames before the start.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],

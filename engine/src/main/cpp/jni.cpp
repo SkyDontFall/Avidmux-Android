@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "black.h"
 #include "decoder.h"
 #include "grab.h"
 #include "audio.h"
@@ -255,6 +256,11 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
         }
         AndroidBitmap_unlockPixels(env, bitmap);
     });
+}
+
+/** -1 if there is none. */
+JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, jboolean backward, jobject progress) {
+    return guard(env, [&] { return jint(findBlack(*sourceAt(source), first, last, backward, progressFrom(env, progress))); });
 }
 
 /** Writes one frame as PNG to an empty file. */

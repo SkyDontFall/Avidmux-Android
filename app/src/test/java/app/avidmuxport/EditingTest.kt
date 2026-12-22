@@ -15,9 +15,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.IdlingPolicies
 import java.io.File
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +33,9 @@ import org.robolectric.annotation.Config
 class EditingTest {
     @get:Rule(order = 0) val host = HostEngine()
     @get:Rule(order = 1) val screen = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun failSoon() = IdlingPolicies.setMasterPolicyTimeout(10, TimeUnit.SECONDS)
 
     private val model get() = ViewModelProvider(screen.activity)[EditorViewModel::class.java]
     private val state get() = model.state.value
@@ -226,5 +232,64 @@ class EditingTest {
         screen.waitForIdle()
         picture("export")
         screen.onNodeWithText("The marked part, frames 100–180", substring = true).assertExists()
+    }
+
+    private fun goTo(item: String) {
+        screen.onNodeWithText("Go to…").performScrollTo().performClick()
+        choose(item)
+    }
+
+    @Test
+    fun movingAround() {
+        open("h264_bf.mp4")
+        press("Forward 2 s")
+        assertEquals(50, draft.frame)
+        press("Forward 60 s")
+        assertEquals(149, draft.frame)
+        press("Back 1 s")
+        assertEquals(124, draft.frame)
+        press("Back 4 s")
+        assertEquals(24, draft.frame)
+        mark(30..59)
+        press("Delete marked part")
+        mark(10..99)
+        goTo("First frame")
+        assertEquals(0, draft.frame)
+        goTo("Next cut")
+        assertEquals(30, draft.frame)
+        goTo("End marker")
+        assertEquals(99, draft.frame)
+        goTo("Previous cut")
+        assertEquals(30, draft.frame)
+        goTo("Start marker")
+        assertEquals(10, draft.frame)
+        goTo("Last frame")
+        assertEquals(119, draft.frame)
+        // A text field in a dialog never becomes idle in Robolectric, so this leaves out the dialog.
+        model.goToTime(parseTime("0:02.4")!!)
+        assertEquals(60, draft.frame)
+    }
+
+    @Test
+    fun blackFrames() {
+        open("black/h264.mp4", "h264_bf.mp4", "black/hevc10.mkv")
+        goTo("Next black frame")
+        waitFor("first") { draft.frame == 40 }
+        model.goTo(101)
+        goTo("Next black frame")
+        waitFor("in the third file") { draft.frame == 340 }
+        goTo("Previous black frame")
+        waitFor("back in the first file") { draft.frame == 100 && state.searching == null }
+        model.goTo(41)
+        goTo("Previous black frame")
+        waitFor("the one before") { draft.frame == 40 && state.searching == null }
+        goTo("Previous black frame")
+        waitFor("none") { state.message == "There is no black frame before this one." }
+        model.goTo(101)
+        model.findBlack(backward = false)
+        waitFor("searching") { state.searching != null }
+        choose("Cancel")
+        waitFor("stopped") { state.searching == null }
+        assertEquals(101, draft.frame)
     }
 }

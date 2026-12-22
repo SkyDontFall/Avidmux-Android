@@ -17,8 +17,10 @@ import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.whole
 import java.util.concurrent.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -27,7 +29,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class EditorState(
     /** Null until a video is open. */
@@ -39,6 +43,8 @@ data class EditorState(
     /** Every open video that the edit, its undo steps or the clipboard use. */
     val videos: Map<Footage, OpenVideo> = emptyMap(),
     val clipboard: List<Segment> = emptyList(),
+    /** 0..1 while looking for a black frame, else null. */
+    val searching: Float? = null,
     /** 0..1 while files are being read, else null. */
     val opening: Float? = null,
     val picture: Bitmap? = null,
@@ -78,6 +84,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val stills = Stills()
     private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
     private var openJob: Job? = null
+    private var searchJob: Job? = null
 
     private val exports = (app as App).exports
     val exportState: StateFlow<ExportState> = exports.state
@@ -134,6 +141,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun load(uris: List<Uri>, use: (List<Segment>) -> Unit) {
         if (uris.isEmpty()) return
         pause()
+        cancelSearch()
         val before = openJob
         openJob = viewModelScope.launch {
             // It closes what it opened when it ends.
@@ -258,6 +266,44 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun step(frames: Int) {
         state.value.draft?.let { goTo(it.frame + frames) }
+    }
+
+    /** Goes to a time as shown on screen, which is rounded to milliseconds. */
+    fun goToTime(us: Long) = state.value.draft?.let { goTo(it.timeline.frameAt(us + 500)) }
+
+    fun jump(seconds: Int) {
+        // Playing moves on until the button is pressed.
+        pause(showFrame = false)
+        state.value.draft?.run { goToTime(timeline.startUs(frame) + seconds * 1_000_000L) }
+    }
+
+    fun findBlack(backward: Boolean) {
+        pause()
+        val draft = state.value.draft ?: return
+        if (searchJob?.isActive == true) return
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, message = null) }
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    draft.timeline.findBlack(draft.frame, backward) { value ->
+                        _state.update { it.copy(searching = value.toFloat()) }
+                        isActive
+                    }
+                }
+                if (found != null) goTo(found)
+                else _state.update {
+                    it.copy(message = if (backward) "There is no black frame before this one." else "There is no black frame after this one.")
+                }
+            } catch (e: EngineException) {
+                _state.update { it.copy(message = e.message) }
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
+    fun cancelSearch() {
+        searchJob?.cancel()
     }
 
     fun previousKeyframe() = state.value.draft?.run { timeline.keyframeBefore(frame) }?.let(::goTo)

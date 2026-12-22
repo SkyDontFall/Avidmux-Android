@@ -71,11 +71,16 @@ public:
     /** Clockwise rotation a player applies: 0, 90, 180 or 270. */
     int rotation() const;
     int bitDepth() const;
+    /** The H.264 or HEVC parameter sets that apply to this packet. */
+    const std::vector<std::string>& setsAt(int packet) const;
+    /** Whether they are not the same for the whole video, or differ from those in the file header. */
+    bool setsChange() const { return sets_.size() > 1; }
     bool unpackBFrames() const { return unpackBFrames_; }
     bool byteSeek() const { return byteSeek_; }
     const std::unordered_map<int64_t, int>& packetAt() const { return packetAt_; }
 
 private:
+    void noteSets(const AVPacket* pkt, int lengthSize);
     void readPackets(const Progress& progress);
     void orderFrames(const std::vector<int64_t>& order);
     void findCutPoints();
@@ -86,6 +91,7 @@ private:
     bool unpackBFrames_ = false, byteSeek_ = false;
     std::vector<PacketEntry> packets_;
     std::vector<int> frames_, copyStarts_, joinStarts_, copyEnds_;
+    std::vector<std::pair<int, std::vector<std::string>>> sets_;  // from which packet on they apply
     std::unordered_map<int64_t, int> packetAt_;  // file position -> packet index
 };
 

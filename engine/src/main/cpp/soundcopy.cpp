@@ -2,6 +2,7 @@
 #include "soundcopy.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace {
 
@@ -22,6 +23,27 @@ int64_t packetLength(const AVStream* st, const AVPacket* pkt) {
     if (samples <= 0 || par->sample_rate <= 0) return stated;
     const int64_t own = av_rescale(samples, NANO.den, par->sample_rate);
     return stated > own + 2000000 ? stated : own;
+}
+
+/** The size of the ADTS header an AAC packet starts with, or 0. */
+int adtsHeader(const AVPacket* pkt) {
+    const uint8_t* d = pkt->data;
+    if (pkt->size <= 9 || d[0] != 0xFF || (d[1] & 0xF6) != 0xF0) return 0;
+    return d[1] & 1 ? 7 : 9;
+}
+
+const AVCodecParameters* audioTrack(const Source& s, int track) {
+    const AVFormatContext* in = s.format().ctx.get();
+    for (unsigned i = 0; i < in->nb_streams; i++)
+        if (isAudio(in->streams[i]) && track-- == 0) return in->streams[i]->codecpar;
+    return nullptr;
+}
+
+void copyExtradata(AVCodecParameters* to, const AVCodecParameters* from) {
+    to->extradata = static_cast<uint8_t*>(av_mallocz(from->extradata_size + AV_INPUT_BUFFER_PADDING_SIZE));
+    if (!to->extradata) throw std::bad_alloc();
+    memcpy(to->extradata, from->extradata, from->extradata_size);
+    to->extradata_size = from->extradata_size;
 }
 
 }  // namespace
@@ -54,8 +76,9 @@ std::string soundProblem(const Source& source, Container container) {
     return "";
 }
 
-SoundCopy::SoundCopy(Output& out, const Source& model, size_t segmentCount) : out_(out), count_(segmentCount) {
-    const AVFormatContext* in = model.format().ctx.get();
+SoundCopy::SoundCopy(Output& out, const std::vector<std::shared_ptr<const Source>>& sources, size_t segmentCount)
+    : out_(out), count_(segmentCount) {
+    const AVFormatContext* in = sources[0]->format().ctx.get();
     for (unsigned i = 0; i < in->nb_streams; i++) {
         const AVStream* from = in->streams[i];
         if (!isAudio(from)) continue;
@@ -69,6 +92,19 @@ SoundCopy::SoundCopy(Output& out, const Source& model, size_t segmentCount) : ou
         av_dict_copy(&to->metadata, from->metadata, 0);
         av_dict_set(&to->metadata, "encoder", nullptr, 0);
         tracks_.push_back({.to = to});
+        // TS files describe AAC in a header on every packet, others once for the track. When both kinds
+        // come together, the track gets the description and the headers go.
+        if (from->codecpar->codec_id != AV_CODEC_ID_AAC) continue;
+        const AVCodecParameters* described = nullptr;
+        bool bare = false;
+        for (auto& s : sources) {
+            const AVCodecParameters* par = audioTrack(*s, static_cast<int>(tracks_.size()) - 1);
+            if (par && par->extradata_size) described = par;
+            else bare = true;
+        }
+        if (!bare || !described) continue;
+        tracks_.back().stripAdts = true;
+        if (!to->codecpar->extradata_size) copyExtradata(to->codecpar, described);
     }
 }
 
@@ -154,6 +190,7 @@ void SoundCopy::packet(Track& t, const AVStream* from, AVPacket* pkt) {
     t.end = place + length;
     // Padding marks belong to the ends of the original file, not to the middle of this one.
     if (count_ > 1) av_packet_side_data_remove(pkt->side_data, &pkt->side_data_elems, AV_PKT_DATA_SKIP_SAMPLES);
+    if (const int header = t.stripAdts ? adtsHeader(pkt) : 0) pkt->data += header, pkt->size -= header;
     pkt->pts = av_rescale_q(place, NANO, t.to->time_base);
     if (t.lastDts != INT64_MIN) pkt->pts = std::max(pkt->pts, t.lastDts + 1);
     pkt->dts = t.lastDts = pkt->pts;
@@ -173,12 +210,8 @@ std::vector<int64_t> audioPacketHashes(const Source& source, int track) {
     PacketPtr pkt = newPacket();
     for (int index; reader.next(pkt.get(), index); av_packet_unref(pkt.get())) {
         if (pkt->stream_index != stream) continue;
-        const uint8_t* d = pkt->data;
-        int size = pkt->size;
-        const bool adts = in->streams[stream]->codecpar->codec_id == AV_CODEC_ID_AAC && size > 9 && d[0] == 0xFF &&
-                          (d[1] & 0xF6) == 0xF0;
-        const int header = !adts ? 0 : d[1] & 1 ? 7 : 9;
-        hashes.push_back(static_cast<int64_t>(fnv1a(d + header, size - header)));
+        const int header = in->streams[stream]->codecpar->codec_id == AV_CODEC_ID_AAC ? adtsHeader(pkt.get()) : 0;
+        hashes.push_back(static_cast<int64_t>(fnv1a(pkt->data + header, pkt->size - header)));
     }
     return hashes;
 }

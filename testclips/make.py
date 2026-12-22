@@ -22,17 +22,18 @@ p.add_argument("--jobs", type=int, default=6)
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-(OUT / "black").mkdir(parents=True, exist_ok=True)
+for folder in ("black", "pairs"):
+    (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
-def marks(w, h, label="%{frame_num}"):
+def marks(w, h, label="%{frame_num}", first=0):
     font = args.font.replace(":", r"\\:")
     top, bar = h - h // 8, w // 16
     f = [f"drawtext=fontfile={font}:text={label}:fontsize={h // 4}:fontcolor=white:box=1:"
          f"boxcolor=black:x=(w-tw)/2:y=h/4",
          f"drawbox=x=0:y={top}:w=iw:h={h - top}:color=black:t=fill"]
     f += [f"drawbox=x={(k + 2) * bar}:y={top}:w={bar}:h={h - top}:color=white:t=fill:"
-          f"enable='mod(floor(n/{1 << k}),2)'" for k in range(12)]
+          f"enable='mod(floor((n+{first})/{1 << k}),2)'" for k in range(12)]
     return ",".join(f)
 
 
@@ -114,9 +115,35 @@ BLACK = AV + ["-vf", "drawbox=color=black:t=fill:enable='between(n,40,49)+eq(n,1
 clips["black/h264.mp4"] = BLACK + x264(3) + AAC
 clips["black/hevc10.mkv"] = BLACK + x265("open-gop=1:bframes=4", pix="yuv420p10le") + AAC
 clips["black/fullrange.mp4"] = AV + ["-vf", BLACK[-1] + ",scale=out_range=pc", "-color_range", "pc"] + x264(2) + AAC
+# For lossless joins. "same" was made with the settings of "first", "sets" needs other parameter sets, and
+# each "other" differs in the property it is named after. Frame numbers start at 0 and at 1000.
+FIRST = lavfi(f"testsrc2=s=640x360:r=25:d=4,{marks(640, 360)}") + beep(1000, seconds=4)
+PAIR = lavfi(f"testsrc2=s=640x360:r=25:d=4,hue=h=90,{marks(640, 360, 'n%{frame_num}', 1000)}") + beep(1000, seconds=4)
+HVC1 = ["-tag:v", "hvc1"]
+CLOSED = "open-gop=0:bframes=3"
+clips["pairs/h264_first.mp4"] = FIRST + x264(3) + AAC
+clips["pairs/hevc_first.mp4"] = FIRST + x265(CLOSED, *HVC1) + AAC
+for c in ("mp4", "mkv", "ts"):
+    tag = HVC1 if c == "mp4" else []
+    clips[f"pairs/h264_same.{c}"] = PAIR + x264(3) + AAC
+    clips[f"pairs/h264_sets.{c}"] = PAIR + x264(1, params="ref=2:weightp=0:cabac=0") + ["-profile:v", "high"] + AAC
+    clips[f"pairs/hevc_same.{c}"] = PAIR + x265(CLOSED, *tag) + AAC
+    clips[f"pairs/hevc_sets.{c}"] = PAIR + x265("open-gop=0:bframes=2:ctu=32:ref=2:no-sao=1:no-strong-intra-smoothing=1", *tag) + AAC
+clips["pairs/other_size.mp4"] = PAIR + ["-s", "640x352"] + x264(3) + AAC
+clips["pairs/other_format.mp4"] = clips["pairs/hevc_same.mp4"]
+clips["pairs/other_color.mp4"] = PAIR + x264(3, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709") + AAC
+clips["pairs/other_range.mp4"] = PAIR + ["-vf", "scale=out_range=pc", "-color_range", "pc"] + x264(3) + AAC
+clips["pairs/other_depth.mp4"] = PAIR + x264(3, "-pix_fmt", "yuv420p10le") + AAC
+clips["pairs/other_profile.mp4"] = PAIR + x264(3, "-profile:v", "main") + AAC
+clips["pairs/other_shape.mp4"] = PAIR + x264(3) + ["-aspect", "4:3"] + AAC
+clips["pairs/other_rate.mp4"] = PAIR + x264(3) + AAC + ["-ar", "44100"]
+clips["pairs/other_layout.mp4"] = PAIR + x264(3) + AAC + ["-ac", "1"]
+clips["pairs/other_sound.mp4"] = PAIR + x264(3) + ["-c:a", "ac3"]
+clips["pairs/other_number.mp4"] = PAIR + x264(3) + ["-an"]
 # Made from other clips: a rotation flag, and an edit list that hides frames before the start.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
+    "pairs/other_rotation.mp4": ["-display_rotation", "90", "-i", str(OUT / "pairs/h264_same.mp4"), "-c", "copy"],
     "editlist.mp4": ["-ss", "1.48", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
 }
 

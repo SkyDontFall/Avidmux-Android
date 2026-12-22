@@ -423,6 +423,7 @@ private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, m
         state, draft,
         onExport = { edit, container -> sheet = false; model.export(edit, container) },
         onPictures = { frames, format -> sheet = false; model.savePictures(frames, format) },
+        onGoTo = { frame -> sheet = false; model.goTo(frame) },
         onDismiss = { sheet = false },
     )
 }

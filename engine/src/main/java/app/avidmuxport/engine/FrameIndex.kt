@@ -51,6 +51,13 @@ class FrameIndex(
         return start..end
     }
 
+    /** The nearest places before and after where a copy can start, as the first segment or [after] another one. */
+    fun copyStartsAround(frame: Int, after: Boolean): List<Int> = (if (after) joinStarts else copyStarts).around(frame)
+    /** The nearest places before and after where a copy can end. */
+    fun copyEndsAround(frame: Int): List<Int> = copyEnds.around(frame)
+
+    private fun IntArray.around(value: Int) = listOfNotNull(lastAtMost(value), firstAtLeast(value)).distinct()
+
     /** Whether a copy can start here, as the first segment or [after] another one. */
     fun canStartAt(frame: Int, after: Boolean): Boolean = (if (after) joinStarts else copyStarts).binarySearch(frame) >= 0
     fun canJoinAt(frame: Int): Boolean = canStartAt(frame, after = true)

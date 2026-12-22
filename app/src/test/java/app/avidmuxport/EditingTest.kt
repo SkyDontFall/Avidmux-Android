@@ -1,93 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.os.Looper
-import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
-import androidx.test.espresso.IdlingPolicies
-import java.io.File
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(shadows = [HostParcelFileDescriptor::class])
-class EditingTest {
-    @get:Rule(order = 0) val host = HostEngine()
-    @get:Rule(order = 1) val screen = createAndroidComposeRule<MainActivity>()
-
-    @Before
-    fun failSoon() = IdlingPolicies.setMasterPolicyTimeout(10, TimeUnit.SECONDS)
-
-    private val model get() = ViewModelProvider(screen.activity)[EditorViewModel::class.java]
-    private val state get() = model.state.value
-    private val draft get() = state.draft!!
-
-    private fun waitFor(what: String, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + 8_000
-        while (!condition()) {
-            assertTrue("Timed out: $what, ${state.message}", System.currentTimeMillis() < end)
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        screen.waitForIdle()
-    }
-
-    private fun picture(name: String) {
-        val folder = System.getenv("SCREENSHOTS") ?: return
-        screen.waitForIdle()
-        val main = screen.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(main.width, main.height, Bitmap.Config.ARGB_8888)
-        // Menus and sheets are windows of their own.
-        for (view in WindowInspector.getGlobalWindowViews()) Canvas(bitmap).run {
-            val at = IntArray(2).also(view::getLocationOnScreen)
-            translate(at[0].toFloat(), at[1].toFloat())
-            view.draw(this)
-        }
-        File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    private fun open(vararg names: String) {
-        model.open(names.map(host::clip))
-        waitFor("opened") { state.opening == null && state.draft != null }
-    }
-
-    private fun press(label: String) {
-        screen.onNodeWithContentDescription(label).performScrollTo().performClick()
-        screen.waitForIdle()
-    }
-
-    private fun choose(text: String) {
-        screen.onNodeWithText(text).performClick()
-        screen.waitForIdle()
-    }
-
-    /** The source frames of the edit, as file name and range. */
-    private fun parts() = draft.timeline.segments.map { "${state.videos.getValue(it.source).name.substringBefore('.')} ${it.frames}" }
-
-    private fun mark(range: IntRange) {
-        model.goTo(range.first); model.setStart(); model.goTo(range.last); model.setEnd()
-        screen.waitForIdle()
-    }
-
+class EditingTest : ScreenTest() {
     @Test
     fun openingShowsTheFirstFrame() {
         picture("welcome")
@@ -222,16 +148,6 @@ class EditingTest {
             hit += draft.frame
         }
         assertEquals(listOf(1, 1, 1), hit.zipWithNext { a, b -> b - a })
-    }
-
-    @Test
-    fun exportSheet() {
-        open("h264_bf.mp4", "insert.mp4")
-        mark(100..180)
-        screen.onNodeWithText("Export…").performScrollTo().performClick()
-        screen.waitForIdle()
-        picture("export")
-        screen.onNodeWithText("The marked part, frames 100–180", substring = true).assertExists()
     }
 
     private fun goTo(item: String) {

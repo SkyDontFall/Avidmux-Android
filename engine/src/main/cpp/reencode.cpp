@@ -245,7 +245,7 @@ public:
         }
         for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last);
         out_.requireSpace(static_cast<int64_t>(video_->bit_rate / 8. * total_));
-        if (keepSound_) sound_ = std::make_unique<SoundCopy>(out_, main_, segments_.size());
+        if (keepSound_) sound_ = std::make_unique<SoundCopy>(out_, std::vector{segments_[0].source}, segments_.size());
         else openAudio();
         copyMetadata(mux(), main_.format().ctx.get());
         out_.start();

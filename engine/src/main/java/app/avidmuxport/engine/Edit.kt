@@ -72,6 +72,29 @@ object Exporter {
     fun copyProblem(source: VideoSource, container: Container): String? =
         Native.copyProblem(source.handle, container.ordinal).ifEmpty { null }
 
+    /**
+     * Why copying cannot join these segments, or null if it can. Where they are cut is up to [CopyPlan].
+     * [nameOf] names a video in the message. Reads from the files.
+     */
+    fun joinProblem(segments: List<Segment>, container: Container, nameOf: (Footage) -> String): String? {
+        val sources = segments.map { it.source as VideoSource }.distinct()
+        for (s in sources) {
+            copyProblem(s, container)?.let { return if (sources.size == 1) it else "${nameOf(s)}: $it" }
+            val difference = Native.joinProblem(sources[0].handle, s.handle)
+            if (difference.isNotEmpty())
+                return "${nameOf(s)} cannot follow ${nameOf(sources[0])} without re-encoding: $difference."
+        }
+        if (segments.size > 1) for (s in sources) if (s.info.audio.isNotEmpty())
+            Native.soundProblem(s.handle, container.ordinal).ifEmpty { null }?.let { return it }
+        return null
+    }
+
+    /** Whether the segments were encoded so differently that some players may fail at the cuts between them. */
+    fun isRiskyJoin(segments: List<Segment>): Boolean {
+        val sources = segments.map { it.source as VideoSource }.distinct()
+        return sources.any { Native.needsSetsInStream(sources[0].handle, it.handle) }
+    }
+
     /** Why re-encoding these segments cannot keep the original sound, or null if it can. Reads from the file. */
     fun originalSoundProblem(edit: Edit, container: Container): String? = when {
         edit.segments.any { it.source != edit.main } -> "The parts come from different videos, so their sound has to be converted to match."

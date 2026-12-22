@@ -7,6 +7,7 @@ import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
@@ -14,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +30,10 @@ import org.robolectric.annotation.Config
 class PlaybackTest {
     @get:Rule(order = 0) val host = HostEngine()
     @get:Rule(order = 1) val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+
+    /** An earlier test in this process may have found no decoders, which the player remembers. */
+    @Before
+    fun forgetDecoders() = MediaCodecUtil.clearDecoderInfoCache()
 
     private val model by lazy {
         EditorViewModel(ApplicationProvider.getApplicationContext<App>()).also {

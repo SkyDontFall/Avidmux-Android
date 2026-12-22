@@ -13,6 +13,7 @@
 #include "decoder.h"
 #include "grab.h"
 #include "audio.h"
+#include "join.h"
 #include "reencode.h"
 #include "remux.h"
 #include "render.h"
@@ -285,6 +286,13 @@ JNI(jstring, copyProblem)(JNIEnv* env, jobject, jlong source, jint container) {
         return env->NewStringUTF(
             copyProblem(*sourceAt(source), static_cast<Container>(container)).c_str());
     });
+}
+
+JNI(jstring, joinProblem)(JNIEnv* env, jobject, jlong first, jlong other) {
+    return guard(env, [&] { return env->NewStringUTF(joinProblem(*sourceAt(first), *sourceAt(other)).c_str()); });
+}
+JNI(jboolean, needsSetsInStream)(JNIEnv* env, jobject, jlong first, jlong other) {
+    return guard(env, [&] { return jboolean(needsSetsInStream(*sourceAt(first), *sourceAt(other))); });
 }
 
 /** ranges holds first and last frame of each segment in turn. */

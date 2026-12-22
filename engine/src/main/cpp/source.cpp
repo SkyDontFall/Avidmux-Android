@@ -299,7 +299,15 @@ void Source::findCutPoints() {
                         (packets_[j].flags & PacketEntry::Reference) &&
                         video()->codecpar->codec_id == AV_CODEC_ID_H264)
                         safe = false;
-                if (safe || p.frame == 0) copyStarts_.push_back(p.frame);
+                if (safe || p.frame == 0) {
+                    copyStarts_.push_back(p.frame);
+                    // In H.264 and HEVC the numbering of pictures carries on across keyframes that are
+                    // not IDR, and would not fit another segment's. An HEVC end of sequence before
+                    // the join is no way out: it makes decoders drop frames they still hold back.
+                    const AVCodecID codec = video()->codecpar->codec_id;
+                    if ((p.flags & PacketEntry::Clean) || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC))
+                        joinStarts_.push_back(p.frame);
+                }
             }
         }
         if (p.frame >= 0 && !(p.flags & PacketEntry::SecondField)) {
@@ -336,7 +344,22 @@ bool PacketReader::readRaw(AVPacket* pkt) {
     return true;
 }
 
+void PacketReader::skipVideo() {
+    if (strncmp(format_.ctx->iformat->name, "mov", 3)) return;
+    pending_.reset();
+    format_.videoStream()->discard = AVDISCARD_ALL;
+}
+
+int readFrom(const Source& s, int target) {
+    const int64_t margin = av_rescale_q(3, {1, 1}, s.video()->time_base);
+    const auto& p = s.packets();
+    int i = target;
+    while (i > 0 && (p[i].dts > p[target].dts - margin || !p[i].startable())) i--;
+    return i;
+}
+
 void PacketReader::seek(int target) {
+    format_.videoStream()->discard = AVDISCARD_DEFAULT;
     const auto& packets = source_.packets();
     const auto& known = source_.packetAt();
     // Land on a packet whose file position identifies it.

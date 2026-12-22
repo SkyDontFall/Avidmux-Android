@@ -2,8 +2,12 @@
 #pragma once
 #include "source.h"
 
-/** Decodes a track of a test clip and returns when each beep starts, in seconds. */
-inline std::vector<double> beepTimes(const Source& s, int track) {
+/**
+ * Decodes a track of a test clip and returns when each beep starts, in seconds. Louder parts less than
+ * gap apart count as one beep. With continuous, times come from counting samples after the first one,
+ * like a player that ignores small gaps would.
+ */
+inline std::vector<double> beepTimes(const Source& s, int track, double gap = 0.3, bool continuous = false) {
     Format f = s.open();
     int stream = -1;
     for (unsigned i = 0, n = 0; i < f.ctx->nb_streams; i++)
@@ -18,7 +22,7 @@ inline std::vector<double> beepTimes(const Source& s, int track) {
     check(avcodec_open2(c.get(), codec, nullptr), "audio");
     PacketPtr p = newPacket();
     FramePtr fr = newFrame();
-    double lastLoud = -9;
+    double lastLoud = -9, next = -1e9;
     bool eof = false;
     while (true) {
         int err = avcodec_receive_frame(c.get(), fr.get());
@@ -30,14 +34,16 @@ inline std::vector<double> beepTimes(const Source& s, int track) {
             continue;
         }
         if (err < 0) break;
-        const double t0 = fr->best_effort_timestamp * av_q2d(st->time_base);
+        double t0 = fr->best_effort_timestamp * av_q2d(st->time_base);
+        if (continuous && next > -1e8) t0 = next;
+        next = t0 + double(fr->nb_samples) / fr->sample_rate;
         for (int i = 0; i < fr->nb_samples; i++) {
             double v = 0;
             if (fr->format == AV_SAMPLE_FMT_FLTP) v = reinterpret_cast<float*>(fr->data[0])[i];
             else if (fr->format == AV_SAMPLE_FMT_S16P) v = reinterpret_cast<int16_t*>(fr->data[0])[i] / 32768.;
             const double t = t0 + double(i) / fr->sample_rate;
             if (std::abs(v) > 0.1) {
-                if (t - lastLoud > 0.3) beeps.push_back(t);
+                if (t - lastLoud > gap) beeps.push_back(t);
                 lastLoud = t;
             }
         }

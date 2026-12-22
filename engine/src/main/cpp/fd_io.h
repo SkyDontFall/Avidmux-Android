@@ -16,6 +16,11 @@ public:
 
     AVIOContext* context() const { return avio_; }
     int64_t size() const;
+    int fd() const { return fd_; }
+    /** Bytes the app may still write to this file's storage, or -1 if unknown. */
+    int64_t freeSpace() const;
+    /** Called with the position before each read. An FFmpeg error code instead of 0 makes the read fail. */
+    void onRead(std::function<int(int64_t)> f) { onRead_ = std::move(f); }
 
 private:
     static int read(void* self, uint8_t* buf, int size);
@@ -24,5 +29,6 @@ private:
 
     int fd_;
     int64_t pos_ = 0;
+    std::function<int(int64_t)> onRead_;
     AVIOContext* avio_ = nullptr;
 };

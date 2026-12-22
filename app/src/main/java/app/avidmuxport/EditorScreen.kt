@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -73,6 +74,10 @@ fun EditorScreen(model: EditorViewModel) {
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
     val onAbout = { about = true }
+    if (state.received.isNotEmpty()) Question(
+        "Open the new video?", "Your current edit will be lost.", "Open",
+        { model.answerReceived(true) }, { model.answerReceived(false) },
+    )
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         if (wide) {
@@ -112,7 +117,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
             }
         }
         IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
-        if (state.video != null) OpenButton(model::open) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
+        if (state.video != null) OpenButton({ model.receive(listOf(it)) }) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
     }
 }
 
@@ -283,7 +288,7 @@ private fun ExportButtons(state: EditorState, video: OpenVideo, export: ExportSt
     var sheet by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(model::saveCurrentFrame, Modifier.weight(1f), enabled = idle) { Text("Save frame") }
+        SaveFrameButton(video, idle, Modifier.weight(1f)) { model.pause(); model.savePictures(state.frame..state.frame, it) }
         Button({ model.pause(); sheet = true }, Modifier.weight(1f), enabled = idle) { Text("Export…") }
     }
     OpenButton(model::openClip) { onClick ->
@@ -293,10 +298,39 @@ private fun ExportButtons(state: EditorState, video: OpenVideo, export: ExportSt
     if (sheet) ExportSheet(
         video, state.range,
         onExport = { edit, container -> sheet = false; model.export(edit, container) },
-        onPictures = { sheet = false; model.savePictures(it) },
+        onPictures = { frames, format -> sheet = false; model.savePictures(frames, format) },
         onDismiss = { sheet = false },
     )
 }
+
+@Composable
+private fun SaveFrameButton(video: OpenVideo, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val loss = video.source.info.jpegLoss
+    Box(modifier) {
+        FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), enabled) { Text("Save frame") }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("PNG, exact") }, onClick = { menu = false; onSave(PictureFormat.Png) })
+            DropdownMenuItem(text = { Text("JPEG, smaller file") }, onClick = {
+                menu = false
+                if (loss == null) onSave(PictureFormat.Jpeg) else asking = true
+            })
+        }
+    }
+    if (asking && loss != null) Question(
+        "Save as JPEG?", loss, "Save JPEG", { asking = false; onSave(PictureFormat.Jpeg) }, { asking = false },
+    )
+}
+
+@Composable
+fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(
+    onDismissRequest = onNo,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { TextButton(onYes) { Text(yes) } },
+    dismissButton = { TextButton(onNo) { Text("Cancel") } },
+)
 
 @Composable
 private fun Step(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {

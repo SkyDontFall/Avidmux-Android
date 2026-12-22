@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,6 +38,7 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.FrameIndex
+import app.avidmuxport.engine.Sound
 import app.avidmuxport.engine.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,7 +48,7 @@ fun ExportSheet(
     video: OpenVideo,
     range: IntRange,
     onExport: (Edit, Container) -> Unit,
-    onPictures: (IntRange) -> Unit,
+    onPictures: (IntRange, PictureFormat) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val source = video.source
@@ -69,21 +69,27 @@ fun ExportSheet(
             title = "Frame-exact trim",
             about = "Keeps exactly the frames you chose.",
             edit = remember(range) { Edit.exactTrim(source, range) },
+            container = container,
             onExport = { onExport(it, container) },
         ) { SnappedTimes(source.index, range, range) }
         val count = range.count()
+        var format by remember { mutableStateOf(PictureFormat.Png) }
         Choice(
             title = "Pictures",
-            description = "Saves every frame of the range as a PNG, ${source.info.pictureSize}.",
+            description = "Saves every frame of the range as a picture, ${source.info.pictureSize(format)}.",
             problem = ("The range has $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; choose a shorter range.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onPictures(range) },
+            onClick = { onPictures(range, format) },
         ) {
-            if (source.info.isHdr) Text(
-                "HDR video: the pictures may look flat in apps that ignore their color information.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Chips(PictureFormat.entries, format, { it.label }) { format = it }
+            when {
+                format == PictureFormat.Jpeg -> source.info.jpegLoss?.let { Warning(it) }
+                source.info.isHdr -> Text(
+                    "HDR video: the pictures may look flat in apps that ignore their color information.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 }
@@ -107,6 +113,7 @@ fun InsertSheet(
             title = clip.name,
             about = "Plays the whole clip, then continues the video.",
             edit = edit,
+            container = container,
             onExport = { onExport(it, container) },
         ) {
             val start = if (atEnd) index.durationUs else index.startUs(frame)
@@ -141,7 +148,7 @@ private fun OptionsSheet(
             Text(title, style = MaterialTheme.typography.titleLarge)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text("File type")
-                Container.entries.forEach { FilterChip(it == container, { onContainer(it) }, { Text(it.label) }) }
+                Chips(Container.entries, container, { it.label }, onContainer)
             }
             if (info.otherTracks > 0) Text(
                 "Subtitles and other extra tracks in this file will not be exported.",
@@ -152,47 +159,82 @@ private fun OptionsSheet(
     }
 }
 
+@Composable
+fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) =
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        all.forEach { FilterChip(it == chosen, { onChoose(it) }, { Text(label(it)) }) }
+    }
+
+@Composable
+private fun Warning(text: String) =
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+
 /** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
 private class Reencoding(val codec: String, val warnings: List<String>)
 
+/** [problem] says why the original sound cannot be kept. */
+private class SoundPlan(val problem: String?)
+
 @Composable
 private fun ReencodeChoice(
-    title: String, about: String, edit: Edit, onExport: (Edit) -> Unit, details: @Composable () -> Unit,
+    title: String, about: String, edit: Edit, container: Container, onExport: (Edit) -> Unit,
+    details: @Composable () -> Unit,
 ) {
     val plan by produceState<Reencoding?>(null, edit) {
         value = withContext(Dispatchers.Default) { Reencoding(Exporter.reencodedAs(edit.main), Exporter.reencodeWarnings(edit)) }
     }
+    val soundPlan by produceState<SoundPlan?>(null, edit, container) {
+        value = null
+        value = withContext(Dispatchers.IO) { SoundPlan(Exporter.originalSoundProblem(edit, container)) }
+    }
+    var wanted by remember { mutableStateOf(Sound.Original) }
+    val sound = if (soundPlan?.problem == null) wanted else Sound.Aac
+    val hasSound = edit.segments.any { it.source.info.audio.isNotEmpty() }
     var asking by remember { mutableStateOf(false) }
     val warnings = plan?.warnings.orEmpty()
+    val export = { onExport(edit.copy(sound = sound)) }
     Choice(
         title = title,
-        description = "$about Re-encodes picture and sound" + plan?.let { " to ${it.codec} and AAC" }.orEmpty() +
+        description = "$about Re-encodes the picture" + plan?.let { " to ${it.codec}" }.orEmpty() +
             ", which takes longer and loses a little quality.",
         problem = null,
-        ready = plan != null,
+        ready = plan != null && soundPlan != null,
         button = "Re-encode and export",
-        onClick = { if (warnings.isEmpty()) onExport(edit) else asking = true },
+        onClick = { if (warnings.isEmpty()) export() else asking = true },
     ) {
         details()
-        warnings.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        if (hasSound) {
+            val problem = soundPlan?.problem
+            if (problem == null) {
+                Chips(Sound.entries, sound, { it.label }) { wanted = it }
+                if (sound == Sound.Original) Text(
+                    "The original sound can only be cut between its packets, so it may start or stop up to 50 ms from the picture.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else Text("The sound will be converted to AAC. $problem", style = MaterialTheme.typography.bodyMedium)
+        }
+        warnings.forEach { Warning(it) }
     }
-    if (asking) QualityWarning(warnings, { asking = false; onExport(edit) }, { asking = false })
+    if (asking) Question(
+        "The result will differ", warnings.joinToString("\n\n"), "Export anyway", { asking = false; export() }, { asking = false },
+    )
 }
-
-@Composable
-private fun QualityWarning(warnings: List<String>, onAccept: () -> Unit, onCancel: () -> Unit) = AlertDialog(
-    onDismissRequest = onCancel,
-    title = { Text("The result will differ") },
-    text = { Text(warnings.joinToString("\n\n")) },
-    confirmButton = { TextButton(onAccept) { Text("Export anyway") } },
-    dismissButton = { TextButton(onCancel) { Text("Cancel") } },
-)
 
 private const val MAX_PICTURES = 300
 
-private val VideoInfo.pictureSize: String
-    get() = (if (rotation % 180 == 0) "$width×$height" else "$height×$width") +
-        if (bitDepth > 8) ", 16 bits per channel" else ", 8 bits per channel"
+private fun VideoInfo.pictureSize(format: PictureFormat): String =
+    (if (rotation % 180 == 0) "$width×$height" else "$height×$width") +
+        if (bitDepth > 8 && format == PictureFormat.Png) ", 16 bits per channel" else ", 8 bits per channel"
+
+/** What a JPEG of this video cannot hold, or null when nothing is missing. */
+val VideoInfo.jpegLoss: String?
+    get() = when {
+        isHdr -> "JPEG cannot hold this HDR video's $bitDepth-bit brightness range. The picture is reduced to 8 bits " +
+            "without converting its brightness, so it will look flat and pale. PNG keeps everything."
+        bitDepth > 8 -> "JPEG holds 8 bits per channel and this video has $bitDepth, so smooth areas such as skies may " +
+            "show bands. PNG keeps everything."
+        else -> null
+    }
 
 @Composable
 private fun Choice(

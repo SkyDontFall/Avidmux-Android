@@ -41,9 +41,10 @@ static std::string compareTimes(const Source& s, int a, const Source& r, int fro
     return "";
 }
 
-static std::shared_ptr<Source> run(const Source& main, const std::vector<Segment>& segs, Container c, const std::string& tmp) {
+static std::shared_ptr<Source> run(const Source& main, const std::vector<Segment>& segs, Container c, const std::string& tmp,
+                                   bool keepSound = false) {
     int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-    reencodeSegments(main, segs, c, out, nullptr);
+    reencodeSegments(main, segs, keepSound, c, out, nullptr);
     auto r = std::make_shared<Source>(out, nullptr);
     close(out);
     return r;

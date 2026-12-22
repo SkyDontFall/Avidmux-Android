@@ -1,148 +1,184 @@
-# Task: build a small, fully working Android video editor
+# Task: Phase 2, real editing
 
-Build a native Android app in this folder that does the four operations below, and nothing else.
-It is inspired by Avidemux's copy-or-re-encode model. It is a new app, not a port.
+Extend the working Android video editor in this folder from single trims and inserts to editing a list
+of segments. The app follows Avidemux's copy-or-re-encode model. It is a new app, not a code port.
 
-## License
+Build only what this file asks for. `ROADMAP.md` shows what comes later. The Phase 1 brief is in git
+history (`git show c87843e:BUILD_PROMPT.md`).
 
-The app is open source under **GPL-3.0-or-later** (version 3 because the AndroidX libraries are
-Apache-2.0, which is not compatible with GPL-2). Add a `LICENSE` file, license notices for every
-dependency, and check that each new dependency is GPL-3 compatible. Avidemux may be read as a
-reference. If any of its code is reused, first confirm that file's license allows GPL-3, keep its
-copyright notices and say which files came from it.
+## What exists already: keep it working
 
-## The four features
+| Feature | Rule that must not change |
+|---|---|
+| Lossless trim | Only allows clean cuts, snaps to them and shows the snapped times before export |
+| Frame-exact trim | Keeps exactly the chosen frames, first and last included |
+| Insert with re-encode | Fits a clip of any size into the main video's frame without cropping |
+| Frame grab | Exact frame as PNG at source size and bit depth, up to 300 frames at a time |
+| Background export | Foreground service with progress and cancel; nothing half-finished is left behind |
 
-1. **Lossless trim.** Keep a chosen range without re-encoding video or audio. Start and end snap to
-   keyframes. Show the snapped times BEFORE the user exports.
-2. **Frame-exact trim (re-encode).** Keep exactly the frames from the chosen start frame to the chosen
-   end frame, inclusive.
-3. **Insert anywhere (re-encode).** Insert a second video at any frame of the main video and re-render.
-4. **Frame grab.** Save the current frame, or every frame in a short selected range, as PNG at the
-   source resolution and bit depth.
+Also in place: the FFmpeg 9.1 build script, the frame index, exact still previews, ExoPlayer playback,
+quality warnings and the license screen. All Phase 1 tests must still pass at the end of every milestone.
 
-Out of scope: filters, transitions, text, multi-track timeline, undo history, scripting, accounts,
-ads, analytics, network access.
+`Edit` in the engine already holds a list of segments, and both exporters loop over it. Two things
+still assume one file: `copySegments` refuses segments from different sources, and the player only plays
+the original file.
+
+## Features to build
+
+### 1. Fixes to what exists
+
+- **MP4 index at the start.** Write the `moov` atom before the media data, so a video can start playing
+  while it downloads. FFmpeg's `faststart` reopens the output by name, which does not work with our file
+  descriptor I/O as it stands; supply an `io_open` callback or do the move ourselves. It must respect
+  cancel, show progress and check for enough free space. Remove the README limitation afterwards.
+- **Copy audio in frame-exact exports.** When every segment comes from the same source and the container
+  accepts the audio codecs, offer "Keep original sound" (default) or "Convert to AAC". Copied audio can
+  only be cut at packet edges; keep the error under 50 ms at every cut. Otherwise use AAC and say why.
+- **Markers in the wrong order.** Setting the start after the end, or the end before the start, swaps
+  the two markers instead of shrinking the range to one frame.
+- **JPEG frame grab.** Offer JPEG next to PNG, for one frame or a range. PNG stays the default. JPEG is
+  8-bit; for deeper or HDR sources, say what is lost before saving.
+- **"Open with" and Share.** Accept videos through `ACTION_VIEW` and `ACTION_SEND`, and several through
+  `ACTION_SEND_MULTIPLE`. Never discard unsaved edits without asking.
+
+### 2. Timeline editing
+
+- Show the segments as a timeline. The start and end markers now select a part of the edited result.
+- Cut, copy, paste, delete, reorder, and "keep only the selection" (the old trim).
+- Append one or several files, chosen together in the file picker.
+- Insert a file or the clipboard at any frame.
+- Undo, redo and reset to source. Removing the whole video is refused.
+- Zoom and pan the timeline, so single frames can be hit by finger in a long video.
+- Play the edited result with sound, across cuts and across files. Still frames remain the exact
+  reference. If the phone cannot play a source, editing still works.
+
+### 3. Navigation
+
+- First and last frame, go to a typed time, jumps of 1, 2, 4 and 60 seconds.
+- Go to start marker, end marker, previous and next cut point.
+- Previous and next black frame, with progress and cancel.
+
+### 4. Lossless export of many segments
+
+- Copy mode works for any segment list whose cuts are all clean. For each cut that is not, show where it
+  is and offer to move it to the nearest clean point. Never move a cut without showing it.
+- **Lossless insert and append,** in this order:
+  1. *Identical* codec, resolution, rotation, codec configuration (SPS/PPS, plus VPS for HEVC), color
+     info and audio format: plain copy. Finish and test this case first.
+  2. *Same* H.264/HEVC codec, profile, bit depth, resolution, rotation, color and audio format, but
+     *different parameter sets*: copy, writing each segment's parameter sets in-band at its first
+     keyframe (including when switching back), with the correct codec tag (`avc3`/`hev1` in MP4). Verify
+     that the output decodes fully on the phone, and warn that some players may not handle it.
+  3. Anything else: refuse, name the property that differs and offer re-encoding.
+
+### 5. Projects
+
+- Save and reopen a project: sources, segments, markers and export choices. Use a versioned format that
+  refers to frames by index and to sources by URI, name, size and frame count.
+- Take persistable read permission for picked files. Shared files often give only temporary access; say
+  so when saving. If a source is missing or has changed, ask the user to locate it. Never guess.
+- Recover the session after a crash or after Android kills the app.
+- Recent files and projects, with a way to clear the list.
+- A diagnostic log the user can share from the information screen: app version, phone model, codecs,
+  errors. No file names, paths, locations or media content. Nothing is sent unless the user shares it.
+
+### 6. Smart cut (experiment)
+
+Frame-exact trim that re-encodes only the frames around each cut and copies the rest. The phone's encoder
+may not produce a stream that fits the source, so prototype it for H.264 first and test on several
+phones. Ship it only if the result decodes without errors on all of them. If it fails, write down what
+failed and leave it out; Phase 2 can still be finished.
+
+## Out of scope for this phase
+
+Audio editing, new formats and encoder settings, filters and HDR conversion, batch work (see
+`ROADMAP.md`). Also scripting, accounts, ads, analytics and network access. Text stays in English.
 
 ## Stack
 
-- **App:** Kotlin, Jetpack Compose, Material 3. Single activity, ViewModel + StateFlow.
-- Gradle Kotlin DSL with a version catalog. minSdk 29, latest stable compile/target SDK.
-- **Engine:** FFmpeg libraries (libavformat, libavcodec, libavfilter, libavutil, libswscale,
-  libswresample), called from a small C/C++ layer through JNI. Do not shell out to an ffmpeg binary.
-- **Playback only:** AndroidX Media3 ExoPlayer, latest stable release.
-- Storage Access Framework for input (video picker and file picker, so MKV/AVI/TS are selectable);
-  MediaStore for output (Movies/ and Pictures/). Hand files to native code as file descriptors. Every
-  input must be seekable.
-
-## Building FFmpeg
-
-- Build from the official FFmpeg source, latest stable release (9.1 as of December 2026; check
-  ffmpeg.org). Verify the download's signature or checksum. No third-party prebuilt binaries, and no
-  FFmpegKit or its forks.
-- Cross-compile with the Android NDK (r28 or newer). Use WSL2 with the Linux NDK.
-- arm64-v8a only. Shared libraries, aligned for 16 KB pages; verify the alignment.
-- `--enable-gpl --disable-nonfree`. Do not add x264 or x265 yet; this version encodes with the
-  hardware encoders.
-- Enable `--enable-jni --enable-mediacodec --enable-zlib` and the `h264_mediacodec` and
-  `hevc_mediacodec` encoders. Confirm from the configure output that they and the PNG encoder exist.
-- Register the JavaVM with FFmpeg in `JNI_OnLoad`.
-- Commit the build script with a pinned version. Show the license texts in the app and say where to
-  get the source for the app and FFmpeg.
-
-## Input and output support
-
-- Containers: MP4, MOV, MKV, MPEG-TS, AVI.
-- Video: H.264, HEVC, MPEG-2, MPEG-4 Part 2 (Xvid/DivX), VP9 and AV1 for all four features.
-- Audio: copy any codec the output container accepts. Re-encode paths output AAC.
-- Output: MP4 or MKV. Default to the input's family (MP4/MOV to MP4, everything else to MKV). Before
-  export, block combinations the container cannot hold and explain why.
-- Re-encode paths output H.264 or HEVC, matching the source when it is one of those.
-- Handle rotation, variable frame rate, B-frames, non-zero start times, missing or broken timestamps
-  (TS, AVI) and more than one audio track (keep all on copy when trimming).
+- **App:** Kotlin, Jetpack Compose, Material 3. Single activity, ViewModel + StateFlow. minSdk 29.
+- **Engine:** FFmpeg libraries through a small C/C++ JNI layer. Never run an ffmpeg binary.
+- **Playback only:** AndroidX Media3 ExoPlayer.
+- Storage Access Framework or the photo picker for input, MediaStore for output. Files reach native code
+  as file descriptors. Every input must be seekable.
+- FFmpeg comes only from `engine/ffmpeg/build.sh`: official source, pinned version, checked checksum,
+  arm64-v8a, 16 KB page alignment, `--enable-gpl --disable-nonfree`. Add any new component to the
+  script's lists so its presence is checked. No x264 or x265 in the app yet.
 
 ## Architecture
 
-- `engine/` module with no UI code: probe, frame index, frame decoder, stream-copy remuxer,
-  re-encoder, frame grabber. A thin Kotlin API over the native code, with progress and cancel.
-- `app/` module: Compose UI.
-- **Frame index:** read every video packet once and record presentation timestamp, decode timestamp
-  and keyframe flag, ordered by presentation time. All stepping, snapping and cutting uses this index.
-  Never compute frame positions from a nominal frame rate. Do not trust the keyframe flag alone for
-  cut points: check that the frame is one a decoder can start from cleanly.
-- **Preview:** the still frame shown while stepping or scrubbing is decoded by FFmpeg, so it is exactly
-  the frame the edit will use. ExoPlayer is only for playing with sound. If it cannot play a file, keep
-  editing available through still frames and say so.
-- One edit model: a list of loaded sources and an ordered list of segments (source, start, end), plus
-  a mode (copy or re-encode). Trim is one segment; insert is three. Exporters work on the segment list,
-  not on special cases. `ROADMAP.md` shows what comes later; build only what this file asks for.
-- Long exports must survive the app going to the background (foreground service, correct service type).
+- `engine/` has no UI code. `app/` holds the Compose UI.
+- **Frame index:** all stepping, snapping and cutting uses the real packet timestamps. Never compute
+  positions from a nominal frame rate. Do not trust the keyframe flag alone for cut points.
+- **One edit model:** loaded sources plus an ordered list of segments. Every operation is a pure function
+  from one list to the next, so undo keeps older lists and tests need no phone. Exporters work on the
+  list, not on special cases.
+- The timeline maps each edited frame and time to a source frame, and back. Preview, playback, markers
+  and export all use that one mapping.
+- Sources stay open while the edit, the clipboard, the undo history or a running export needs them.
 
-## Rules for the stream-copy path (feature 1)
+## Rules for the stream-copy path
 
-- Copy compressed packets unchanged apart from container-level bitstream conversion (for example
-  `h264_mp4toannexb`, `hevc_mp4toannexb`, `aac_adtstoasc`). No decoder or encoder may be involved.
-- Preserve rotation, color metadata, and B-frame timestamps. Output timestamps must be monotonic.
-- A cut may only start on a sync frame a decoder can start from cleanly. For HEVC and H.264 open GOPs,
-  drop or reject leading frames that reference data before the cut.
-- A kept range ends just before a keyframe, or at end of file.
-- Trim and offset audio by timestamp. A/V drift at any cut must be under 50 ms.
+- Copy compressed packets unchanged, apart from container-level bitstream conversion and the parameter
+  sets described above. No decoder or encoder may be involved in producing the output.
+- Preserve rotation, color metadata and B-frame timestamps. Output timestamps must be monotonic.
+- A segment may only start on a frame a decoder can start from cleanly, and ends just before a keyframe
+  or at the end of its file. For open GOPs, drop or reject leading frames that refer to data before the
+  cut.
+- Trim and offset audio by timestamp. A/V drift at any cut or join must be under 50 ms, and must not add
+  up over many cuts.
 - Never silently fall back to re-encoding.
 
-## Rules for re-encode paths (features 2 and 3)
+## Rules for the re-encode path
 
-- Decode with FFmpeg (MediaCodec decoder where it is reliable, software decoder as fallback). Encode
-  with `h264_mediacodec` or `hevc_mediacodec`.
 - Output keeps the main video's resolution, color information and bit depth, with a bitrate at least
-  equal to the source's. If the device or encoder path cannot keep 10-bit or HDR, tell the user before
-  export and let them cancel. Never downconvert silently.
-- The inserted clip is scaled and letterboxed to the main video's frame, its timestamps and frame rate
-  preserved, and its audio resampled to the main format. A clip without audio gets silence.
+  equal to the source's. If the phone cannot do that, tell the user before export and let them cancel.
+- Clips from other files are fitted into the main video's frame with their own timing, and their audio is
+  converted to the main format. A clip without audio gets silence.
+- Exports keep decoding in software in this phase. Phase 4 adds a hardware or software choice.
 
 ## Rules for frame grabs
 
-- Decode in software to the exact indexed frame. No "closest keyframe" shortcut.
-- Convert to RGB using the stream's color matrix and range. Apply rotation.
-- Encode PNG with FFmpeg: 8-bit for 8-bit sources, 16-bit for 10-bit and higher. Keep the original
-  transfer values for HDR, write color metadata where PNG supports it, and tell the user the image may
-  look flat in viewers that ignore it.
+- Decode in software to the exact frame. Use the stream's color matrix and range. Apply rotation.
+- PNG: 8-bit for 8-bit sources, 16-bit for deeper ones, HDR values and color metadata kept.
 
-## UI
+## License
 
-One editor screen: open button, preview, scrubber, previous/next frame, previous/next keyframe, set
-start, set end, "insert clip here", and an export action that offers the valid modes and states whether
-each one re-encodes. Show current time, frame number, and whether the frame is a keyframe. Show
-progress with cancel, and where the output was saved.
+The app is **GPL-3.0-or-later**. Check that each new dependency is compatible, and add it to `NOTICE.md`
+and the license screen. Avidemux may be read as a reference. If any of its code is reused, first confirm
+that the file's license allows GPL-3, keep its copyright notices and say which files came from it.
 
 ## Testing and definition of done
 
-- First check for WSL2, a JDK, the Android SDK and NDK, and adb. List anything missing and how to
-  install it; ask before installing system software.
-- Initialize git. Commit after each milestone.
-- Generate small test clips with desktop ffmpeg (burn in the frame number so cuts can be checked by
-  eye): H.264 and HEVC in each supported container, with and without B-frames, variable frame rate,
-  rotated, no audio, two audio tracks, mismatched resolution, open GOP, 10-bit HDR, Xvid AVI, MPEG-2 TS
-  with a non-zero start time.
-- Unit tests for snapping and range math. Instrumented tests on a real device for every feature:
-  - Feature 1: hash the compressed video packets of the output and match them against the
-    source packets (normalize bitstream format). This proves nothing was re-encoded.
-  - Feature 2: first and last frames and the frame count match the selection.
-  - Feature 3: the inserted clip starts on the chosen frame and the total duration is correct.
-  - Feature 4: the saved frame is the requested frame number at source resolution and bit depth.
-  - Every output: decodes start to finish with no errors, and audio stays in sync.
-- A real phone is required for codec behavior; an emulator result does not count. If none is
-  connected, finish what you can, then say exactly which tests were not run.
-- Deliver a debug APK, its path, install steps, and a short README listing known limitations.
+- Unit tests for every edit operation, undo and redo, time mapping, marker swapping and project files.
+- Extend `testclips/make.py` with pairs for lossless joins: identical settings, different parameter sets,
+  and one mismatch per property (size, codec, rotation, color, audio format).
+- Instrumented tests on a real phone:
+  - Copy exports with several cuts: hashes of the output's video packets match the sources (normalize
+    bitstream format, ignore added parameter sets).
+  - Re-encoded exports: the frames, their order and the count match the segment list.
+  - Audio stays in sync at every join, including a list of at least 20 cuts.
+  - Copied audio in a frame-exact export has the same packets as the source.
+  - The MP4 index comes before the media data, and cancelling during that step leaves no file behind.
+  - A project reopens to the same edit after the app is killed; a missing source is reported.
+  - Files opened through "Open with" and Share work.
+  - Every output decodes from start to finish without errors.
+- An emulator result does not count for codec behavior. If no phone is connected, finish what you can,
+  then say exactly which tests were not run.
+- Deliver a debug APK, its path and an updated README with known limitations.
 
-## Milestones (finish and verify each before the next)
+**Phase 2 is done when** a multi-cut edit exports losslessly and reopens from a saved project.
 
-1. FFmpeg build script and native libraries; a JNI call that reports the version loads on the phone.
-2. Open a video, probe, frame index, frame and keyframe stepping, playback.
-3. Lossless trim.
-4. Frame grab.
-5. Frame-exact trim.
-6. Insert with re-encode.
-7. Background export, error messages, APK.
+## Milestones (finish, verify and commit each before the next)
 
-Report honestly. If something does not work on the device, say so and show the error. Do not mark a
+1. Fixes to what exists, "Open with" and Share.
+2. Edit operations, undo and redo in the engine's edit model, with unit tests.
+3. Timeline UI, append and insert, playback of the edited result.
+4. Navigation and black-frame search.
+5. Lossless export of many segments from one file, then from files with identical settings.
+6. Lossless joins with different parameter sets.
+7. Projects, crash recovery, recent files, diagnostic log.
+8. Smart cut experiment, then the APK and README.
+
+Report honestly. If something does not work on the phone, say so and show the error. Do not mark a
 feature done because it compiles.

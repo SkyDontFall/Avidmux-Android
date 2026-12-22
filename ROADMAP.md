@@ -3,67 +3,79 @@
 Goal: bring the useful parts of Avidemux's feature set to Android, as a new app rather than a code
 port. Each phase ships a working app. Start a phase only when the one before it passes on a real phone.
 
-`BUILD_PROMPT.md` covers phase 1. Lists of FFmpeg features and licenses below should be checked against
-the FFmpeg version actually built.
+`BUILD_PROMPT.md` covers the current phase, Phase 2. Lists of FFmpeg features and licenses below should
+be checked against the FFmpeg version actually built.
 
-## Phase 1: the four basics
+## Phase 1: the four basics (built)
 
-Lossless trim, frame-exact trim, insert with re-encode, frame grab.
-Formats: MP4, MOV, MKV, TS, AVI.
+Lossless trim, frame-exact trim, insert with re-encode, frame grab, background export.
+Formats: MP4, MOV, MKV, TS and AVI in; MP4 and MKV out. See `README.md` for known limitations.
 
-**Done when:** every test in the build prompt passes on a phone.
+## Phase 2: real editing (current)
 
-## Phase 2: real editing
-
-- Segment list shown as a timeline: cut, copy, paste, delete, reorder.
-- Append several files.
-- **Lossless insert:** insert a second video at a keyframe of the main video without re-encoding,
-  reusing the lossless trim remuxer. Check compatibility before export:
-  - Identical codec, resolution, rotation, codec configuration (SPS/PPS, plus VPS for HEVC), color info
-    and audio format: plain copy.
-  - Same H.264/HEVC codec, profile, bit depth, resolution, rotation, color and audio format but
-    different parameter sets: copy, writing each segment's parameter sets in-band at its first keyframe
-    (including when switching back to the main video), with the correct codec tag (`avc3`/`hev1` in
-    MP4). Verify the output decodes fully on the device, and warn that some players may not handle it.
-  - Anything else: do not attempt it. Explain which property differs and offer insert with re-encode.
-  - Test by matching hashes of the output's compressed video packets against both sources (normalize
-    bitstream format and ignore added parameter sets). A/V drift at any join must be under 50 ms.
-- A/B markers, undo and redo, reset to source.
+- Fixes to Phase 1: MP4 index at the start of the file, original sound kept in frame-exact trims, markers
+  swapped when set in the wrong order, JPEG frame grabs.
+- "Open with" and Share support.
+- Segment list shown as a zoomable timeline: cut, copy, paste, delete, reorder, append several files.
+- Playback of the edited result.
+- Start and end markers, undo and redo, reset to source.
 - Time jumps, jump between cut points, black-frame detection.
-- Save and reopen a project; recover the session after a crash.
-- **Smart cut:** frame-exact trim that re-encodes only the frames around each cut and copies the rest.
-  Hardware encoders may not produce a compatible stream, so prototype it on several phones first,
-  and compare with x264 and x265 (allowed under GPL).
+- Lossless insert and append: files with identical settings first, then files with different parameter
+  sets. Anything else is refused with the reason.
+- Save and reopen a project, crash recovery, recent files, shareable diagnostic log.
+- **Smart cut, as an experiment:** re-encode only the frames around each cut and copy the rest. It ships
+  only if it works on several phones.
 
 **Done when:** a multi-cut edit exports losslessly and reopens from a saved project.
 
 ## Phase 3: audio
 
 - Pick, keep or remove audio tracks; track language labels.
+- Save only the audio track, copied without re-encoding where a suitable file type exists.
 - Add external audio files.
 - Time shift, gain, normalize, resample, channel mixing and remapping.
-- Later: compression (DRC), 3-band EQ, tempo and pitch change.
 - Audio-only re-encode while video is copied (AAC, AC3, FLAC, PCM; Opus and MP3 with extra libraries).
+- Later: compression (DRC), 3-band EQ, tempo and pitch change.
 
 **Done when:** audio stays in sync through a multi-segment export with a shifted track.
 
 ## Phase 4: formats and encoder settings
 
 - More inputs: FLV, ASF, MPEG-PS, MXF, image sequences.
-- More outputs: FLV, TS, PS, raw streams.
+- More outputs: MOV, FLV, TS, PS, raw streams.
+- **Change rotation or aspect ratio without re-encoding,** by setting it in the output file. Warn that some
+  players ignore it. Offer only what the chosen container can store.
+- **Decoder choice for exports: Hardware or Software.** The user picks in the export settings, and the
+  choice is remembered.
+  - Software is the default: exact and the same on every phone. Hardware should be faster and use less
+    battery; measure this before the app claims it.
+  - Offer Hardware only if the phone can decode the file's codec, profile, size and bit depth. Otherwise
+    show it as unavailable, with the reason. In an edit with several files, check each one.
+  - If hardware decoding fails or returns the wrong number of frames, stop, explain and offer to export
+    again with Software. Never switch silently.
+  - Previews and frame grabs always use software, so they stay exact.
+  - The phone's decoders (`*_mediacodec`) are already in the FFmpeg build, but the engine does not use
+    them yet. Test that both choices give the same frames, order, timing, colors and 10-bit depth.
 - Encoder controls: codec, bitrate or quality, keyframe interval, resolution.
+- Saved defaults for export settings.
 - x264 and x265 software encoding as a slower, more controllable choice, including two-pass.
 - AV1 and VP9 encoding (hardware where the phone has it, software otherwise).
 - Media information screen (codec, color, HDR metadata).
 
-**Done when:** each offered format and codec pair passes an automated export-and-decode test.
+**Done when:** each offered format and codec pair passes an automated export-and-decode test, with both
+decoder choices where the phone supports them.
 
 ## Phase 5: video filters
 
-- First: crop, resize, rotate, flip, pad, frame-rate change, deinterlace, fades.
-- Then: color adjust, sharpen, denoise, logo and image overlay, burned-in subtitles (libass).
+- First: crop (with automatic black-border detection), resize, rotate, flip, pad, frame-rate change,
+  deinterlace, fades.
+- **HDR to SDR conversion:** for whole videos, for HDR clips inserted into normal video, and for JPEG frame
+  grabs. This replaces today's warning about wrong colors. Never apply it without telling the user.
+- Then: speed change (with matching audio), area blur, logo removal, still image, color adjust, color
+  lookup tables (LUT files), sharpen, denoise, logo and image overlay, burned-in subtitles (libass, which
+  needs a font that ships with the app or comes from the phone).
 - Then: apply a filter to a time range only; before/after preview.
-- Last: GPU processing for filters too slow on the CPU.
+- Last: stabilizer, and GPU processing for filters too slow on the CPU.
 
 Any filter forces a video re-encode. The app must say so.
 
@@ -72,21 +84,41 @@ Any filter forces a video re-encode. The app must say so.
 ## Phase 6: batch work
 
 - Job queue that runs in the background.
-- Export presets.
+- Export presets, including filter chains.
 - Apply one saved edit or preset to many files.
+
+Android 15 and newer limit background exports to about 6 hours a day. The queue must pause, say why and
+continue when the user opens the app again.
 
 **Done when:** a queue survives the app being closed and reports each job's result.
 
 ## Not planned
 
+Not possible or not allowed on Android:
+
 | Avidemux feature | Why not | Instead |
 |---|---|---|
-| Loadable plugins | Poor fit for Android app distribution | Features built in |
-| TinyPy scripting and CLI | Little use on a phone | Project files and presets |
-| AviSynth and VapourSynth inputs | Desktop frame servers | None |
-| NVENC, VA-API, VideoToolbox, VDPAU | Desktop or Apple hardware | Android MediaCodec |
+| Downloadable plugins | Google Play does not allow apps to download native code | Features built in |
+| AviSynth, VapourSynth and avsproxy inputs | They depend on desktop programs | None |
+| NVENC, VA-API, VDPAU, DXVA2, VideoToolbox | Desktop or Apple only | Android MediaCodec |
 | Desktop audio output devices | Android handles output | None |
+| FDK-AAC encoder | Its license conflicts with the GPL | FFmpeg's AAC encoder |
+
+Possible, but left out by choice:
+
+| Avidemux feature | Why not | Instead |
+|---|---|---|
+| Saving with cuts that are not clean | Avidemux warns, but the file glitches | Snapped cuts or re-encoding |
+| TinyPy scripting and command line | Little use on a phone | Project files and presets |
+| DVD, VCD, SVCD and PSP presets | Outdated devices | Export presets |
+| AVI and M2TS output | AVI suits H.264 and HEVC badly; M2TS is niche | MP4, MOV, MKV, TS |
+| FFV1, HuffYUV, UT Video, MJPEG, DV, Xvid, MPEG-2 encoding | Huge or outdated files that most phones cannot play | H.264, HEVC, AV1, VP9 |
+| Inverse telecine, field tools, deband | Few phone users have such files | Deinterlace filter |
+| AI upscaling | Very slow and hot on a phone | Resize filter |
+| Video scopes | Need more screen space than a phone has | None |
+| Joining numbered split files automatically | The Android file picker does not show neighboring files | Select several files to append |
 | Artistic filters, 360 flattening | Low value | On request |
+| Translated interface | English only for now | None |
 
 ## License
 

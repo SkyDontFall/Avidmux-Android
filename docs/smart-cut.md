@@ -2,7 +2,7 @@
 
 A smart cut trims exactly to the frame, re-encodes only the frames around each cut and copies the rest.
 It is **not in the app**. It may ship only when its results decode without errors on several phones, and
-no phone has run the experiment yet.
+only one has run the experiment so far.
 
 ## How the experiment works
 
@@ -27,7 +27,17 @@ are then joined like different videos, with parameter sets in front of every key
   only joins equal profiles. Phones are asked for High but may choose another one.
 - Six clips with open groups of pictures gained nothing: no part of them can be copied behind another.
 
-## What only phones can show
+## Phone results
+
+| Phone | Date | `SmartCutTest` |
+|---|---|---|
+| Xiaomi 23049PCD8I, Snapdragon 7+ Gen 2, Android 17 | 23 December 2026 | 5 of 5 passed: right frames, and the phone's decoder returned every one in order |
+
+The first run failed because MP4 files were labelled `avc3`, which Android's own reader (`MediaExtractor`)
+does not know. Joins of different H.264 videos had the same fault. They are now labelled `avc1`, with the
+parameter sets still in front of every keyframe.
+
+## What more phones have to show
 
 - Whether the encoder delivers the source's profile and color description. If not, the parts do not fit.
 - Whether hardware decoders accept new parameter sets, with another number of reference and reordered

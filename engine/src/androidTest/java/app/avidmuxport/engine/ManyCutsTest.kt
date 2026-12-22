@@ -90,7 +90,8 @@ class ManyCutsTest {
     @Test
     fun movingTheIndexCanBeCancelled() {
         Clips.open("size_3840x2160.mp4").use { source ->
-            val edit = Edit.losslessTrim(source, 0..source.index.lastFrame)!!
+            // About 200 MB, as a phone moves a small file faster than the engine reports progress.
+            val edit = Edit(source, List(30) { source.whole() }, ExportMode.Copy)
             var last = 0.0
             assertThrows(CancellationException::class.java) {
                 Clips.export(edit, Container.Mp4) { last = it; it < 0.6 }

@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Copies the test clips to where the engine's instrumented tests look for them.
+# Copies the test clips to where the instrumented tests look for them.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
+OUT="$(dirname "${BASH_SOURCE[0]}")/out"
 DIR=/sdcard/Android/data/app.avidmuxport.engine.test/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
-"${ADB:-adb}" push --sync "$(dirname "${BASH_SOURCE[0]}")/out/." "$DIR/" | tail -1
+"${ADB:-adb}" push --sync "$OUT/." "$DIR/" | tail -1
+# The app's own tests need only these.
+DIR=/sdcard/Android/data/app.avidmuxport/files/clips
+"${ADB:-adb}" shell mkdir -p "$DIR"
+"${ADB:-adb}" push --sync "$OUT/h264_bf.mp4" "$OUT/size_3840x2160.mp4" "$DIR/" | tail -1

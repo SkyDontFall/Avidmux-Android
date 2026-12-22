@@ -15,6 +15,8 @@ using SwsPtr = std::unique_ptr<SwsContext, SwsDeleter>;
 /** The YUV matrix of a frame; when the file does not say, the usual guess from its size. */
 AVColorSpace matrixOf(const AVFrame* f);
 
+bool isFullRange(const AVFrame* f);
+
 /** Converts between frames using the source's matrix and range. RGB output is full range. */
 SwsPtr openScaler(const AVFrame* src, int dstW, int dstH, AVPixelFormat dstFormat, int flags,
                   AVColorSpace dstMatrix = AVCOL_SPC_RGB, bool dstFullRange = true);

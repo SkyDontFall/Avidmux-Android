@@ -20,6 +20,8 @@ data class VideoInfo(
     val bitDepth: Int,
     val transfer: String,
     val videoBitrate: Long,
+    /** Subtitle, data and extra video tracks, which exports leave out. */
+    val otherTracks: Int,
     /** Position of frame 0 on ExoPlayer's clock. */
     val playerOffsetUs: Long,
     val audio: List<AudioTrack>,
@@ -40,7 +42,7 @@ class VideoSource private constructor(private var pointer: Long) : AutoCloseable
         VideoInfo(
             getString("container"), getString("codec"), getInt("width"), getInt("height"),
             getInt("rotation"), getDouble("pixelAspect"), getInt("bitDepth"), getString("transfer"),
-            getLong("videoBitrate"), getLong("playerOffsetUs"),
+            getLong("videoBitrate"), getInt("otherTracks"), getLong("playerOffsetUs"),
             List(tracks.length()) { i ->
                 tracks.getJSONObject(i).run {
                     AudioTrack(getString("codec"), getInt("channels"), getInt("sampleRate"), getString("language"))
@@ -66,8 +68,8 @@ class VideoSource private constructor(private var pointer: Long) : AutoCloseable
     }
 }
 
-/** Decodes single frames for the preview. Use from one thread at a time. */
-class PreviewDecoder(private val source: VideoSource) : AutoCloseable {
+/** Decodes exact single frames in software. Use from one thread at a time. */
+class StillDecoder(private val source: VideoSource) : AutoCloseable {
     private var handle = Native.openDecoder(source.handle)
 
     /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. */
@@ -86,6 +88,12 @@ class PreviewDecoder(private val source: VideoSource) : AutoCloseable {
         Native.renderFrame(handle, frame, bitmap)
         return bitmap
     }
+
+    /**
+     * Writes this frame to an empty file as PNG at the video's own size, upright: 8 bits per channel
+     * for 8-bit video, 16 for deeper video.
+     */
+    fun savePng(frame: Int, output: ParcelFileDescriptor) = Native.grabFrame(handle, frame, output.fd)
 
     override fun close() {
         Native.closeDecoder(handle)

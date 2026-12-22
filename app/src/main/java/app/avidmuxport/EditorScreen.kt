@@ -158,6 +158,8 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         state.message?.let { Notice(it, model::dismissMessage) }
+        val export by model.exportState.collectAsStateWithLifecycle()
+        ExportStatus(export, model::cancelExport, model::dismissExport)
         val video = state.video
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
@@ -170,6 +172,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
                     )
                 }
                 Editing(state, video, model)
+                ExportButtons(state, video, export, model)
             }
         }
     }
@@ -211,7 +214,7 @@ private fun Editing(state: EditorState, video: OpenVideo, model: EditorViewModel
     val index = video.source.index
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
 
-    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${formatTime(index.startUs(state.frame))} / ${formatTime(index.durationUs)}", style = mono)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (index.isKeyframe(state.frame)) {
@@ -249,6 +252,22 @@ private fun Editing(state: EditorState, video: OpenVideo, model: EditorViewModel
         "Range: frames ${state.range.first}–${state.range.last}, " +
             formatTime(index.endUs(state.range.last) - index.startUs(state.range.first)),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ExportButtons(state: EditorState, video: OpenVideo, export: ExportState, model: EditorViewModel) {
+    var sheet by remember { mutableStateOf(false) }
+    val idle = export !is ExportState.Running
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(model::saveCurrentFrame, Modifier.weight(1f), enabled = idle) { Text("Save frame") }
+        Button({ model.pause(); sheet = true }, Modifier.weight(1f), enabled = idle) { Text("Export…") }
+    }
+    if (sheet) ExportSheet(
+        video, state.range,
+        onExport = { edit, container -> sheet = false; model.export(edit, container) },
+        onPictures = { sheet = false; model.savePictures(it) },
+        onDismiss = { sheet = false },
     )
 }
 

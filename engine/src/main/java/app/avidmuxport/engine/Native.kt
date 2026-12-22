@@ -22,6 +22,12 @@ internal object Native {
     external fun openDecoder(source: Long): Long
     external fun closeDecoder(decoder: Long)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
+
+    external fun grabFrame(decoder: Long, frame: Int, fd: Int)
+
+    external fun copyProblem(source: Long, container: Int): String
+    external fun exportCopy(sources: LongArray, ranges: IntArray, container: Int, fd: Int, progress: Progress?)
+    external fun videoPacketHashes(source: Long, first: Int, last: Int): LongArray
 }
 
 object Engine {

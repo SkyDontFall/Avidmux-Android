@@ -36,3 +36,6 @@ engine/src/main/jniLibs/
 
 # Generated test clips (testclips/make.sh)
 testclips/out/
+
+# Engine built for the desktop (engine/src/hostTest/run.sh library)
+app/src/test/jniLibs/

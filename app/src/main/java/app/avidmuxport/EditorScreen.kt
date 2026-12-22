@@ -9,6 +9,8 @@ import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.Image
@@ -18,10 +20,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -67,6 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.VideoInfo
 
 @Composable
 fun EditorScreen(model: EditorViewModel) {
@@ -74,10 +80,7 @@ fun EditorScreen(model: EditorViewModel) {
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
     val onAbout = { about = true }
-    if (state.received.isNotEmpty()) Question(
-        "Open the new video?", "Your current edit will be lost.", "Open",
-        { model.answerReceived(true) }, { model.answerReceived(false) },
-    )
+    if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, model::answerReceived)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         if (wide) {
@@ -92,7 +95,9 @@ fun EditorScreen(model: EditorViewModel) {
             Column(Modifier.safeDrawingPadding()) {
                 TopBar(state, model, onAbout)
                 Preview(state, model.player, Modifier.weight(1f))
-                Controls(state, model)
+                // The picture keeps some room even with large text.
+                val limit = LocalConfiguration.current.screenHeightDp.dp * 0.62f
+                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { Controls(state, model) }
             }
         }
     }
@@ -106,10 +111,10 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                state.video?.name ?: "AvidmuxPort", maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                state.main?.name ?: "AvidmuxPort", maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
-            state.video?.source?.info?.let {
+            state.main?.source?.info?.let {
                 Text(
                     "${it.codec.uppercase()}  ${it.width}×${it.height}  ${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -117,7 +122,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
             }
         }
         IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
-        if (state.video != null) OpenButton({ model.receive(listOf(it)) }) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
+        if (state.draft != null) OpenButton({ model.open(listOf(it)) }) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
     }
 }
 
@@ -145,23 +150,17 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
 @Composable
 private fun Preview(state: EditorState, player: Player, modifier: Modifier) {
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-        val video = state.video
-        if (video != null) {
-            val aspect = video.source.info.displayAspect.toFloat()
-            Box(Modifier.aspectRatio(aspect)) {
-                AndroidView(
-                    factory = { TextureView(it).also(player::setVideoTextureView) },
-                    onRelease = player::clearVideoTextureView,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                val picture = state.picture
-                if (!state.playing && picture != null) {
-                    Image(
-                        picture.asImageBitmap(), "Frame ${state.pictureFrame}", Modifier.fillMaxSize(),
-                        contentScale = ContentScale.FillBounds,
-                    )
-                }
-            }
+        val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
+        if (shown != null) Box(Modifier.aspectRatio(shown.source.info.displayAspect.toFloat())) {
+            AndroidView(
+                factory = { TextureView(it).also(player::setVideoTextureView) },
+                onRelease = player::clearVideoTextureView,
+                modifier = Modifier.fillMaxSize(),
+            )
+            val picture = state.picture
+            if (!state.playing && picture != null) Image(
+                picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
+            )
         }
     }
 }
@@ -176,21 +175,24 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
         val export by model.exportState.collectAsStateWithLifecycle()
         AskForNotifications(export is ExportState.Running)
         ExportStatus(export, model::cancelExport, model::dismissExport)
-        val video = state.video
+        val draft = state.draft
+        val main = state.main
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
-            video == null -> Welcome(model::open)
+            draft == null || main == null -> Welcome { model.open(listOf(it)) }
             else -> {
                 val limit = when {
-                    state.playbackProblem -> "This phone cannot play this file. Stepping and editing still work with still frames."
+                    state.playbackProblem != null ->
+                        "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
                     state.silentPlayback -> "This phone cannot play this file's sound. Exports still include it."
                     else -> null
                 }
                 if (limit != null) Text(
                     limit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                 )
-                Editing(state, video, model)
-                ExportButtons(state, video, export, model)
+                Editing(state, draft, model)
+                EditButtons(state, draft, model)
+                FileButtons(state, draft, export, model)
             }
         }
     }
@@ -214,7 +216,7 @@ private fun AskForNotifications(exporting: Boolean) {
 @Composable
 private fun ColumnScope.Welcome(onPicked: (Uri) -> Unit) {
     Text(
-        "Open a video to step through it frame by frame and pick a range.",
+        "Open a video to cut it, join it with others, or step through it frame by frame.",
         Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally), textAlign = TextAlign.Center,
     )
     Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp)) {
@@ -243,73 +245,141 @@ fun Notice(text: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Editing(state: EditorState, video: OpenVideo, model: EditorViewModel) {
-    val index = video.source.index
+private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
+    val timeline = draft.timeline
+    val frame = draft.frame
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
 
     // Hour-long videos need two lines on narrow screens.
     FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Text("${formatTime(index.startUs(state.frame))} / ${formatTime(index.durationUs)}", style = mono)
-        val key = index.isKeyframe(state.frame)
+        Text("${formatTime(timeline.startUs(frame))} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 8.dp), style = mono)
+        val key = timeline.isKeyframe(frame)
         Text(
-            "${if (key) "Keyframe" else "Frame"} ${state.frame} of 0–${index.lastFrame}", style = mono,
+            // Always the same width, so that nothing below moves while stepping.
+            "${if (key) "Key  " else "Frame"} $frame of 0–${timeline.lastFrame}", style = mono,
             color = if (key) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
     }
 
-    Scrubber(index, state.frame, state.range, model::goTo)
+    val zoom = remember { TimelineZoom(timeline) }
+    TimelineView(draft, state.videos.keys, zoom, model::goTo)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Marked: " + (if (draft.allMarked) "everything" else "frames ${draft.marked.first}–${draft.marked.last}") +
+                ", " + formatTime(timeline.endUs(draft.marked.last) - timeline.startUs(draft.marked.first)),
+            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val now = timeline.startUs(frame).toDouble()
+        IconAction(R.drawable.ic_zoom_out, "Zoom out", !zoom.view.isWhole) { zoom.view = zoom.view.zoomedBy(1 / 3.0, now) }
+        IconAction(R.drawable.ic_zoom_in, "Zoom in", zoom.view.canZoomIn) { zoom.view = zoom.view.zoomedBy(3.0, now) }
+    }
 
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-        Step(R.drawable.ic_prev_key, "Previous keyframe", index.keyframeBefore(state.frame) != null) { model.previousKeyframe() }
-        Step(R.drawable.ic_prev_frame, "Previous frame", state.frame > 0) { model.step(-1) }
-        FilledTonalIconButton(model::togglePlay, Modifier.size(56.dp), enabled = !state.playbackProblem) {
+        IconAction(R.drawable.ic_prev_key, "Previous keyframe", timeline.keyframeBefore(frame) != null) { model.previousKeyframe() }
+        IconAction(R.drawable.ic_prev_frame, "Previous frame", frame > 0) { model.step(-1) }
+        FilledTonalIconButton(model::togglePlay, Modifier.size(56.dp), enabled = state.playbackProblem == null) {
             Icon(
                 painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
                 if (state.playing) "Pause" else "Play",
             )
         }
-        Step(R.drawable.ic_next_frame, "Next frame", state.frame < index.lastFrame) { model.step(1) }
-        Step(R.drawable.ic_next_key, "Next keyframe", index.keyframeAfter(state.frame) != null) { model.nextKeyframe() }
+        IconAction(R.drawable.ic_next_frame, "Next frame", frame < timeline.lastFrame) { model.step(1) }
+        IconAction(R.drawable.ic_next_key, "Next keyframe", timeline.keyframeAfter(frame) != null) { model.nextKeyframe() }
     }
 
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         OutlinedButton(model::setStart, Modifier.weight(1f)) { Text("Set start") }
         OutlinedButton(model::setEnd, Modifier.weight(1f)) { Text("Set end") }
     }
-    Text(
-        "Range: frames ${state.range.first}–${state.range.last}, " +
-            formatTime(index.endUs(state.range.last) - index.startUs(state.range.first)),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+}
+
+/** What can be done with the marked part and the segments. */
+@Composable
+private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel) {
+    val history = state.history ?: return
+    val pasteable = state.clipboard.isNotEmpty()
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        IconAction(R.drawable.ic_undo, "Undo", history.canUndo) { model.undo() }
+        IconAction(R.drawable.ic_redo, "Redo", history.canRedo) { model.redo() }
+        IconAction(R.drawable.ic_cut, "Cut marked part", !draft.allMarked) { model.cutMarked() }
+        IconAction(R.drawable.ic_copy, "Copy marked part") { model.copyMarked() }
+        IconAction(R.drawable.ic_paste, "Paste before this frame", pasteable) { model.paste() }
+        IconAction(R.drawable.ic_delete, "Delete marked part") { model.deleteMarked() }
+        var more by remember { mutableStateOf(false) }
+        Box {
+            IconAction(R.drawable.ic_more, "More") { more = true }
+            DropdownMenu(more, onDismissRequest = { more = false }) {
+                @Composable
+                fun item(label: String, enabled: Boolean = true, action: () -> Unit) =
+                    DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { more = false; action() })
+                item("Keep only the marked part", !draft.allMarked) { model.keepMarked() }
+                item("Mark everything", !draft.allMarked) { model.markAll() }
+                item("Paste at the end", pasteable) { model.pasteAtEnd() }
+                val segment = draft.timeline.segmentAt(draft.frame)
+                item("Move this segment earlier", segment > 0) { model.moveSegment(-1) }
+                item("Move this segment later", segment < draft.timeline.segments.lastIndex) { model.moveSegment(1) }
+                item("Reset to source", draft.timeline != state.origin?.timeline) { model.reset() }
+            }
+        }
+    }
 }
 
 @Composable
-private fun ExportButtons(state: EditorState, video: OpenVideo, export: ExportState, model: EditorViewModel) {
+private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
     var sheet by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        SaveFrameButton(video, idle, Modifier.weight(1f)) { model.pause(); model.savePictures(state.frame..state.frame, it) }
-        Button({ model.pause(); sheet = true }, Modifier.weight(1f), enabled = idle) { Text("Export…") }
+        AddButton(Modifier.weight(1f), model)
+        val info = draft.timeline.sourceFrame(draft.frame).source.info
+        SaveFrameButton(info, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
+        Button({ model.pause(); sheet = true }, Modifier.weight(1f), idle, contentPadding = Narrow) { Text("Export…") }
     }
-    OpenButton(model::openClip) { onClick ->
-        OutlinedButton(onClick, Modifier.fillMaxWidth(), enabled = idle) { Text("Insert clip here…") }
-    }
-    state.clip?.let { InsertSheet(video, it, state.frame, model::exportInsert, model::dismissClip) }
     if (sheet) ExportSheet(
-        video, state.range,
+        state, draft,
         onExport = { edit, container -> sheet = false; model.export(edit, container) },
         onPictures = { frames, format -> sheet = false; model.savePictures(frames, format) },
         onDismiss = { sheet = false },
     )
 }
 
+/** Three buttons side by side must fit on a small phone. */
+private val Narrow = PaddingValues(horizontal = 8.dp)
+
+/** Adds one or several files to the edit. */
 @Composable
-private fun SaveFrameButton(video: OpenVideo, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
+private fun AddButton(modifier: Modifier, model: EditorViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    var atEnd by rememberSaveable { mutableStateOf(true) }
+    val onPicked = { uris: List<Uri> -> if (atEnd) model.append(uris) else model.insert(uris) }
+    val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { onPicked(it) }
+    val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { onPicked(it) }
+    Box(modifier) {
+        FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text("Add video") }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            for (end in listOf(true, false)) {
+                val place = if (end) "At the end" else "Before this frame"
+                DropdownMenuItem(text = { Text("$place, from gallery") }, onClick = {
+                    menu = false
+                    atEnd = end
+                    gallery.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly))
+                })
+                DropdownMenuItem(text = { Text("$place, from files") }, onClick = {
+                    menu = false
+                    atEnd = end
+                    files.launch(arrayOf("*/*"))
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveFrameButton(info: VideoInfo, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    val loss = video.source.info.jpegLoss
+    val loss = info.jpegLoss
     Box(modifier) {
-        FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), enabled) { Text("Save frame") }
+        FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), enabled, contentPadding = Narrow) { Text("Save frame") }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("PNG, exact") }, onClick = { menu = false; onSave(PictureFormat.Png) })
             DropdownMenuItem(text = { Text("JPEG, smaller file") }, onClick = {
@@ -323,6 +393,19 @@ private fun SaveFrameButton(video: OpenVideo, enabled: Boolean, modifier: Modifi
     )
 }
 
+/** New videos came in while there are changes that would be lost. */
+@Composable
+private fun ReceivedQuestion(count: Int, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
+    onDismissRequest = { onAnswer(EditorViewModel.Received.Ignore) },
+    title = { Text(if (count == 1) "Open the new video?" else "Open the $count new videos?") },
+    text = { Text("Opening replaces your current edit, which has not been saved. You can also add to it.") },
+    confirmButton = {
+        TextButton({ onAnswer(EditorViewModel.Received.Append) }) { Text("Add to the end") }
+        TextButton({ onAnswer(EditorViewModel.Received.Replace) }) { Text("Replace") }
+    },
+    dismissButton = { TextButton({ onAnswer(EditorViewModel.Received.Ignore) }) { Text("Cancel") } },
+)
+
 @Composable
 fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(
     onDismissRequest = onNo,
@@ -333,6 +416,6 @@ fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: 
 )
 
 @Composable
-private fun Step(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun IconAction(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick, Modifier.size(48.dp), enabled) { Icon(painterResource(icon), label) }
 }

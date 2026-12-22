@@ -4,99 +4,94 @@ package app.avidmuxport
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.Tracks
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
 import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
-import app.avidmuxport.engine.StillDecoder
+import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.History
+import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SourceFrame
+import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
-import app.avidmuxport.engine.withEnd
-import app.avidmuxport.engine.withStart
-import java.io.IOException
+import app.avidmuxport.engine.whole
 import java.util.concurrent.CancellationException
-import java.util.concurrent.Executors
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-data class OpenVideo(val name: String, val uri: Uri, val source: VideoSource)
 
 data class EditorState(
-    val video: OpenVideo? = null,
-    /** 0..1 while a file is being read, else null. */
+    /** Null until a video is open. */
+    val history: History? = null,
+    /** The edit as it began, for "reset". */
+    val origin: Draft? = null,
+    /** The edit as it was opened or last saved. */
+    val saved: Draft? = null,
+    /** Every open video that the edit, its undo steps or the clipboard use. */
+    val videos: Map<Footage, OpenVideo> = emptyMap(),
+    val clipboard: List<Segment> = emptyList(),
+    /** 0..1 while files are being read, else null. */
     val opening: Float? = null,
-    val frame: Int = 0,
     val picture: Bitmap? = null,
-    /** The frame [picture] shows; it trails [frame] while decoding. */
-    val pictureFrame: Int = -1,
-    val range: IntRange = 0..0,
+    /** What [picture] shows; it trails the current frame while decoding. */
+    val pictureFrame: SourceFrame? = null,
     val playing: Boolean = false,
-    val playbackProblem: Boolean = false,
+    /** Videos this phone cannot play. */
+    val unplayable: Set<Footage> = emptySet(),
     /** The phone cannot decode the sound, so playing is silent. */
     val silentPlayback: Boolean = false,
     val message: String? = null,
-    /** A second video waiting to be inserted before [frame]. */
-    val clip: OpenVideo? = null,
-    /** Videos another app sent, not opened yet because that would replace the current edit. */
+    /** Videos waiting for the user to say whether they may replace the current edit. */
     val received: List<Uri> = emptyList(),
-)
+) {
+    val draft: Draft? get() = history?.present
 
-@OptIn(UnstableApi::class)
+    /** The video that sets size, colors and sound format of the result: the first one opened, while it is in use. */
+    val main: OpenVideo? get() = draft?.let { mainOf(it.timeline.segments) }
+
+    fun mainOf(segments: List<Segment>): OpenVideo {
+        val first = origin?.timeline?.segments?.first()?.source
+        return videos.getValue(segments.find { it.source == first }?.source ?: segments.first().source)
+    }
+
+    val hasUnsavedEdits: Boolean
+        get() = draft?.timeline != saved?.timeline || draft?.marked != saved?.marked
+
+    val playbackProblem: OpenVideo?
+        get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable }?.let { videos[it.source] }
+}
+
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(EditorState())
     val state: StateFlow<EditorState> = _state.asStateFlow()
 
-    /** All preview decoding happens on this one thread. */
-    private val decodeThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private var decoder: StillDecoder? = null
-    private val wantedFrame = Channel<Int>(Channel.CONFLATED)
+    private val loader = VideoLoader(app)
+    private val stills = Stills()
+    private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
     private var openJob: Job? = null
 
     private val exports = (app as App).exports
     val exportState: StateFlow<ExportState> = exports.state
 
-    val player: ExoPlayer = ExoPlayer.Builder(app).build().apply {
-        setSeekParameters(SeekParameters.EXACT)
-        addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                _state.update { it.copy(playbackProblem = true, playing = false) }
-            }
-
-            override fun onTracksChanged(tracks: Tracks) {
-                // Without a decoder for the picture, ExoPlayer would play the sound alone.
-                fun missing(type: Int) = tracks.containsType(type) && !tracks.isTypeSelected(type)
-                if (missing(C.TRACK_TYPE_VIDEO)) {
-                    pause()
-                    _state.update { it.copy(playbackProblem = true) }
-                }
-                _state.update { it.copy(silentPlayback = missing(C.TRACK_TYPE_AUDIO)) }
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && state.value.playing) pause()
-            }
-        })
-    }
+    private val editPlayer = EditPlayer(app, object : EditPlayer.Listener {
+        override fun uriOf(source: Footage): Uri = state.value.videos.getValue(source).uri
+        override fun onEnded() = pause()
+        override fun onUnplayable(source: Footage) {
+            pause()
+            _state.update { it.copy(unplayable = it.unplayable + source) }
+        }
+        override fun onSilent(silent: Boolean) = _state.update { it.copy(silentPlayback = silent) }
+    })
+    val player: Player get() = editPlayer.player
 
     init {
         viewModelScope.launch {
@@ -104,163 +99,229 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun open(uri: Uri) = read(uri) { replaceVideo(it) }
+    // Opening files
 
-    /** Videos from "Open with" or Share. They wait for the user's word while there is an edit to lose. */
-    fun receive(uris: List<Uri>) {
+    /** Opens these as a new edit, one after the other. Asks first if that would lose something. */
+    fun open(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        if (hasEdits) _state.update { it.copy(received = uris) } else open(uris.first())
+        if (state.value.run { draft != null && hasUnsavedEdits }) _state.update { it.copy(received = uris) }
+        else replaceWith(uris)
     }
 
-    fun answerReceived(accept: Boolean) {
+    enum class Received { Replace, Append, Ignore }
+
+    fun answerReceived(answer: Received) {
         val uris = state.value.received
         _state.update { it.copy(received = emptyList()) }
-        if (accept) open(uris.first())
+        when (answer) {
+            Received.Replace -> replaceWith(uris)
+            Received.Append -> append(uris)
+            Received.Ignore -> {}
+        }
     }
 
-    private val hasEdits: Boolean
-        get() = state.value.run { video != null && range != 0..video.source.index.lastFrame }
+    private fun replaceWith(uris: List<Uri>) = load(uris) { parts ->
+        val draft = Draft(Timeline.of(parts))
+        _state.update { it.copy(history = null, origin = draft, saved = draft, picture = null, pictureFrame = null) }
+        show(History(draft))
+    }
 
-    fun openClip(uri: Uri) = read(uri) { clip -> _state.update { it.copy(opening = null, clip = clip) } }
+    fun append(uris: List<Uri>) = load(uris) { parts -> edit { it.append(parts) } }
 
-    private fun read(uri: Uri, onOpened: suspend (OpenVideo) -> Unit) {
+    /** Puts files in front of the current frame. */
+    fun insert(uris: List<Uri>) = load(uris) { parts -> edit { it.insert(parts) } }
+
+    private fun load(uris: List<Uri>, use: (List<Segment>) -> Unit) {
+        if (uris.isEmpty()) return
         pause()
-        if (exports.isRunning) {
-            _state.update { it.copy(message = "Wait for the export to finish, or cancel it, before opening another video.") }
-            return
-        }
-        openJob?.cancel()
+        val before = openJob
         openJob = viewModelScope.launch {
+            // It closes what it opened when it ends.
+            before?.cancelAndJoin()
             exports.dismiss()
             _state.update { it.copy(opening = 0f, message = null) }
+            val parts = mutableListOf<Segment>()
+            val problems = mutableListOf<String>()
             try {
-                val app = getApplication<Application>()
-                val opened = withContext(Dispatchers.IO) {
-                    val context = this
-                    val source = app.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
-                        VideoSource.open(file) { value ->
-                            _state.update { it.copy(opening = value.toFloat()) }
-                            context.isActive
-                        }
-                    } ?: throw EngineException("The file could not be opened.")
-                    OpenVideo(displayName(uri), uri, source)
+                for ((i, uri) in uris.withIndex()) {
+                    try {
+                        parts += video(uri) { p -> _state.update { it.copy(opening = (i + p) / uris.size) } }.source.whole()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problems += if (uris.size == 1) explain(e) else "${loader.displayName(uri)}: ${explain(e)}"
+                    }
                 }
-                onOpened(opened)
-            } catch (e: CancellationException) {
-                _state.update { it.copy(opening = null) }
-                throw e
-            } catch (e: Exception) {
-                val text = when (e) {
-                    is EngineException -> e.message
-                    is SecurityException -> "Android did not allow access to this file. Open it again."
-                    is IOException -> "The file could not be read: ${e.message}"
-                    else -> throw e
-                }
-                _state.update { it.copy(opening = null, message = text) }
+                if (parts.isNotEmpty()) use(parts)
+            } finally {
+                _state.update { it.copy(opening = null, message = problems.joinToString("\n").ifEmpty { it.message }) }
+                closeUnused()
             }
         }
     }
+
+    /** A file that is open already is not opened twice, so that its parts still count as one video. */
+    private suspend fun video(uri: Uri, progress: (Float) -> Unit): OpenVideo =
+        state.value.videos.values.find { it.uri == uri }
+            ?: loader.load(uri, progress) { v -> _state.update { it.copy(videos = it.videos + (v.source to v)) } }
 
     fun cancelOpening() {
         openJob?.cancel()
     }
 
-    private suspend fun replaceVideo(opened: OpenVideo) {
-        val old = state.value.video
-        withContext(decodeThread) {
-            decoder?.close()
-            decoder = null
-            old?.source?.let(exports::closeWhenIdle)
-            decoder = StillDecoder(opened.source)
-        }
-        _state.value = EditorState(video = opened, range = 0..opened.source.index.lastFrame)
-        player.setMediaItem(MediaItem.fromUri(opened.uri))
-        player.prepare()
-        wantedFrame.trySend(0)
+    /** Closes videos that neither the edit, nor undo and redo, nor the clipboard need. */
+    private fun closeUnused() {
+        val s = state.value
+        val needed = s.history?.sources.orEmpty() + s.clipboard.map { it.source } +
+            s.origin?.timeline?.segments.orEmpty().map { it.source }
+        val unused = s.videos.values.filter { it.source !in needed }
+        if (unused.isEmpty()) return
+        _state.update { it.copy(videos = it.videos - unused.map { v -> v.source }.toSet()) }
+        unused.forEach { close(it.source) }
     }
 
-    private fun displayName(uri: Uri): String =
-        runCatching {
-            getApplication<Application>().contentResolver
-                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: uri.lastPathSegment ?: "video"
+    private fun close(source: VideoSource) = stills.release(source) { exports.closeWhenIdle(source) }
+
+    // Editing
+
+    private fun show(history: History) {
+        val before = state.value.draft
+        _state.update { it.copy(history = history) }
+        val now = history.present
+        if (now.timeline != before?.timeline) editPlayer.show(now.timeline)
+        if (now.timeline != before?.timeline || now.frame != before.frame)
+            wantedFrame.trySend(now.timeline.sourceFrame(now.frame))
+    }
+
+    /** Changes the timeline. [operation] returns null if it is not possible. */
+    private fun edit(operation: (Draft) -> Draft?): Boolean {
+        pause()
+        val history = state.value.history ?: return false
+        show(history.edit(operation(history.present) ?: return false))
+        closeUnused()
+        return true
+    }
+
+    private fun look(operation: (Draft) -> Draft) {
+        val history = state.value.history ?: return
+        show(history.look(operation(history.present)))
+    }
+
+    fun undo() = travel { it.undo() }
+    fun redo() = travel { it.redo() }
+
+    private fun travel(move: (History) -> History) {
+        pause()
+        state.value.history?.let { show(move(it)) }
+    }
+
+    fun reset() {
+        val origin = state.value.origin ?: return
+        edit { origin }
+    }
+
+    fun copyMarked() = keepInClipboard(state.value.draft?.markedSegments.orEmpty())
+
+    private fun keepInClipboard(parts: List<Segment>) {
+        _state.update { it.copy(clipboard = parts) }
+        closeUnused()
+    }
+
+    fun cutMarked() {
+        val marked = state.value.draft?.markedSegments ?: return
+        if (deleteMarked()) keepInClipboard(marked)
+    }
+
+    fun deleteMarked(): Boolean = edit { it.deleteMarked() }.also { done ->
+        if (!done) _state.update {
+            it.copy(message = "The whole video is marked, and at least one frame has to stay. Mark the part to remove first.")
+        }
+    }
+
+    /** Puts the clipboard in front of the current frame. */
+    fun paste() = state.value.clipboard.let { parts -> if (parts.isNotEmpty()) edit { it.insert(parts) } }
+    fun pasteAtEnd() = state.value.clipboard.let { parts -> if (parts.isNotEmpty()) edit { it.append(parts) } }
+
+    fun keepMarked() = edit { it.keepMarked() }
+    fun moveSegment(places: Int) = edit { it.moveSegment(places) }
+
+    fun setStart() = look { it.markStart() }
+    fun setEnd() = look { it.markEnd() }
+    fun markAll() = look { it.markAll() }
+
+    // Moving around
 
     fun goTo(frame: Int) {
-        val video = state.value.video ?: return
         pause(showFrame = false)
-        val target = frame.coerceIn(0, video.source.index.lastFrame)
-        _state.update { it.copy(frame = target) }
-        wantedFrame.trySend(target)
+        look { it.goTo(frame) }
     }
 
-    fun step(frames: Int) = goTo(state.value.frame + frames)
+    fun step(frames: Int) {
+        state.value.draft?.let { goTo(it.frame + frames) }
+    }
 
-    fun previousKeyframe() = state.value.run { video?.source?.index?.keyframeBefore(frame) }?.let(::goTo)
-    fun nextKeyframe() = state.value.run { video?.source?.index?.keyframeAfter(frame) }?.let(::goTo)
+    fun previousKeyframe() = state.value.draft?.run { timeline.keyframeBefore(frame) }?.let(::goTo)
+    fun nextKeyframe() = state.value.draft?.run { timeline.keyframeAfter(frame) }?.let(::goTo)
 
-    fun setStart() = _state.update { it.copy(range = it.range.withStart(it.frame)) }
-    fun setEnd() = _state.update { it.copy(range = it.range.withEnd(it.frame)) }
-
-    private suspend fun showFrame(frame: Int) {
+    private suspend fun showFrame(frame: SourceFrame) {
+        // The video may have been closed since this frame was asked for.
+        if (frame.source !in state.value.videos) return
         try {
-            val picture = withContext(decodeThread) { decoder?.render(frame, PREVIEW_SIDE) } ?: return
+            val picture = stills.render(frame)
             _state.update { it.copy(picture = picture, pictureFrame = frame) }
         } catch (e: EngineException) {
             _state.update { it.copy(message = e.message) }
         }
     }
 
+    // Playing
+
     fun togglePlay() {
         val s = state.value
-        val video = s.video ?: return
+        val draft = s.draft ?: return
         if (s.playing) return pause()
-        val index = video.source.index
-        val from = if (s.frame >= index.lastFrame) 0 else s.frame
-        player.seekTo((index.startUs(from) + video.source.info.playerOffsetUs) / 1000)
-        player.play()
-        _state.update { it.copy(playing = true, frame = from) }
+        val from = if (draft.frame >= draft.timeline.lastFrame) 0 else draft.frame
+        look { it.goTo(from) }
+        _state.update { it.copy(playing = true) }
+        editPlayer.playFrom(from)
         viewModelScope.launch {
-            while (state.value.playing && state.value.video === video) {
-                // While seeking, the player reports the position it was asked to go to.
-                _state.update { if (it.playing) it.copy(frame = playerFrame(video)) else it }
+            while (state.value.playing) {
+                followPlayer()
                 delay(33)
             }
         }
     }
 
-    private fun playerFrame(video: OpenVideo): Int =
-        video.source.index.frameAt(player.currentPosition * 1000 - video.source.info.playerOffsetUs)
+    /** Moves the current frame along without decoding a still for it. */
+    private fun followPlayer() = _state.update { s ->
+        val history = s.history
+        if (!s.playing || history == null) s else s.copy(history = history.look(history.present.goTo(editPlayer.frame())))
+    }
 
     fun pause(showFrame: Boolean = true) {
-        val video = state.value.video
-        if (!state.value.playing || video == null) return
-        player.pause()
-        val frame = if (player.playbackState == Player.STATE_ENDED) video.source.index.lastFrame else playerFrame(video)
-        _state.update { it.copy(playing = false, frame = frame) }
-        if (showFrame) wantedFrame.trySend(frame)
+        if (!state.value.playing) return
+        followPlayer()
+        editPlayer.pause()
+        _state.update { it.copy(playing = false) }
+        val draft = state.value.draft
+        if (showFrame && draft != null) wantedFrame.trySend(draft.timeline.sourceFrame(draft.frame))
     }
+
+    // Exporting
 
     fun export(edit: Edit, container: Container) {
-        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_trim"))
+        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_edit"))
     }
 
-    fun exportInsert(edit: Edit, container: Container) {
-        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_insert"))
-        dismissClip()
-    }
-
-    fun dismissClip() {
-        state.value.clip?.let { exports.closeWhenIdle(it.source) }
-        _state.update { it.copy(clip = null) }
-    }
-
+    /** Saves these frames of the edited video as pictures. */
     fun savePictures(frames: IntRange, format: PictureFormat) {
-        val video = state.value.video ?: return
-        exports.start(ExportJob.Pictures(video.source, frames, baseName() ?: return, format))
+        val timeline = state.value.draft?.timeline ?: return
+        exports.start(ExportJob.Pictures(frames.map(timeline::sourceFrame), frames.first, baseName() ?: return, format))
     }
 
-    private fun baseName(): String? = state.value.video?.name?.substringBeforeLast('.')
+    fun saveCurrentFrame(format: PictureFormat) = state.value.draft?.run { savePictures(frame..frame, format) }
+
+    private fun baseName(): String? = state.value.main?.name?.substringBeforeLast('.')
 
     fun cancelExport() = exports.cancel()
     fun dismissExport() = exports.dismiss()
@@ -268,17 +329,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissMessage() = _state.update { it.copy(message = null) }
 
     override fun onCleared() {
-        player.release()
-        dismissClip()
-        val source = state.value.video?.source
-        decodeThread.executor.execute {
-            decoder?.close()
-            source?.let(exports::closeWhenIdle)
-        }
-        decodeThread.close()
-    }
-
-    private companion object {
-        const val PREVIEW_SIDE = 1920
+        editPlayer.release()
+        state.value.videos.values.forEach { close(it.source) }
+        stills.close()
     }
 }

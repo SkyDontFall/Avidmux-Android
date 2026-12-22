@@ -24,12 +24,12 @@ class MainActivity : ComponentActivity() {
         )
         setContent { AppTheme { EditorScreen(model) } }
         // After a rotation or a restart the same intent comes again, though its videos are already known.
-        if (savedInstanceState == null) model.receive(videosIn(intent))
+        if (savedInstanceState == null) model.open(videosIn(intent))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        model.receive(videosIn(intent))
+        model.open(videosIn(intent))
     }
 
     /** The videos another app sent with "Open with" or Share. */

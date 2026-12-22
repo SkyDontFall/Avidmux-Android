@@ -35,13 +35,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.CopyPlan
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
-import app.avidmuxport.engine.FrameIndex
+import app.avidmuxport.engine.MovedCut
+import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Sound
+import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,6 +56,7 @@ fun ExportSheet(
     draft: Draft,
     onExport: (Edit, Container) -> Unit,
     onPictures: (IntRange, PictureFormat) -> Unit,
+    onGoTo: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val marked = draft.marked
@@ -65,23 +70,7 @@ fun ExportSheet(
                 ": ${formatTime(segments.sumOf { it.durationUs })}" +
                 if (segments.size > 1) " in ${segments.size} segments" else "",
         )
-        val single = segments.singleOrNull()
-        val copy = remember(segments) { single?.let { Edit.losslessTrim(main.source, it.frames) } }
-        val problem = remember(container) { Exporter.copyProblem(main.source, container) }
-        Choice(
-            title = "Lossless",
-            description = "Does not re-encode: picture and sound are copied exactly. Can only cut at keyframes.",
-            problem = when {
-                problem != null -> problem
-                single == null -> "Only a single segment can be copied so far."
-                copy == null -> "This part has no place where the video can be cut cleanly."
-                else -> null
-            },
-            button = "Export without re-encoding",
-            onClick = { copy?.let { onExport(it, container) } },
-        ) {
-            if (single != null && copy != null) SnappedTimes(main.source.index, single.frames, copy.segments.single().frames)
-        }
+        CopyChoice(state, draft, segments, main, container, { onExport(it, container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
@@ -120,6 +109,81 @@ fun ExportSheet(
                 )
             }
         }
+    }
+}
+
+/** [problem] says why the segments cannot be copied. */
+private class CopyCheck(val problem: String?, val risky: Boolean)
+
+@Composable
+private fun CopyChoice(
+    state: EditorState, draft: Draft, segments: List<Segment>, main: OpenVideo, container: Container,
+    onExport: (Edit) -> Unit, onGoTo: (Int) -> Unit,
+) {
+    val plan = remember(segments) { CopyPlan.of(segments) }
+    val check by produceState<CopyCheck?>(null, segments, container) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            val problem = Exporter.joinProblem(segments, container) { state.videos.getValue(it).name }
+            CopyCheck(problem, problem == null && Exporter.isRiskyJoin(segments))
+        }
+    }
+    val moves = plan?.moves.orEmpty()
+    Choice(
+        title = "Lossless",
+        description = "Does not re-encode: picture and sound are copied exactly. Can only cut at certain keyframes.",
+        problem = check?.problem ?: "This part has no place where the video can be cut cleanly.".takeIf { plan == null },
+        ready = check != null,
+        button = when (moves.size) {
+            0 -> "Export without re-encoding"
+            1 -> "Move 1 cut and export"
+            else -> "Move ${moves.size} cuts and export"
+        },
+        onClick = { plan?.let { onExport(Edit(main.source, it.segments, ExportMode.Copy)) } },
+    ) {
+        if (plan == null) return@Choice
+        if (moves.isEmpty()) Text("All cuts are clean and stay where they are.", style = MaterialTheme.typography.bodyMedium)
+        else {
+            Text(
+                if (segments.size > 1) "These cuts are not at clean places and would move to the nearest ones:"
+                else "These ends are not at clean places and would move outward, so that nothing you chose is lost:",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val shown = remember(segments) { Timeline.of(segments) }
+            for (move in moves) {
+                val range = shown.framesOf(move.segment)
+                MovedCutRow(move, segments, draft.timeline, draft.marked.first + if (move.isEnd) range.last else range.first, onGoTo)
+            }
+            if (plan.vanished > 0) Warning(
+                (if (plan.vanished == 1) "One cut" else "${plan.vanished} cuts") +
+                    " would disappear: with the ends moved, nothing is left out there.",
+            )
+        }
+        Text(
+            "Length ${formatTime(plan.segments.sumOf { it.durationUs })}" +
+                if (moves.isEmpty()) "" else " instead of ${formatTime(segments.sumOf { it.durationUs })}",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (check?.risky == true) Warning(
+            "These parts were encoded with different settings. The settings are stored inside the video, " +
+                "and some players may stop or show errors where they change.",
+        )
+    }
+}
+
+/** [frame] is where the cut is in the edit. */
+@Composable
+private fun MovedCutRow(move: MovedCut, segments: List<Segment>, timeline: Timeline, frame: Int, onGoTo: (Int) -> Unit) {
+    val index = segments[move.segment].source.index
+    val us = if (move.isEnd) index.endUs(move.possible) - index.endUs(move.chosen) else index.startUs(move.possible) - index.startUs(move.chosen)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            (if (segments.size > 1) "Segment ${move.segment + 1} " else "") +
+                (if (move.isEnd) "ends at ${formatTime(timeline.endUs(frame))}" else "starts at ${formatTime(timeline.startUs(frame))}") +
+                " (frame $frame): ${frames(abs(move.shift))} ${if (move.shift < 0) "earlier" else "later"}, ${formatTime(abs(us))}",
+            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+        )
+        TextButton({ onGoTo(frame) }) { Text("Go to") }
     }
 }
 
@@ -241,32 +305,6 @@ private fun Choice(
             Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null) { Text(button) }
         }
     }
-}
-
-@Composable
-private fun SnappedTimes(index: FrameIndex, chosen: IntRange, actual: IntRange) {
-    Column {
-        Snapped("Starts", index.startUs(actual.first), actual.first, actual.first - chosen.first)
-        Snapped("Ends", index.endUs(actual.last), actual.last, actual.last - chosen.last)
-        Text(
-            "Length ${formatTime(index.endUs(actual.last) - index.startUs(actual.first))}",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-@Composable
-private fun Snapped(label: String, timeUs: Long, frame: Int, moved: Int) {
-    val shift = when {
-        moved == 0 -> "as chosen"
-        moved < 0 -> "${frames(-moved)} earlier than chosen"
-        else -> "${frames(moved)} later than chosen"
-    }
-    Text(
-        "$label at ${formatTime(timeUs)} (frame $frame), $shift",
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (moved == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-    )
 }
 
 private fun frames(n: Int) = if (n == 1) "1 frame" else "$n frames"

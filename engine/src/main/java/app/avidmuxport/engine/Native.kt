@@ -28,6 +28,8 @@ internal object Native {
 
     external fun grabFrame(decoder: Long, frame: Int, fd: Int)
 
+    external fun joinProblem(first: Long, other: Long): String
+    external fun needsSetsInStream(first: Long, other: Long): Boolean
     external fun copyProblem(source: Long, container: Int): String
     external fun exportCopy(sources: LongArray, ranges: IntArray, container: Int, fd: Int, progress: Progress?)
     external fun outputCodec(source: Long): String

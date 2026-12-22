@@ -8,7 +8,8 @@ std::string copyProblem(const Source& source, Container container);
 
 /**
  * Joins the segments into a new file by copying compressed packets; nothing is decoded or encoded.
- * Segments must start on one of Source::copyStarts() and end on one of Source::copyEnds().
+ * All sources must pass joinProblem(). Segments must start on one of Source::copyStarts(), or joinStarts() after
+ * another segment, and end on one of Source::copyEnds().
  */
 void copySegments(const std::vector<Segment>& segments, Container container, int outFd,
                   const Progress& progress);

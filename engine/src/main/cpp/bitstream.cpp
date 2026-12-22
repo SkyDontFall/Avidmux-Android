@@ -55,9 +55,14 @@ bool isParameterSet(AVCodecID codec, const uint8_t* nal) {
     return codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34;
 }
 
+bool isSequenceSet(AVCodecID codec, const uint8_t* nal) {
+    return codec == AV_CODEC_ID_H264 ? (nal[0] & 31) == 7 : (nal[0] >> 1 & 63) == 33;
+}
+
 std::vector<std::string> parameterSets(const AVCodecParameters* par) {
     std::vector<std::string> sets;
     auto add = [&](const uint8_t* nal, int size) {
+        while (size > 1 && nal[size - 1] == 0) size--;
         if (size > 0 && isParameterSet(par->codec_id, nal))
             sets.emplace_back(reinterpret_cast<const char*>(nal), size);
     };
@@ -96,7 +101,7 @@ void rewriteNals(AVCodecID codec, AVPacket* pkt, int fromLength, int toLength, c
         out.insert(out.end(), nal, nal + size);
     };
     bool own = false, added = sets.empty();
-    forEachNal(pkt->data, pkt->size, fromLength, [&](const uint8_t* n, int) { own |= isParameterSet(codec, n); });
+    forEachNal(pkt->data, pkt->size, fromLength, [&](const uint8_t* n, int) { own |= isSequenceSet(codec, n); });
     auto addSets = [&] {
         if (!added && !own)
             for (auto& s : sets) put(reinterpret_cast<const uint8_t*>(s.data()), s.size());

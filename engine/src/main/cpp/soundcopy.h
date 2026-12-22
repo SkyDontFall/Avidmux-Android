@@ -20,8 +20,8 @@ std::string soundProblem(const Source& source, Container container);
  */
 class SoundCopy {
 public:
-    /** Adds the model's audio tracks to the output. Every segment's source must have the same ones. */
-    SoundCopy(Output& out, const Source& model, size_t segmentCount);
+    /** Adds the audio tracks to the output. All sources must have the same ones, see joinProblem(). */
+    SoundCopy(Output& out, const std::vector<std::shared_ptr<const Source>>& sources, size_t segmentCount);
 
     /** Starts the next segment. offset is where its first frame goes, in nanoseconds. */
     void begin(const Segment& segment, int64_t offset);
@@ -36,6 +36,7 @@ private:
         int64_t end = 0;    // of the last packet written
         int64_t shift = 0;  // how far this segment's packets are moved to join up
         bool started = false, done = false;
+        bool stripAdts = false;
         int64_t lastDts = INT64_MIN;
     };
     bool allDone() const;

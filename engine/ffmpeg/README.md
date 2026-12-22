@@ -1,11 +1,11 @@
 # Building FFmpeg
 
-`build.sh` downloads FFmpeg 9.1 and dav1d 1.5.5 from their official sites, checks the pinned SHA-256
+`build.sh` downloads FFmpeg 9.1, dav1d 1.5.5, Opus 1.6.1 and LAME 4.1 from their official sites, checks the pinned SHA-256
 sums (and FFmpeg's release signature when `gpg` is available), cross-compiles for arm64-v8a, checks
 that every requested component is present and that the libraries are aligned for 16 KB pages.
 
 dav1d is needed because FFmpeg's own AV1 decoder only drives hardware, while exact frame grabs need
-software decoding.
+software decoding. Opus and LAME encode sound. All three are static libraries inside libavcodec.
 
 ## Linux or WSL2
 

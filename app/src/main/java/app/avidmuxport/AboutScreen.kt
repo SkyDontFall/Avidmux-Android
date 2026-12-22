@@ -64,6 +64,16 @@ private val components = listOf(
         "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz", "dav1d-license",
     ),
     Component(
+        "Opus 1.6.1", "Encodes Opus sound. BSD 3-clause license.",
+        "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz", "Opus-license",
+    ),
+    Component(
+        "LAME 4.1",
+        "Encodes MP3 sound. Used under the GNU Library General Public License, version 2 or later. " +
+            "Home page: https://lame.sourceforge.io",
+        "https://sourceforge.net/projects/lame/files/lame/4.1/lame-4.1.tar.gz/download", "LGPL-2.0",
+    ),
+    Component(
         "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",
         "https://github.com/androidx", "Apache-2.0",
     ),

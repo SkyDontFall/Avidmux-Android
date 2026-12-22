@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Builds the FFmpeg shared libraries (with dav1d linked in) for arm64-v8a.
+# Builds the FFmpeg shared libraries (with dav1d, Opus and LAME linked in) for arm64-v8a.
 #
 # Hosts: Linux (including WSL2) or MSYS2 on Windows. See README.md next to this file.
 # Usage: ANDROID_NDK=/path/to/ndk engine/ffmpeg/build.sh
@@ -16,6 +16,10 @@ FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 FFMPEG_KEY=FCF986EA15E6E293A5644F10B4322F04D67658D8
 DAV1D_VERSION=1.5.5
 DAV1D_SHA256=ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
+OPUS_VERSION=1.6.1
+OPUS_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+LAME_VERSION=4.1
+LAME_SHA256=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
 API=29
 PAGE_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
@@ -55,6 +59,8 @@ fetch() { # url sha256
 
 fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
 fetch "https://downloads.videolan.org/pub/videolan/dav1d/$DAV1D_VERSION/dav1d-$DAV1D_VERSION.tar.xz" "$DAV1D_SHA256"
+fetch "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
+fetch "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "$LAME_SHA256"
 
 if command -v gpg >/dev/null; then
   export GNUPGHOME="$WORK/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
@@ -70,6 +76,8 @@ fi
 rm -rf "$WORK/src" "$STAGE"; mkdir -p "$WORK/src" "$STAGE"
 tar -xf "$WORK/dl/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$WORK/src" &
 tar -xf "$WORK/dl/dav1d-$DAV1D_VERSION.tar.xz" -C "$WORK/src" &
+tar -xf "$WORK/dl/opus-$OPUS_VERSION.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/lame-$LAME_VERSION.tar.gz" -C "$WORK/src" &
 wait
 
 # --- dav1d: static, linked into libavcodec. FFmpeg's own av1 decoder is hardware-only. ---
@@ -90,16 +98,33 @@ meson setup build --cross-file "$WORK/cross.ini" --prefix "$STAGE" --libdir lib 
   -Denable_tools=false -Denable_tests=false
 ninja -C build -j "$JOBS" install
 
+# --- Opus and LAME: static as well. FFmpeg has decoders for both formats, so only the encoders are used. ---
+cd "$WORK/src/opus-$OPUS_VERSION"
+meson setup build --cross-file "$WORK/cross.ini" --prefix "$STAGE" --libdir lib \
+  --default-library static --buildtype release -Db_staticpic=true \
+  -Dtests=disabled -Ddocs=disabled -Dextra-programs=disabled
+ninja -C build -j "$JOBS" install
+
+cd "$WORK/src/lame-$LAME_VERSION"
+./configure --host=aarch64-linux-android --prefix="$STAGE" --disable-shared --enable-static --with-pic \
+  --disable-frontend --disable-decoder --disable-dependency-tracking \
+  CC="$BIN/clang$EXE --target=$TARGET" AR="$BIN/llvm-ar$EXE" RANLIB="$BIN/llvm-ranlib$EXE" \
+  NM="$BIN/llvm-nm$EXE" STRIP="$BIN/llvm-strip$EXE" CFLAGS="-O2" > "$WORK/lame.log" 2>&1 \
+  || { tail -30 "$WORK/lame.log" >&2; die "LAME's configure failed"; }
+make -C libmp3lame -j "$JOBS"
+make -C libmp3lame install
+make -C include install
+
 # --- FFmpeg ---
 join() { local IFS=,; echo "$*"; }
-DEMUXERS=(mov matroska mpegts avi)
-MUXERS=(mp4 matroska)
+DEMUXERS=(mov matroska mpegts avi mp3 aac flac wav ogg ac3 eac3)
+MUXERS=(mp4 matroska matroska_audio ipod mp3 ac3 eac3 flac ogg wav)
 VIDEO_DECODERS=(h264 hevc mpeg1video mpeg2video mpeg4 msmpeg4v2 msmpeg4v3 vp9 libdav1d png
   h264_mediacodec hevc_mediacodec mpeg2_mediacodec mpeg4_mediacodec vp9_mediacodec av1_mediacodec)
 AUDIO_DECODERS=(aac aac_latm ac3 eac3 mp1 mp2 mp3 opus vorbis flac alac dca mlp truehd wmav2
   pcm_alaw pcm_mulaw pcm_u8 pcm_s8 pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_s32be
   pcm_f32le pcm_f32be pcm_f64le pcm_bluray pcm_dvd adpcm_ms adpcm_ima_wav)
-ENCODERS=(h264_mediacodec hevc_mediacodec aac png)
+ENCODERS=(h264_mediacodec hevc_mediacodec png aac ac3 flac pcm_s16le pcm_s24le libopus libmp3lame)
 PARSERS=(h264 hevc mpegvideo mpeg4video vp9 av1 aac aac_latm ac3 dca flac mlp mpegaudio opus vorbis png)
 # buffer, buffersink, abuffer and abuffersink are always built in.
 FILTERS=(scale pad format transpose hflip vflip setsar
@@ -114,10 +139,11 @@ CONFIGURE=(
   --cc="$BIN/clang$EXE --target=$TARGET" --cxx="$BIN/clang++$EXE --target=$TARGET"
   --ar="$BIN/llvm-ar$EXE" --nm="$BIN/llvm-nm$EXE" --ranlib="$BIN/llvm-ranlib$EXE"
   --strip="$BIN/llvm-strip$EXE" --host-cc=gcc --pkg-config=pkg-config --pkg-config-flags=--static
-  --extra-ldflags="$PAGE_FLAGS"
+  --extra-ldflags="$PAGE_FLAGS -L$STAGE/lib"
   --enable-shared --disable-static --enable-pic
   --enable-gpl --enable-version3 --disable-nonfree
   --disable-autodetect --enable-jni --enable-mediacodec --enable-zlib --enable-libdav1d
+  --enable-libopus --enable-libmp3lame --extra-cflags="-I$STAGE/include"
   --disable-programs --disable-doc --disable-avdevice --disable-network --disable-debug
   --disable-everything --enable-protocol=file,fd,pipe --enable-bsfs
   --enable-demuxer="$(join "${DEMUXERS[@]}")" --enable-muxer="$(join "${MUXERS[@]}")"
@@ -159,7 +185,8 @@ for lib in avutil swresample swscale avcodec avformat avfilter; do
   "$BIN/llvm-strip$EXE" --strip-unneeded -o "$WORK/lib$lib.so" "$so"
   cp "$WORK/lib$lib.so" "$JNILIBS/"
 done
-{ echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "NDK $NDK_REVISION"
-  echo "sources: https://ffmpeg.org/releases/ and https://downloads.videolan.org/pub/videolan/dav1d/"
+{ echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "NDK $NDK_REVISION"
+  echo "sources: https://ffmpeg.org/releases/ https://downloads.videolan.org/pub/videolan/dav1d/"
+  echo "  https://downloads.xiph.org/releases/opus/ https://sourceforge.net/projects/lame/files/lame/"
 } > "$HERE/out/BUILD_INFO.txt"
 echo "Done. All LOAD segments are 16 KB aligned:"; ls -l "$JNILIBS"

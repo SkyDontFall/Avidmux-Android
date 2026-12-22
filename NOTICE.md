@@ -8,12 +8,14 @@ in `app/src/main/assets/licenses`, under the information button.
 |---|---|---|---|
 | FFmpeg, with `engine/ffmpeg/patches` applied | 9.1 | GPL-3.0-or-later as built (mostly LGPL-2.1-or-later) | https://ffmpeg.org/releases/ |
 | dav1d, linked into libavcodec | 1.5.5 | BSD-2-Clause | https://downloads.videolan.org/pub/videolan/dav1d/ |
+| Opus, linked into libavcodec | 1.6.1 | BSD-3-Clause | https://downloads.xiph.org/releases/opus/ |
+| LAME, linked into libavcodec | 4.1 | LGPL-2.0-or-later | https://sourceforge.net/projects/lame/files/lame/ |
 | LLVM libc++, linked into the engine | NDK r30 | Apache-2.0 with LLVM exception | https://llvm.org |
 | AndroidX, including Jetpack Compose and Media3 | see `gradle/libs.versions.toml` | Apache-2.0 | https://developer.android.com/jetpack/androidx |
 | Kotlin standard library and kotlinx.coroutines | see `gradle/libs.versions.toml` | Apache-2.0 | https://github.com/JetBrains/kotlin, https://github.com/Kotlin/kotlinx.coroutines |
 | Guava, used by Media3 | chosen by Media3 | Apache-2.0 | https://github.com/google/guava |
 | JSpecify annotations | chosen by AndroidX | Apache-2.0 | https://jspecify.dev |
 
-FFmpeg contains work of the Independent JPEG Group.
+FFmpeg contains work of the Independent JPEG Group. LAME's home page is https://lame.sourceforge.io. Opus and LAME are used unchanged.
 
 No Avidemux source code is used. The idea of choosing between copying and re-encoding comes from it.

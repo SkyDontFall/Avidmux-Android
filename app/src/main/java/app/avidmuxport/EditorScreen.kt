@@ -165,12 +165,14 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             video == null -> Welcome(model::open)
             else -> {
-                if (state.playbackProblem) {
-                    Text(
-                        "This phone cannot play this file. Stepping and editing still work with still frames.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                    )
+                val limit = when {
+                    state.playbackProblem -> "This phone cannot play this file. Stepping and editing still work with still frames."
+                    state.silentPlayback -> "This phone cannot play this file's sound. Exports still include it."
+                    else -> null
                 }
+                if (limit != null) Text(
+                    limit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
                 Editing(state, video, model)
                 ExportButtons(state, video, export, model)
             }

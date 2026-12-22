@@ -5,11 +5,15 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import app.avidmuxport.engine.Container
@@ -46,9 +50,12 @@ data class EditorState(
     val range: IntRange = 0..0,
     val playing: Boolean = false,
     val playbackProblem: Boolean = false,
+    /** The phone cannot decode the sound, so playing is silent. */
+    val silentPlayback: Boolean = false,
     val message: String? = null,
 )
 
+@OptIn(UnstableApi::class)
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(EditorState())
     val state: StateFlow<EditorState> = _state.asStateFlow()
@@ -67,6 +74,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 _state.update { it.copy(playbackProblem = true, playing = false) }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                // Without a decoder for the picture, ExoPlayer would play the sound alone.
+                fun missing(type: Int) = tracks.containsType(type) && !tracks.isTypeSelected(type)
+                if (missing(C.TRACK_TYPE_VIDEO)) {
+                    pause()
+                    _state.update { it.copy(playbackProblem = true) }
+                }
+                _state.update { it.copy(silentPlayback = missing(C.TRACK_TYPE_AUDIO)) }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -89,6 +106,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         openJob?.cancel()
         openJob = viewModelScope.launch {
+            exports.dismiss()
             _state.update { it.copy(opening = 0f, message = null) }
             try {
                 val app = getApplication<Application>()

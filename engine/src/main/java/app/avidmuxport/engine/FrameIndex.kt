@@ -8,12 +8,14 @@ package app.avidmuxport.engine
  * @param keyframes frames a decoder can start from
  * @param copyStarts frames a copy without re-encoding can start on
  * @param copyEnds last frames of copies that stop before a keyframe, or at the end of the file
+ * @param joinStarts those of [copyStarts] that a copy can also continue with after another segment
  */
 class FrameIndex(
     private val times: LongArray,
     private val keyframes: IntArray,
     private val copyStarts: IntArray,
     private val copyEnds: IntArray,
+    private val joinStarts: IntArray = copyStarts,
 ) {
     val count: Int = times.size - 1
     val lastFrame: Int = count - 1
@@ -48,6 +50,20 @@ class FrameIndex(
         val end = copyEnds.firstAtLeast(maxOf(range.last, start ?: return null)) ?: return null
         return start..end
     }
+
+    /** The nearest places before and after where a copy can start, as the first segment or [after] another one. */
+    fun copyStartsAround(frame: Int, after: Boolean): List<Int> = (if (after) joinStarts else copyStarts).around(frame)
+    /** The nearest places before and after where a copy can end. */
+    fun copyEndsAround(frame: Int): List<Int> = copyEnds.around(frame)
+
+    private fun IntArray.around(value: Int) = listOfNotNull(lastAtMost(value), firstAtLeast(value)).distinct()
+
+    /** Whether a copy can start here, as the first segment or [after] another one. */
+    fun canStartAt(frame: Int, after: Boolean): Boolean = (if (after) joinStarts else copyStarts).binarySearch(frame) >= 0
+    fun canJoinAt(frame: Int): Boolean = canStartAt(frame, after = true)
+    fun canEndAt(frame: Int): Boolean = copyEnds.binarySearch(frame) >= 0
+    /** The first frame from [frame] on that a copy can end with. */
+    fun copyEndFrom(frame: Int): Int? = copyEnds.firstAtLeast(frame)
 
     private fun IntArray.lastAtMost(value: Int): Int? {
         val i = binarySearch(value)

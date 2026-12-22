@@ -19,4 +19,20 @@ void forEachNal(const uint8_t* data, int size, int lengthSize,
 /** NAL length field size for avcC/hvcC extradata, or 0 for Annex B streams. */
 int nalLengthSize(const AVCodecParameters* par);
 
+/** The SPS and PPS (and VPS for HEVC) stored with the codec parameters, each without framing. */
+std::vector<std::string> parameterSets(const AVCodecParameters* par);
+
+/** Whether an H.264 or HEVC NAL unit is an SPS, PPS or VPS. */
+bool isParameterSet(AVCodecID codec, const uint8_t* nal);
+
+/** Whether it is an SPS. */
+bool isSequenceSet(AVCodecID codec, const uint8_t* nal);
+
+/**
+ * Frames a packet's NAL units anew, from one length field size to another (0 means start codes), and puts
+ * these parameter sets in front of the picture unless the packet brings an SPS of its own. The NAL units already
+ * there stay as they are.
+ */
+void rewriteNals(AVCodecID codec, AVPacket* pkt, int fromLength, int toLength, const std::vector<std::string>& sets);
+
 PictureInfo inspectPicture(const AVCodecParameters* par, int lengthSize, const AVPacket* pkt);

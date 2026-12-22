@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.ExportChoices
+import app.avidmuxport.engine.Sound
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProjectsTest : ScreenTest() {
+    private val app get() = screen.activity.application as App
+    private val starts = mutableListOf<ViewModelStore>()
+
+    /** What a new start of the app finds. */
+    private fun startAgain(): EditorViewModel {
+        val factory = viewModelFactory { initializer { EditorViewModel(app) } }
+        return ViewModelProvider(ViewModelStore().also { starts += it }, factory)[EditorViewModel::class.java]
+    }
+
+    @After
+    fun stop() = starts.forEach { it.clear() }
+
+    /** An edit of two files with a cut, markers and a position. */
+    private fun makeEdit() {
+        model.open(listOf(host.document("a.mp4", "h264_bf.mp4"), host.document("b.mp4", "insert.mp4")))
+        waitFor("opened") { state.opening == null && state.draft != null }
+        mark(20..39)
+        press("Delete marked part")
+        mark(100..140)
+        model.goTo(120)
+        model.choose(ExportChoices(Container.Mkv, Sound.Aac))
+    }
+
+    private val edited = listOf("a 0..19", "a 40..149", "b 0..59")
+
+    private fun checkEdit() {
+        assertEquals(edited, parts())
+        assertEquals(100..140, draft.marked)
+        assertEquals(120, draft.frame)
+        assertEquals(ExportChoices(Container.Mkv, Sound.Aac), state.export)
+        assertEquals("a.mp4", state.main!!.name)
+    }
+
+    private fun save(name: String) {
+        model.saveProject(host.document(name))
+        waitFor("saved") { state.projectFile != null }
+    }
+
+    private fun sessionKept() {
+        val file = app.getFileStreamPath("session.json")
+        waitFor("session kept") { file.exists() && file.readText().contains("\\\"position\\\": 120") }
+    }
+
+    /** Android stops the app in the background, which leaves only the files it wrote, and the user comes back. */
+    private fun stopAndReturn() {
+        sessionKept()
+        screen.activityRule.scenario.onActivity { it.viewModelStore.clear() }
+        screen.activityRule.scenario.recreate()
+    }
+
+    @Test
+    fun aSavedProjectOpensToTheSameEdit() {
+        makeEdit()
+        assertTrue(state.hasUnsavedEdits)
+        save("cut.avidmux")
+        assertFalse(state.hasUnsavedEdits)
+        assertTrue(File(host.documents, "cut.avidmux").readText().contains("\"version\": 1"))
+        model.open(listOf(host.clip("noaudio.mp4")))
+        waitFor("other video") { state.main?.name == "noaudio.mp4" }
+        assertNull(state.projectFile)
+        model.open(listOf(host.document("cut.avidmux")))
+        waitFor("project") { state.projectFile != null && state.opening == null }
+        checkEdit()
+        assertFalse(state.hasUnsavedEdits)
+        picture("project")
+        // Changes go to the same file without asking where.
+        model.keepMarked()
+        assertTrue(state.hasUnsavedEdits)
+        model.saveProject()
+        waitFor("saved again") { !state.hasUnsavedEdits }
+        model.reset()
+        assertEquals(listOf("a 0..149", "b 0..59"), parts())
+    }
+
+    @Test
+    fun aMissingVideoHasToBeLocated() {
+        makeEdit()
+        save("cut.avidmux")
+        model.open(listOf(host.clip("noaudio.mp4")))
+        waitFor("other video") { state.main?.name == "noaudio.mp4" }
+        // Windows does not allow it before the app has closed the file.
+        waitFor("closed") { File(host.documents, "b.mp4").renameTo(File(host.documents, "moved.mp4")) }
+        model.open(listOf(host.document("cut.avidmux")))
+        waitFor("question") { state.missing != null }
+        assertTrue(state.missing!!.problem, state.missing!!.problem.startsWith("b.mp4 could not be opened."))
+        picture("locate")
+        screen.onNodeWithText("Locate b.mp4").assertIsDisplayed()
+
+        val first = state.missing
+        model.locate(host.clip("h264_bf.mp4"))
+        waitFor("wrong file refused") { state.missing != null && state.missing != first }
+        assertEquals("h264_bf.mp4 is not the same video: it has 150 frames instead of 60.", state.missing!!.problem)
+
+        model.locate(host.document("moved.mp4"))
+        waitFor("project") { state.projectFile != null && state.opening == null }
+        assertEquals(edited.dropLast(1) + "moved 0..59", parts())
+        assertEquals("the wrong file was closed again", 2, state.videos.size)
+    }
+
+    @Test
+    fun aChangedVideoIsNotUsed() {
+        makeEdit()
+        save("cut.avidmux")
+        model.open(listOf(host.clip("noaudio.mp4")))
+        waitFor("other video") { state.main?.name == "noaudio.mp4" }
+        waitFor("closed") { File(host.documents, "a.mp4").delete() }
+        host.document("a.mp4", "h264_nobf.mp4") // as many frames, but another file
+        model.open(listOf(host.document("cut.avidmux")))
+        waitFor("question") { state.missing != null }
+        assertEquals("a.mp4 has changed since the project was saved.", state.missing!!.problem)
+        screen.onNodeWithText("Do not open").performClick()
+        waitFor("given up") { state.opening == null }
+        assertEquals("what was open stays", "noaudio.mp4", state.main!!.name)
+    }
+
+    @Test
+    fun damagedProjectsAreReported() {
+        File(host.documents, "bad.avidmux").writeText("{\"format\":\"avidmuxport-project\",\"version\":1}")
+        model.open(listOf(host.document("bad.avidmux")))
+        waitFor("message") { state.message == "This project file is damaged." }
+        File(host.documents, "new.avidmux").writeText("{\"format\":\"avidmuxport-project\",\"version\":7}")
+        model.open(listOf(host.document("new.avidmux")))
+        waitFor("message") { state.message?.contains("newer version") == true }
+        assertNull(state.draft)
+    }
+
+    @Test
+    fun theEditIsBackWhenTheUserReturns() {
+        makeEdit()
+        stopAndReturn()
+        waitFor("restored") { state.draft != null && state.opening == null }
+        checkEdit()
+        assertTrue("still not saved", state.hasUnsavedEdits)
+        assertNull(state.lastSession)
+    }
+
+    @Test
+    fun theUserDecidesAboutTheLastSession() {
+        makeEdit()
+        sessionKept()
+
+        // A fresh start in the same process, without a screen.
+        val next = startAgain()
+        next.begin(returning = false)
+        assertEquals(edited.size, next.state.value.lastSession!!.project.segments.size)
+        assertNull("nothing happens without asking", next.state.value.draft)
+        next.open(listOf(host.clip("noaudio.mp4")))
+        assertEquals("opening something else asks first", 1, next.state.value.received.size)
+        next.answerReceived(EditorViewModel.Received.Ignore)
+        assertTrue(next.state.value.lastSession != null)
+        next.continueSession()
+        waitFor("continued") { next.state.value.run { draft != null && opening == null } }
+        assertEquals(draft.timeline.frameCount, next.state.value.draft!!.timeline.frameCount)
+        assertEquals(100..140, next.state.value.draft!!.marked)
+
+        val another = startAgain()
+        another.discardSession()
+        assertFalse(app.getFileStreamPath("session.json").exists())
+    }
+
+    @Test
+    fun recentFilesCanBeOpenedAndCleared() {
+        makeEdit()
+        save("cut.avidmux")
+        assertEquals(listOf("cut.avidmux", "b.mp4", "a.mp4"), state.recents.map { it.name })
+        assertEquals(state.recents, startAgain().state.value.recents)
+        model.clearRecents()
+        assertEquals(emptyList<Recent>(), startAgain().state.value.recents)
+    }
+
+    @Test
+    fun theLogTellsWhatHappenedButNoNames() {
+        makeEdit()
+        save("cut.avidmux")
+        model.append(listOf(host.document("gone.mp4")))
+        waitFor("reported") { state.message?.contains("could not be read") == true }
+        app.log.error("Test", java.io.IOException("/storage/emulated/0/secret.mp4: open failed"))
+        val text = app.log.text()
+        assertTrue(text, text.contains("mov, h264 640×360, 8-bit ${state.main!!.source.info.transfer}, rotation 0, sound aac 48000 Hz 2 ch, 150 frames"))
+        assertTrue(text, text.contains("Opening a video: FileNotFoundException"))
+        assertTrue(text, text.contains("Test: IOException"))
+        assertTrue(text, text.contains("Android 16"))
+        for (secret in listOf("a.mp4", "b.mp4", "gone", "cut", "content:", "documents", "storage", "secret", "avidmux\""))
+            assertFalse("$secret in\n$text", secret in text)
+        app.log.clear()
+        assertTrue(app.log.text().endsWith("Events:\nnone\n"))
+    }
+}

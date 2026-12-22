@@ -65,6 +65,23 @@ class GrabTest {
     }
 
     @Test
+    fun jpegShowsTheRequestedFrame() = checkClips(listOf("h264_bf.mp4", "hdr10.mkv", "xvid.avi", "fullrange709.mp4")) { source, name ->
+        val file = File.createTempFile("grab", ".jpg", InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+        try {
+            StillDecoder(source).use { decoder ->
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { decoder.saveJpeg(77, it) }
+            }
+            val bytes = file.readBytes()
+            assertEquals("$name is a JPEG", listOf(0xFF, 0xD8), bytes.take(2).map { it.toInt() and 0xFF })
+            val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            assertEquals("$name size", source.info.width to source.info.height, picture.width to picture.height)
+            assertEquals("$name frame", source.codes(77..77).single(), picture.barcode())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun rotationIsApplied() {
         Clips.open("rot90.mp4").use { source ->
             val png = StillDecoder(source).use { it.grab(10) }

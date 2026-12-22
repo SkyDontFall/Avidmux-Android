@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cctype>
 #include <cerrno>
 #include <cstdint>
 #include <functional>
@@ -65,4 +66,19 @@ inline FramePtr newFrame() {
     FramePtr f(av_frame_alloc());
     if (!f) throw std::bad_alloc();
     return f;
+}
+
+constexpr uint64_t FNV_START = 14695981039346656037ull;
+/** FNV-1a hash; pass the last result to continue one. */
+inline uint64_t fnv1a(const uint8_t* data, int size, uint64_t hash = FNV_START) {
+    for (int i = 0; i < size; i++) hash = (hash ^ data[i]) * 1099511628211ull;
+    return hash;
+}
+
+/** A codec's short name in capitals, for messages. */
+inline std::string displayName(AVCodecID id) {
+    const AVCodecDescriptor* d = avcodec_descriptor_get(id);
+    std::string s = d ? d->name : "unknown";
+    for (char& c : s) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    return s;
 }

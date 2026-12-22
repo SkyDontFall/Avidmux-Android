@@ -9,9 +9,11 @@
 #include <chrono>
 #include <cstdio>
 
+#include "black.h"
 #include "decoder.h"
 #include "grab.h"
 #include "audio.h"
+#include "join.h"
 #include "reencode.h"
 #include "remux.h"
 #include "render.h"
@@ -90,6 +92,13 @@ template <class T>
 jintArray toInts(JNIEnv* env, const std::vector<T>& v) {
     jintArray a = env->NewIntArray(static_cast<jsize>(v.size()));
     if (a) env->SetIntArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
+    return a;
+}
+
+jlongArray toLongs(JNIEnv* env, const std::vector<int64_t>& v) {
+    static_assert(sizeof(jlong) == sizeof(int64_t));
+    jlongArray a = env->NewLongArray(static_cast<jsize>(v.size()));
+    if (a) env->SetLongArrayRegion(a, 0, static_cast<jsize>(v.size()), reinterpret_cast<const jlong*>(v.data()));
     return a;
 }
 
@@ -197,13 +206,11 @@ JNI(jlongArray, frameTimes)(JNIEnv* env, jobject, jlong source) {
         const Source& s = *sourceAt(source);
         const AVRational tb = s.video()->time_base;
         const int64_t zero = s.frame(0).pts;
-        std::vector<jlong> t;
+        std::vector<int64_t> t;
         for (int i = 0; i < s.frameCount(); i++)
             t.push_back(av_rescale_q(s.frame(i).pts - zero, tb, AV_TIME_BASE_Q));
         t.push_back(av_rescale_q(s.frameEnd(s.frameCount() - 1) - zero, tb, AV_TIME_BASE_Q));
-        jlongArray a = env->NewLongArray(static_cast<jsize>(t.size()));
-        if (a) env->SetLongArrayRegion(a, 0, static_cast<jsize>(t.size()), t.data());
-        return a;
+        return toLongs(env, t);
     });
 }
 JNI(jintArray, keyframes)(JNIEnv* env, jobject, jlong source) {
@@ -215,6 +222,9 @@ JNI(jintArray, keyframes)(JNIEnv* env, jobject, jlong source) {
 }
 JNI(jintArray, copyStarts)(JNIEnv* env, jobject, jlong source) {
     return toInts(env, sourceAt(source)->copyStarts());
+}
+JNI(jintArray, joinStarts)(JNIEnv* env, jobject, jlong source) {
+    return toInts(env, sourceAt(source)->joinStarts());
 }
 JNI(jintArray, copyEnds)(JNIEnv* env, jobject, jlong source) {
     return toInts(env, sourceAt(source)->copyEnds());
@@ -249,6 +259,11 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
     });
 }
 
+/** -1 if there is none. */
+JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, jboolean backward, jobject progress) {
+    return guard(env, [&] { return jint(findBlack(*sourceAt(source), first, last, backward, progressFrom(env, progress))); });
+}
+
 /** Writes one frame as PNG to an empty file. */
 JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jint fd) {
     guard(env, [&] {
@@ -273,6 +288,13 @@ JNI(jstring, copyProblem)(JNIEnv* env, jobject, jlong source, jint container) {
     });
 }
 
+JNI(jstring, joinProblem)(JNIEnv* env, jobject, jlong first, jlong other) {
+    return guard(env, [&] { return env->NewStringUTF(joinProblem(*sourceAt(first), *sourceAt(other)).c_str()); });
+}
+JNI(jboolean, needsSetsInStream)(JNIEnv* env, jobject, jlong first, jlong other) {
+    return guard(env, [&] { return jboolean(needsSetsInStream(*sourceAt(first), *sourceAt(other))); });
+}
+
 /** ranges holds first and last frame of each segment in turn. */
 JNI(void, exportCopy)(JNIEnv* env, jobject, jlongArray sources, jintArray ranges, jint container,
                       jint fd, jobject progress) {
@@ -295,10 +317,17 @@ JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sour
     });
 }
 
+/** Why the sound cannot be copied, or empty. Reads a little of the file. */
+JNI(jstring, soundProblem)(JNIEnv* env, jobject, jlong source, jint container) {
+    return guard(env, [&] {
+        return env->NewStringUTF(soundProblem(*sourceAt(source), static_cast<Container>(container)).c_str());
+    });
+}
+
 JNI(void, exportReencode)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges,
-                          jint container, jint fd, jobject progress) {
+                          jboolean keepSound, jint container, jint fd, jobject progress) {
     guard(env, [&] {
-        reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges),
+        reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges), keepSound,
                          static_cast<Container>(container), fd, progressFrom(env, progress));
     });
 }
@@ -318,12 +347,14 @@ JNI(jfloatArray, readAudio)(JNIEnv* env, jobject, jlong source, jint track, jint
     });
 }
 
+/** For tests: shows that copied sound has the same packets as its source. */
+JNI(jlongArray, audioPacketHashes)(JNIEnv* env, jobject, jlong source, jint track) {
+    return guard(env, [&] { return toLongs(env, audioPacketHashes(*sourceAt(source), track)); });
+}
+
 /** For tests: proves that a copy holds the same compressed video as its source. */
 JNI(jlongArray, videoPacketHashes)(JNIEnv* env, jobject, jlong source, jint first, jint last) {
     return guard(env, [&] {
-        auto h = videoPacketHashes(*sourceAt(source), first, last);
-        jlongArray a = env->NewLongArray(static_cast<jsize>(h.size()));
-        if (a) env->SetLongArrayRegion(a, 0, static_cast<jsize>(h.size()), h.data());
-        return a;
+        return toLongs(env, videoPacketHashes(*sourceAt(source), first, last));
     });
 }

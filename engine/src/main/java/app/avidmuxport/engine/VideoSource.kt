@@ -32,12 +32,18 @@ data class VideoInfo(
         get() = (width * pixelAspect / height).let { if (rotation % 180 == 0) it else 1 / it }
 }
 
+/** A video that edits refer to. Edit operations need no more than this, so tests can do without files. */
+interface Footage {
+    val info: VideoInfo
+    val index: FrameIndex
+}
+
 /** An opened video with its frame index. Can be used from several threads until closed. */
-class VideoSource private constructor(private var pointer: Long) : AutoCloseable {
+class VideoSource private constructor(private var pointer: Long) : Footage, AutoCloseable {
     internal val handle: Long
         get() = pointer.also { check(it != 0L) { "The video is closed" } }
 
-    val info: VideoInfo = JSONObject(Native.describeSource(handle)).run {
+    override val info: VideoInfo = JSONObject(Native.describeSource(handle)).run {
         val tracks = getJSONArray("audio")
         VideoInfo(
             getString("container"), getString("codec"), getInt("width"), getInt("height"),
@@ -51,9 +57,9 @@ class VideoSource private constructor(private var pointer: Long) : AutoCloseable
         )
     }
 
-    val index = FrameIndex(
+    override val index = FrameIndex(
         Native.frameTimes(handle), Native.keyframes(handle),
-        Native.copyStarts(handle), Native.copyEnds(handle),
+        Native.copyStarts(handle), Native.copyEnds(handle), Native.joinStarts(handle),
     )
 
     override fun close() {
@@ -73,7 +79,7 @@ class StillDecoder(private val source: VideoSource) : AutoCloseable {
     private var handle = Native.openDecoder(source.handle)
 
     /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. */
-    fun render(frame: Int, maxSide: Int): Bitmap {
+    fun render(frame: Int, maxSide: Int = Int.MAX_VALUE): Bitmap {
         val info = source.info
         val aspect = info.displayAspect
         val stored = if (info.rotation % 180 == 0) info.height else info.width
@@ -95,8 +101,25 @@ class StillDecoder(private val source: VideoSource) : AutoCloseable {
      */
     fun savePng(frame: Int, output: ParcelFileDescriptor) = Native.grabFrame(handle, frame, output.fd)
 
+    /**
+     * Writes this frame to an empty file as JPEG, upright and with square pixels. JPEG holds 8 bits per
+     * channel and no HDR information; the values of deeper video are rounded, not converted.
+     */
+    fun saveJpeg(frame: Int, output: ParcelFileDescriptor) {
+        val picture = render(frame)
+        val saved = ParcelFileDescriptor.AutoCloseOutputStream(output.dup()).use {
+            picture.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
+        }
+        picture.recycle()
+        if (!saved) throw EngineException("The picture could not be saved.")
+    }
+
     override fun close() {
         Native.closeDecoder(handle)
         handle = 0
+    }
+
+    private companion object {
+        const val JPEG_QUALITY = 95
     }
 }

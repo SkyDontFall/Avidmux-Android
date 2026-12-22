@@ -116,7 +116,7 @@ class ExportTest {
             }
             app.contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
             assertEquals(1, pendingFiles())
-            ExportManager(app)
+            ExportManager(app, app.log)
             waitFor("leftover removed") { pendingFiles() == 0 }
             app.contentResolver.openFileDescriptor(saved.single(), "r")!!.close()
         }

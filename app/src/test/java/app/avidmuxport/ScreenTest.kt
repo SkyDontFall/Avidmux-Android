@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.IdlingPolicies
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The whole app on the desktop, used through its screen. Set SCREENSHOTS to a folder to see it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [HostParcelFileDescriptor::class])
+abstract class ScreenTest {
+    @get:Rule(order = 0) val host = HostEngine()
+    @get:Rule(order = 1) val screen = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun failSoon() = IdlingPolicies.setMasterPolicyTimeout(10, TimeUnit.SECONDS)
+
+    protected val model get() = ViewModelProvider(screen.activity)[EditorViewModel::class.java]
+    protected val state get() = model.state.value
+    protected val draft get() = state.draft!!
+
+    protected fun waitFor(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 8_000
+        while (!condition()) {
+            assertTrue("Timed out: $what, ${describe()}", System.currentTimeMillis() < end)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            Thread.sleep(10)
+        }
+        screen.waitForIdle()
+    }
+
+    private fun describe() = state.run {
+        "message $message, opening $opening, draft ${draft != null}, received ${received.size}, session ${lastSession != null}"
+    }
+
+    protected fun picture(name: String) {
+        val folder = System.getenv("SCREENSHOTS") ?: return
+        screen.waitForIdle()
+        val main = screen.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(main.width, main.height, Bitmap.Config.ARGB_8888)
+        // Menus and sheets are windows of their own.
+        for (view in WindowInspector.getGlobalWindowViews()) Canvas(bitmap).run {
+            val at = IntArray(2).also(view::getLocationOnScreen)
+            translate(at[0].toFloat(), at[1].toFloat())
+            view.draw(this)
+        }
+        File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    protected fun open(vararg names: String) {
+        model.open(names.map(host::clip))
+        waitFor("opened") { state.opening == null && state.draft != null }
+    }
+
+    protected fun press(label: String) {
+        screen.onNodeWithContentDescription(label).performScrollTo().performClick()
+        screen.waitForIdle()
+    }
+
+    protected fun choose(text: String) {
+        screen.onNodeWithText(text).performClick()
+        screen.waitForIdle()
+    }
+
+    /** The source frames of the edit, as file name and range. */
+    protected fun parts() = draft.timeline.segments.map { "${state.videos.getValue(it.source).name.substringBefore('.')} ${it.frames}" }
+
+    protected fun mark(range: IntRange) {
+        model.goTo(range.first); model.setStart(); model.goTo(range.last); model.setEnd()
+        screen.waitForIdle()
+    }
+}

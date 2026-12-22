@@ -91,6 +91,31 @@ int64_t Source::frameEnd(int n) const {
     return frame(n).pts + std::max<int64_t>(1, frame(n).duration);
 }
 
+void Source::noteSets(const AVPacket* pkt, int lengthSize) {
+    const AVCodecID codec = video()->codecpar->codec_id;
+    std::vector<std::string> found;
+    bool sequence = false;
+    forEachNal(pkt->data, pkt->size, lengthSize, [&](const uint8_t* n, int size) {
+        if (!isParameterSet(codec, n)) return;
+        while (size > 1 && n[size - 1] == 0) size--;
+        sequence |= isSequenceSet(codec, n);
+        found.emplace_back(reinterpret_cast<const char*>(n), size);
+    });
+    if (found.empty()) return;
+    const auto& now = sets_.back().second;
+    auto known = [&](const std::string& s) { return std::find(now.begin(), now.end(), s) != now.end(); };
+    if (std::all_of(found.begin(), found.end(), known)) return;
+    // New picture sets alone take the place of those with the same number, so the old ones may stay in front.
+    if (!sequence) found.insert(found.begin(), now.begin(), now.end());
+    sets_.push_back({static_cast<int>(packets_.size()), std::move(found)});
+}
+
+const std::vector<std::string>& Source::setsAt(int packet) const {
+    size_t i = sets_.size() - 1;
+    while (i > 0 && sets_[i].first > packet) i--;
+    return sets_.at(i).second;
+}
+
 void Source::readPackets(const Progress& progress) {
     Format f = open();
     AVStream* st = f.videoStream();
@@ -100,6 +125,7 @@ void Source::readPackets(const Progress& progress) {
 
     const bool nalCodec = par->codec_id == AV_CODEC_ID_H264 || par->codec_id == AV_CODEC_ID_HEVC;
     const int lengthSize = nalLengthSize(par);
+    if (nalCodec) sets_.push_back({0, parameterSets(par)});
     const bool seekByPts = !strncmp(f.ctx->iformat->name, "matroska", 8);
     BsfPtr unpacker;
     if (unpackBFrames_) unpacker = openUnpacker(st);
@@ -147,6 +173,7 @@ void Source::readPackets(const Progress& progress) {
         e.size = pkt->size;
 
         PictureInfo info = inspectPicture(par, lengthSize, pkt.get());
+        if (nalCodec) noteSets(pkt.get(), lengthSize);
         if (info.clean) e.flags |= PacketEntry::Clean;
         if (info.open) e.flags |= PacketEntry::Open;
         if (info.reference) e.flags |= PacketEntry::Reference;
@@ -299,7 +326,15 @@ void Source::findCutPoints() {
                         (packets_[j].flags & PacketEntry::Reference) &&
                         video()->codecpar->codec_id == AV_CODEC_ID_H264)
                         safe = false;
-                if (safe || p.frame == 0) copyStarts_.push_back(p.frame);
+                if (safe || p.frame == 0) {
+                    copyStarts_.push_back(p.frame);
+                    // In H.264 and HEVC the numbering of pictures carries on across keyframes that are
+                    // not IDR, and would not fit another segment's. An HEVC end of sequence before
+                    // the join is no way out: it makes decoders drop frames they still hold back.
+                    const AVCodecID codec = video()->codecpar->codec_id;
+                    if ((p.flags & PacketEntry::Clean) || (codec != AV_CODEC_ID_H264 && codec != AV_CODEC_ID_HEVC))
+                        joinStarts_.push_back(p.frame);
+                }
             }
         }
         if (p.frame >= 0 && !(p.flags & PacketEntry::SecondField)) {
@@ -336,7 +371,22 @@ bool PacketReader::readRaw(AVPacket* pkt) {
     return true;
 }
 
+void PacketReader::skipVideo() {
+    if (strncmp(format_.ctx->iformat->name, "mov", 3)) return;
+    pending_.reset();
+    format_.videoStream()->discard = AVDISCARD_ALL;
+}
+
+int readFrom(const Source& s, int target) {
+    const int64_t margin = av_rescale_q(3, {1, 1}, s.video()->time_base);
+    const auto& p = s.packets();
+    int i = target;
+    while (i > 0 && (p[i].dts > p[target].dts - margin || !p[i].startable())) i--;
+    return i;
+}
+
 void PacketReader::seek(int target) {
+    format_.videoStream()->discard = AVDISCARD_DEFAULT;
     const auto& packets = source_.packets();
     const auto& known = source_.packetAt();
     // Land on a packet whose file position identifies it.

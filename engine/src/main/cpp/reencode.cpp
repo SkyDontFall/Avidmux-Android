@@ -322,7 +322,7 @@ private:
 #ifdef __ANDROID__
             av_dict_set(&options, "bitrate_mode", "cbr", 0);
 #else
-            av_dict_set(&options, "preset", "ultrafast", 0);
+            av_dict_set(&options, "preset", getenv("PRESET") ? getenv("PRESET") : "ultrafast", 0);
             av_dict_set(&options, "x265-params", "log-level=error", 0);
 #endif
             const int err = avcodec_open2(c.get(), codec, &options);

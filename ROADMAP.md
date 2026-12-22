@@ -11,7 +11,7 @@ be checked against the FFmpeg version actually built.
 Lossless trim, frame-exact trim, insert with re-encode, frame grab, background export.
 Formats: MP4, MOV, MKV, TS and AVI in; MP4 and MKV out. See `README.md` for known limitations.
 
-## Phase 2: real editing (current)
+## Phase 2: real editing (built, phone tests still to run)
 
 - Fixes to Phase 1: MP4 index at the start of the file, original sound kept in frame-exact trims, markers
   swapped when set in the wrong order, JPEG frame grabs.
@@ -24,7 +24,7 @@ Formats: MP4, MOV, MKV, TS and AVI in; MP4 and MKV out. See `README.md` for know
   sets. Anything else is refused with the reason.
 - Save and reopen a project, crash recovery, recent files, shareable diagnostic log.
 - **Smart cut, as an experiment:** re-encode only the frames around each cut and copy the rest. It ships
-  only if it works on several phones.
+  only if it works on several phones. Not in the app; see `docs/smart-cut.md`.
 
 **Done when:** a multi-cut edit exports losslessly and reopens from a saved project.
 

@@ -49,7 +49,17 @@ class ManyCutsTest {
                 Native.videoPacketHashes(out.handle, 0, out.index.lastFrame),
             )
             if (container == Container.Mp4) checkIndexFirst(file)
+            checkOnPhone("$name $container", out, file)
         }
+    }
+
+    /** The phone's own decoder returns every frame, in order. */
+    private fun checkOnPhone(name: String, out: VideoSource, file: java.io.File) {
+        // Phones need not have a decoder for the other formats.
+        if (out.info.codec != "h264" && out.info.codec != "hevc") return
+        val times = phoneDecodes(file)
+        assertEquals("$name: frames from the phone's decoder", out.index.count, times.size)
+        assertEquals("$name: order", times.sorted(), times)
     }
 
     @Test
@@ -69,6 +79,7 @@ class ManyCutsTest {
                 assertTrue("$name: sound packets were changed", copied.isNotEmpty() && copied.all { it in known })
             }
             if (container == Container.Mp4) checkIndexFirst(file)
+            checkOnPhone(name, out, file)
         }
     }
 

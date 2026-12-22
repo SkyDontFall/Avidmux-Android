@@ -20,6 +20,8 @@ import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoSource
 import java.io.IOException
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -153,7 +155,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
             Exporter.export(work.edit, work.container, it, progress)
         }
-        return ExportState.Saved("$VIDEO_FOLDER/${publish(uri) ?: work.title}", null, uri, type)
+        return ExportState.Saved("$VIDEO_FOLDER/${publish(uri, work.title) ?: work.title}", null, uri, type)
     }
 
     private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState {
@@ -169,8 +171,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                     decoder = StillDecoder(frame.source as VideoSource)
                 }
                 if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
-                val name = "%s_frame%06d.%s".format(Locale.ROOT, work.name, work.first + done, work.format.extension)
-                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, work.format.mimeType)
+                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, pictureName(work, done), work.format.mimeType)
                 created += uri
                 context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
                     if (work.format == PictureFormat.Png) decoder!!.savePng(frame.frame, it) else decoder!!.saveJpeg(frame.frame, it)
@@ -179,29 +180,48 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         } finally {
             decoder?.close()
         }
-        val names = created.map { publish(it) }
+        val names = created.mapIndexed { i, uri -> publish(uri, pictureName(work, i)) }
         val note = "HDR picture: it may look flat in apps that ignore its color information."
             .takeIf { work.frames.any { it.source.info.isHdr } && work.format == PictureFormat.Png }
         val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
         return ExportState.Saved(place, note, created[0], work.format.mimeType)
     }
 
+    private fun pictureName(work: ExportJob.Pictures, number: Int) =
+        "%s_frame%06d.%s".format(Locale.ROOT, work.name, work.first + number, work.format.extension)
+
+    /**
+     * Runs [use] with the name. Android numbers files of the same name, but refuses after some 30 of them;
+     * then the time makes the name a new one.
+     */
+    private fun <T> withFreeName(name: String, use: (String) -> T): T = try {
+        use(name)
+    } catch (_: IllegalStateException) {
+        val now = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS", Locale.ROOT))
+        use("${name.substringBeforeLast('.')}_$now.${name.substringAfterLast('.')}")
+    }
+
     /** Creates a file other apps cannot see until [publish]. */
-    private fun create(collection: Uri, folder: String, name: String, mimeType: String): Uri {
+    private fun create(collection: Uri, folder: String, name: String, mimeType: String): Uri = withFreeName(name) { free ->
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, free)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        return context.contentResolver.insert(collection, values)
+        context.contentResolver.insert(collection, values)
             ?: throw IOException("Android refused to create $name")
     }
 
     /** Makes the file visible and returns the name Android gave it. */
-    private fun publish(uri: Uri): String? {
-        val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-        context.contentResolver.update(uri, values, null, null)
+    private fun publish(uri: Uri, name: String): String? {
+        withFreeName(name) { free ->
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+                if (free != name) put(MediaStore.MediaColumns.DISPLAY_NAME, free)
+            }
+            context.contentResolver.update(uri, values, null, null)
+        }
         return context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
     }

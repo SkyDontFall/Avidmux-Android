@@ -31,7 +31,7 @@ are then joined like different videos, with parameter sets in front of every key
 
 | Phone | Date | `SmartCutTest` |
 |---|---|---|
-| Xiaomi 23049PCD8I, Snapdragon 7+ Gen 2, Android 17 | 23 December 2026 | 5 of 5 passed: right frames, and the phone's decoder returned every one in order |
+| Xiaomi 23049PCD8I, Snapdragon 7+ Gen 2, Android 17 | 23 December 2026 | 5 of 5 passed, also with version 0.2.2: right frames, and the phone's decoder returned every one in order |
 
 The first run failed because MP4 files were labelled `avc3`, which Android's own reader (`MediaExtractor`)
 does not know. Joins of different H.264 videos had the same fault. They are now labelled `avc1`, with the

@@ -11,7 +11,17 @@ be checked against the FFmpeg version actually built.
 Lossless trim, frame-exact trim, insert with re-encode, frame grab, background export.
 Formats: MP4, MOV, MKV, TS and AVI in; MP4 and MKV out. See `README.md` for known limitations.
 
-## Phase 2: real editing (built, tested on one phone)
+## Phase 2: real editing (done, 23 December 2026)
+
+All tests pass on a Xiaomi 23049PCD8I (Snapdragon 7+ Gen 2, Android 17), version 0.2.2. `docs/phase-2-checks.md` lists
+what shows that each requirement is met, and `BUGS.md` the bugs found on the way.
+
+Known limits (`README.md` has all of them):
+
+- Tested on one phone only. Encoders and decoders differ between phones.
+- Smart cut stays an experiment outside the app until it has passed on several phones.
+- Some players may not handle joins of videos with different settings. The app warns about them.
+- Files with open groups of pictures may have few or no places for a lossless cut.
 
 - Fixes to Phase 1: MP4 index at the start of the file, original sound kept in frame-exact trims, markers
   swapped when set in the wrong order, JPEG frame grabs.

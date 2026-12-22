@@ -93,6 +93,31 @@ class ExportingTest : ScreenTest() {
     }
 
     @Test
+    fun theSoundIsKeptUnlessThereIsAReason() {
+        open("h264_bf.mp4")
+        mark(33..86)
+        openSheet()
+        shows("Keep original sound")
+        shows("it may start or stop up to 50 ms from the picture")
+        screen.onNodeWithText("Export without re-encoding").assertDoesNotExist()
+        model.append(listOf(host.clip("insert.mp4")))
+        waitFor("appended") { state.opening == null }
+        mark(100..180)
+        openSheet()
+        shows("The sound will be converted to AAC. The parts come from different videos, so their sound has to be converted to match.")
+        screen.onNodeWithText("Keep original sound").assertDoesNotExist()
+    }
+
+    @Test
+    fun noMoreThan300PicturesAtATime() {
+        open("h264_bf.mp4", "h264_bf.mp4", "insert.mp4")
+        mark(0..300)
+        openSheet()
+        shows("301 frames are marked. Pictures can be saved for up to 300 frames at a time")
+        screen.onNodeWithText("Save 301 pictures").assertIsNotEnabled()
+    }
+
+    @Test
     fun picturesAreNumberedByTheEdit() {
         open("h264_bf.mp4", "insert.mp4")
         mark(148..151)

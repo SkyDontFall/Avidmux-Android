@@ -23,9 +23,9 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 
 ## Known limitations
 
-- Tested on one phone so far: a Xiaomi 23049PCD8I (Snapdragon 7+ Gen 2) with Android 17. Encoders and decoders differ between phones.
+- Tested on one phone so far: a Xiaomi 23049PCD8I (Snapdragon 7+ Gen 2) with Android 17. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
 - In H.264 and HEVC, a part can follow another without re-encoding only at a keyframe after which nothing refers back to earlier frames (IDR). Files with open groups of pictures may have few or none, so that only an exact export can cut them.
-- Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it.
+- Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it. H.264 joins in MP4 are labelled `avc1`, because Android does not read `avc3`.
 - Playing an edit is close, but not exact at the cuts. The still picture shows exactly which frame it is.
 - Videos that other apps share can often be read only for a while. The app says so when you save a project; you may have to locate them when you open it again.
 - A project holds references to videos, not the videos themselves. If one was moved or changed, the app asks you to locate the original.
@@ -67,6 +67,8 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 `SmartCutTest` is an experiment, and a failure there does not concern the app. `ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video. On Windows, if your user folder has a space in its name, add `-Dmaven.repo.local=` with a path without spaces to the app's desktop tests.
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport`, and open the app from the recent apps. The edit must be back.
+
+[docs/phase-2-checks.md](docs/phase-2-checks.md) says which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far.
 
 ## License
 

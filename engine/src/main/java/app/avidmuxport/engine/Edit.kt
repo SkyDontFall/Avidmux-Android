@@ -20,7 +20,7 @@ enum class ExportMode { Copy, Reencode }
 enum class Sound(val label: String) { Original("Keep original sound"), Aac("Convert to AAC") }
 
 /** A run of frames, first and last included. */
-data class Segment(val source: VideoSource, val frames: IntRange) {
+data class Segment(val source: Footage, val frames: IntRange) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
     }
@@ -103,7 +103,7 @@ object Exporter {
 
     /** Source handles, and the first and last frame of each segment in turn. */
     private fun Edit.flatten() = Pair(
-        LongArray(segments.size) { segments[it].source.handle },
+        LongArray(segments.size) { (segments[it].source as VideoSource).handle },
         IntArray(2 * segments.size) { i -> segments[i / 2].frames.run { if (i % 2 == 0) first else last } },
     )
 }

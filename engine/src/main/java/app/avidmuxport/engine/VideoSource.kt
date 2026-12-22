@@ -32,12 +32,18 @@ data class VideoInfo(
         get() = (width * pixelAspect / height).let { if (rotation % 180 == 0) it else 1 / it }
 }
 
+/** A video that edits refer to. Edit operations need no more than this, so tests can do without files. */
+interface Footage {
+    val info: VideoInfo
+    val index: FrameIndex
+}
+
 /** An opened video with its frame index. Can be used from several threads until closed. */
-class VideoSource private constructor(private var pointer: Long) : AutoCloseable {
+class VideoSource private constructor(private var pointer: Long) : Footage, AutoCloseable {
     internal val handle: Long
         get() = pointer.also { check(it != 0L) { "The video is closed" } }
 
-    val info: VideoInfo = JSONObject(Native.describeSource(handle)).run {
+    override val info: VideoInfo = JSONObject(Native.describeSource(handle)).run {
         val tracks = getJSONArray("audio")
         VideoInfo(
             getString("container"), getString("codec"), getInt("width"), getInt("height"),
@@ -51,7 +57,7 @@ class VideoSource private constructor(private var pointer: Long) : AutoCloseable
         )
     }
 
-    val index = FrameIndex(
+    override val index = FrameIndex(
         Native.frameTimes(handle), Native.keyframes(handle),
         Native.copyStarts(handle), Native.copyEnds(handle), Native.joinStarts(handle),
     )

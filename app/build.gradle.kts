@@ -37,4 +37,6 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.media3.exoplayer)
     implementation(libs.coroutines.android)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext.junit)
 }

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import app.avidmuxport.engine.Container
@@ -62,6 +66,22 @@ class ExportManager(private val context: Context) {
     /** Why the export was stopped, when it was not the user. */
     @Volatile private var stopReason: String? = null
 
+    /** Files left hidden when Android killed the app during an export. They would take up space for a week. */
+    private val cleanUp = scope.launch {
+        // Android 10 would ignore the filter and list finished files too, which must never be deleted here.
+        if (Build.VERSION.SDK_INT < 30) return@launch
+        val pending = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.IS_PENDING} = 1")
+        }
+        for (collection in listOf(MediaStore.Video.Media.getContentUri(VOLUME), MediaStore.Images.Media.getContentUri(VOLUME))) {
+            // Without storage permission this lists only files this app made.
+            val ids = context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), pending, null)
+                ?.use { rows -> buildList { while (rows.moveToNext()) add(rows.getLong(0)) } }.orEmpty()
+            ids.forEach { context.contentResolver.delete(ContentUris.withAppendedId(collection, it), null, null) }
+        }
+    }
+
     val isRunning: Boolean get() = state.value is ExportState.Running
 
     fun start(work: ExportJob) {
@@ -76,6 +96,7 @@ class ExportManager(private val context: Context) {
                 isActive
             }
             _state.value = try {
+                cleanUp.join()
                 when (work) {
                     is ExportJob.Video -> saveVideo(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)

@@ -13,7 +13,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,7 +34,8 @@ class ExportService : Service() {
             return START_NOT_STICKY
         }
         // Android requires this call after every start, even if the export is already over.
-        ServiceCompat.startForeground(this, PROGRESS_ID, progress(exports.state.value), TYPE)
+        // ServiceCompat cannot be used: core 1.20.0 drops the mediaProcessing type, and Android then refuses.
+        startForeground(PROGRESS_ID, progress(exports.state.value), TYPE)
         if (wakeLock == null) {
             notifications.cancel(RESULT_ID)
             wakeLock = getSystemService(PowerManager::class.java)
@@ -69,7 +69,7 @@ class ExportService : Service() {
                 base().setContentTitle(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build(),
             )
         }
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 

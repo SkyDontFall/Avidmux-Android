@@ -50,11 +50,11 @@ private val components = listOf(
         "FFmpeg 9.1",
         "Reads, decodes and writes the files. Used under the GNU General Public License, version 3 or later, with " +
             "two small changes. Those and the build script are in this app's source, under engine/ffmpeg.",
-        "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "FFmpeg", "GPL-3.0",
+        "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "FFmpeg-notice", "GPL-3.0",
     ),
     Component(
         "dav1d 1.5.5", "Decodes AV1 video. BSD 2-clause license.",
-        "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz", "dav1d",
+        "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz", "dav1d-license",
     ),
     Component(
         "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",

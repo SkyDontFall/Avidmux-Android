@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import android.os.ParcelFileDescriptor
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IndexTest {
@@ -38,6 +41,15 @@ class IndexTest {
                 val b = it.render(5, 640)
                 assertEquals(360 to 640, b.width to b.height)
             }
+        }
+    }
+
+    @Test
+    fun aStreamThatCannotBeRewoundIsRefused() {
+        val (from, to) = ParcelFileDescriptor.createPipe()
+        to.use {
+            val error = assertThrows(EngineException::class.java) { from.use { VideoSource.open(it) } }
+            assertTrue(error.message, error.message!!.startsWith("This file is a stream that cannot be rewound."))
         }
     }
 

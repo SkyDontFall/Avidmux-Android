@@ -108,6 +108,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
     private var openJob: Job? = null
     private var searchJob: Job? = null
+    private var begun = false
+
+    /** The picture is still the one from before playing. */
+    private var pictureIsOld = false
 
     private val exports = (app as App).exports
     val exportState: StateFlow<ExportState> = exports.state
@@ -371,8 +375,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
      * something would be lost.
      */
     fun begin(returning: Boolean) {
+        // Turning the phone makes a new screen, but is no new start.
+        if (begun) return
+        begun = true
         val session = state.value.lastSession ?: return
-        if (state.value.opening != null) return
         if (returning) continueSession()
         else if (!session.unsaved) discardSession()
     }
@@ -400,8 +406,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(history = history) }
         val now = history.present
         if (now.timeline != before?.timeline) editPlayer.show(now.timeline)
-        if (now.timeline != before?.timeline || now.frame != before.frame)
+        if (now.timeline != before?.timeline || now.frame != before.frame || pictureIsOld) {
+            pictureIsOld = false
             wantedFrame.trySend(now.timeline.sourceFrame(now.frame))
+        }
     }
 
     /** Changes the timeline. [operation] returns null if it is not possible. */
@@ -548,13 +556,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (!s.playing || history == null) s else s.copy(history = history.look(history.present.goTo(editPlayer.frame())))
     }
 
+    /** Without [showFrame], the caller has to go to some frame next. */
     fun pause(showFrame: Boolean = true) {
         if (!state.value.playing) return
         followPlayer()
         editPlayer.pause()
         _state.update { it.copy(playing = false) }
         val draft = state.value.draft
-        if (showFrame && draft != null) wantedFrame.trySend(draft.timeline.sourceFrame(draft.frame))
+        if (showFrame && draft != null) wantedFrame.trySend(draft.timeline.sourceFrame(draft.frame)) else pictureIsOld = true
     }
 
     // Exporting

@@ -57,9 +57,11 @@ static AVStream* addVideo(AVFormatContext* mux, const Source& like, AVRational t
     check(avcodec_parameters_copy(par, like.videoParams()), "Video track");
     // Keep the source's tag (such as hvc1) where it is also valid in the output.
     if (av_codec_get_id(mux->oformat->codec_tag, par->codec_tag) != par->codec_id) par->codec_tag = 0;
-    // These tags tell MP4 players to look for parameter sets inside the stream.
-    if (setsInStream && !strcmp(mux->oformat->name, "mp4"))
-        par->codec_tag = par->codec_id == AV_CODEC_ID_HEVC ? MKTAG('h', 'e', 'v', '1') : MKTAG('a', 'v', 'c', '3');
+    if (par->codec_tag == MKTAG('a', 'v', 'c', '3')) par->codec_tag = MKTAG('a', 'v', 'c', '1');
+    // This tag tells MP4 players to look for parameter sets inside the stream. The one for H.264, avc3, is
+    // left out: Android's own reader does not know it and finds no video, while decoders use the sets anyway.
+    if (setsInStream && par->codec_id == AV_CODEC_ID_HEVC && !strcmp(mux->oformat->name, "mp4"))
+        par->codec_tag = MKTAG('h', 'e', 'v', '1');
     to->time_base = timeBase;
     to->avg_frame_rate = from->avg_frame_rate;
     to->r_frame_rate = from->r_frame_rate;

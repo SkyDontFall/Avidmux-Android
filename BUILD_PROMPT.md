@@ -67,7 +67,7 @@ the original file.
      info and audio format: plain copy. Finish and test this case first.
   2. *Same* H.264/HEVC codec, profile, bit depth, resolution, rotation, color and audio format, but
      *different parameter sets*: copy, writing each segment's parameter sets in-band at its first
-     keyframe (including when switching back), with the correct codec tag (`avc3`/`hev1` in MP4). Verify
+     keyframe (including when switching back), with the correct codec tag (`avc1`/`hev1` in MP4; not `avc3`, in which Android finds no video). Verify
      that the output decodes fully on the phone, and warn that some players may not handle it.
   3. Anything else: refuse, name the property that differs and offer re-encoding.
 

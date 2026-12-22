@@ -57,6 +57,28 @@ class JoinTest {
     @Test fun h264WithDifferentParameterSets() = checkJoins("h264", "sets", risky = true)
     @Test fun hevcWithDifferentParameterSets() = checkJoins("hevc", "sets", risky = true)
 
+    /** The first entry of the sample description, which names the kind of video in an MP4 file. */
+    private fun tag(file: File): String {
+        val bytes = file.readBytes()
+        val at = String(bytes, Charsets.ISO_8859_1).indexOf("stsd")
+        return String(bytes, at + 16, 4, Charsets.US_ASCII)
+    }
+
+    /** HEVC has a tag for it. The one for H.264, avc3, would hide the video from Android's own reader. */
+    @Test
+    fun setsInTheStreamHaveTheRightTag() {
+        val tags = listOf("h264", "hevc").map { codec ->
+            Clips.open("pairs/${codec}_first.mp4").use { a ->
+                Clips.open("pairs/${codec}_sets.mp4").use { b ->
+                    var found = ""
+                    join(listOf(a.whole(), b.whole()), Container.Mp4) { file, _ -> found = tag(file) }
+                    found
+                }
+            }
+        }
+        assertEquals(listOf("avc1", "hev1"), tags)
+    }
+
     @Test
     fun anyOtherDifferenceIsRefused() {
         for (property in listOf("size", "format", "color", "range", "depth", "profile", "shape", "rate", "layout", "sound", "number", "rotation"))

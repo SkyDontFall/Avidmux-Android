@@ -3,6 +3,7 @@ package app.avidmuxport
 
 import android.app.ActivityManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
@@ -11,7 +12,9 @@ import android.provider.MediaStore
 import androidx.test.platform.app.InstrumentationRegistry
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.whole
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -59,6 +62,10 @@ class ExportTest {
         return app.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID), pending, null)!!.use { it.count }
     }
 
+    private fun finishedFiles(): Int = app.contentResolver.query(
+        MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), arrayOf(MediaStore.MediaColumns._ID), null, null,
+    )!!.use { it.count }
+
     @After
     fun cleanUp() {
         saved.forEach { app.contentResolver.delete(it, null, null) }
@@ -90,6 +97,74 @@ class ExportTest {
             assertEquals(0, pendingFiles())
             waitFor("notification gone") {
                 app.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun serviceRuns() = app.getSystemService(ActivityManager::class.java)
+        .getRunningServices(10).any { it.service.className == ExportService::class.java.name }
+
+    @Test
+    fun cancelFromTheNotification() {
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        open("size_3840x2160.mp4").use { source ->
+            val work = ExportJob.Video(Edit.exactTrim(source, 0..source.index.lastFrame), Container.Mp4, "avidmux_test")
+            lateinit var cancel: PendingIntent
+            val result = run(work) {
+                waitFor("notification") { notifications.activeNotifications.any { !it.notification.actions.isNullOrEmpty() } }
+                cancel = notifications.activeNotifications.first { !it.notification.actions.isNullOrEmpty() }.notification.actions.single().actionIntent
+                cancel.send()
+            }
+            assertEquals(ExportState.Idle, result)
+            assertEquals(0, pendingFiles())
+            waitFor("service stopped") { !serviceRuns() }
+            // A tap that comes too late must not leave the service running either.
+            cancel.send()
+            Thread.sleep(500)
+            waitFor("service stopped again") { !serviceRuns() }
+        }
+    }
+
+    /** The step that moves the MP4 index to the front comes last, when the file is almost complete. */
+    @Test
+    fun cancelWhileTheIndexMovesLeavesNothingBehind() {
+        val before = finishedFiles()
+        open("size_3840x2160.mp4").use { source ->
+            // About 200 MB, as a phone moves a small file too fast to be cancelled.
+            val edit = Edit(source, List(30) { source.whole() }, ExportMode.Copy)
+            val result = run(ExportJob.Video(edit, Container.Mp4, "avidmux_test")) {
+                exports.state.first { it !is ExportState.Running || it.progress > 0.6f }
+                exports.cancel()
+            }
+            assertEquals(ExportState.Idle, result)
+            assertEquals(0, pendingFiles())
+            assertEquals(before, finishedFiles())
+        }
+    }
+
+    /** Android numbers files of the same name, but gives up after some. */
+    @Test
+    fun theSameVideoCanBeExportedManyTimes() {
+        open("h264_bf.mp4").use { source ->
+            repeat(40) { n ->
+                val result = run(ExportJob.Video(Edit.losslessTrim(source, 0..10)!!, Container.Mp4, "avidmux_test"))
+                assertTrue("export ${n + 1}: $result", result is ExportState.Saved)
+            }
+            assertEquals("every one is a file of its own", 40, saved.distinct().size)
+        }
+    }
+
+    /** Says so before writing anything, for a copy and for re-encoding. */
+    @Test
+    fun aFullPhoneIsNoticedBeforehand() {
+        val clip = File(app.getExternalFilesDir("clips"), "size_3840x2160.mp4")
+        open("size_3840x2160.mp4").use { source ->
+            val times = (app.getExternalFilesDir(null)!!.usableSpace / clip.length() * 11 / 10).toInt()
+            for (mode in ExportMode.entries) {
+                val result = run(ExportJob.Video(Edit(source, List(times) { source.whole() }, mode), Container.Mp4, "avidmux_test"))
+                assertTrue("$mode: $result", result is ExportState.Failed && "There is not enough free space" in result.message)
+                assertEquals(0, pendingFiles())
             }
         }
     }

@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <unordered_map>
+
+#include "bitstream.h"
+#include "common.h"
+#include "fd_io.h"
+
+/** One video packet, in decode order. Times are in the video stream's time base. */
+struct PacketEntry {
+    enum : uint8_t {
+        Clean = 1,        // decoding can start here
+        Open = 2,         // decoding can start here once the leading frames are dropped
+        Hidden = 4,       // never shown: before an edit list, a placeholder, or undecodable
+        SecondField = 8,  // second field of the frame in the packet before
+        Reference = 16,
+        Bidirectional = 32,
+    };
+    int64_t pts, dts, duration;
+    int64_t seekTime;  // timestamp the demuxer seeks by
+    int64_t pos;
+    int32_t size;
+    int32_t frame = -1;  // position in presentation order, or -1
+    uint8_t flags = 0;
+
+    bool startable() const { return flags & (Clean | Open); }
+};
+
+struct Format {
+    std::unique_ptr<FdIo> io;  // must outlive ctx
+    struct Close {
+        void operator()(AVFormatContext* c) const { avformat_close_input(&c); }
+    };
+    std::unique_ptr<AVFormatContext, Close> ctx;
+    int video = -1;
+
+    AVStream* videoStream() const { return ctx->streams[video]; }
+};
+
+/** An opened input file and its frame index. Immutable once built, so threads can share it. */
+class Source {
+public:
+    Source(int fd, const Progress& progress);
+    ~Source();
+    Source(const Source&) = delete;
+
+    /** Opens the file again with an independent read position. */
+    Format open() const;
+
+    const Format& format() const { return format_; }
+    const AVStream* video() const { return format_.videoStream(); }
+    /** Codec parameters matching the packets a PacketReader returns. */
+    const AVCodecParameters* videoParams() const { return videoParams_.get(); }
+    const std::vector<PacketEntry>& packets() const { return packets_; }
+    int frameCount() const { return static_cast<int>(frames_.size()); }
+    /** Frames in presentation order; each value is an index into packets(). */
+    const std::vector<int>& frames() const { return frames_; }
+    const PacketEntry& frame(int n) const { return packets_[frames_[n]]; }
+    int64_t frameEnd(int n) const;
+
+    /** Packet to start decoding from to get this frame right. */
+    int decodeStart(int frame) const;
+    /** Frames a stream copy may start on. */
+    const std::vector<int>& copyStarts() const { return copyStarts_; }
+    /** Last kept frames for copies that stop before a keyframe or at the end of the file. */
+    const std::vector<int>& copyEnds() const { return copyEnds_; }
+
+    /** Clockwise rotation a player applies: 0, 90, 180 or 270. */
+    int rotation() const;
+    int bitDepth() const;
+    bool unpackBFrames() const { return unpackBFrames_; }
+    bool byteSeek() const { return byteSeek_; }
+    const std::unordered_map<int64_t, int>& packetAt() const { return packetAt_; }
+
+private:
+    void readPackets(const Progress& progress);
+    void orderFrames(const std::vector<int64_t>& order);
+    void findCutPoints();
+
+    int fd_;
+    Format format_;
+    ParamsPtr videoParams_;
+    bool unpackBFrames_ = false, byteSeek_ = false;
+    std::vector<PacketEntry> packets_;
+    std::vector<int> frames_, copyStarts_, copyEnds_;
+    std::unordered_map<int64_t, int> packetAt_;  // file position -> packet index
+};
+
+/** Reads packets of a Source from any point, keeping track of which indexed packet each one is. */
+class PacketReader {
+public:
+    PacketReader(const Source& source, bool allStreams);
+
+    /** Moves so that the next video packet is at or before the given one. */
+    void seek(int packetIndex);
+    /** Reads one packet. index is set for video packets and -1 for others. False at the end. */
+    bool next(AVPacket* pkt, int& index);
+    AVFormatContext* format() const { return format_.ctx.get(); }
+    int videoIndex() const { return format_.video; }
+
+private:
+    void reopen();
+    bool readRaw(AVPacket* pkt);
+
+    const Source& source_;
+    bool allStreams_;
+    Format format_;
+    BsfPtr unpack_;
+    int nextIndex_ = 0;
+    PacketPtr pending_;
+};
+
+BsfPtr openUnpacker(const AVStream* st);

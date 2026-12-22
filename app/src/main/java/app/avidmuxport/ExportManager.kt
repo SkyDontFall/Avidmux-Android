@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.Exporter
+import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.StillDecoder
+import app.avidmuxport.engine.VideoSource
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Something to write to the phone's shared storage. */
+sealed interface ExportJob {
+    val title: String
+
+    data class Video(val edit: Edit, val container: Container, val name: String) : ExportJob {
+        override val title = "$name.${container.extension}"
+    }
+
+    /** One PNG per frame. */
+    data class Pictures(val source: VideoSource, val frames: IntRange, val name: String) : ExportJob {
+        override val title =
+            if (frames.count() == 1) "frame ${frames.first}" else "frames ${frames.first}–${frames.last}"
+    }
+}
+
+sealed interface ExportState {
+    data object Idle : ExportState
+    data class Running(val title: String, val progress: Float) : ExportState
+    /** [note] says anything the user should know about the result. */
+    data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String) : ExportState
+    data class Failed(val message: String) : ExportState
+}
+
+/** Runs one export at a time, independent of any screen. [ExportService] keeps the app alive meanwhile. */
+class ExportManager(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
+    val state: StateFlow<ExportState> = _state.asStateFlow()
+    @Volatile private var job: Job? = null
+
+    /** Whether the user can see results in the app, so that no notification is needed. */
+    var appVisible = false
+
+    /** Why the export was stopped, when it was not the user. */
+    @Volatile private var stopReason: String? = null
+
+    /** Files left hidden when Android killed the app during an export. They would take up space for a week. */
+    private val cleanUp = scope.launch {
+        // Android 10 would ignore the filter and list finished files too, which must never be deleted here.
+        if (Build.VERSION.SDK_INT < 30) return@launch
+        val pending = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.IS_PENDING} = 1")
+        }
+        for (collection in listOf(MediaStore.Video.Media.getContentUri(VOLUME), MediaStore.Images.Media.getContentUri(VOLUME))) {
+            // Without storage permission this lists only files this app made.
+            val ids = context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), pending, null)
+                ?.use { rows -> buildList { while (rows.moveToNext()) add(rows.getLong(0)) } }.orEmpty()
+            ids.forEach { context.contentResolver.delete(ContentUris.withAppendedId(collection, it), null, null) }
+        }
+    }
+
+    val isRunning: Boolean get() = state.value is ExportState.Running
+
+    fun start(work: ExportJob) {
+        if (isRunning) return
+        _state.value = ExportState.Running(work.title, 0f)
+        stopReason = null
+        ExportService.start(context)
+        job = scope.launch {
+            val created = mutableListOf<Uri>()
+            val progress = Progress { value ->
+                _state.value = ExportState.Running(work.title, value.toFloat())
+                isActive
+            }
+            _state.value = try {
+                cleanUp.join()
+                when (work) {
+                    is ExportJob.Video -> saveVideo(work, created, progress)
+                    is ExportJob.Pictures -> savePictures(work, created, progress)
+                }
+            } catch (e: Exception) {
+                // Nothing half-finished stays behind.
+                created.forEach { context.contentResolver.delete(it, null, null) }
+                when (e) {
+                    is CancellationException -> stopReason?.let(ExportState::Failed) ?: ExportState.Idle
+                    is EngineException -> ExportState.Failed(e.message!!)
+                    is IOException -> ExportState.Failed("The file could not be saved: ${e.message}")
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+    }
+
+    fun fail(reason: String) {
+        stopReason = reason
+        cancel()
+    }
+
+    /** Closes a video once no export can need it any more. */
+    fun closeWhenIdle(source: VideoSource) {
+        job?.invokeOnCompletion { source.close() } ?: source.close()
+    }
+
+    fun dismiss() {
+        if (!isRunning) _state.value = ExportState.Idle
+    }
+
+    private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress): ExportState {
+        val type = work.container.mimeType
+        val uri = create(MediaStore.Video.Media.getContentUri(VOLUME), VIDEO_FOLDER, work.title, type)
+        created += uri
+        context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+            Exporter.export(work.edit, work.container, it, progress)
+        }
+        return ExportState.Saved("$VIDEO_FOLDER/${publish(uri) ?: work.title}", null, uri, type)
+    }
+
+    private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState {
+        val count = work.frames.count()
+        StillDecoder(work.source).use { decoder ->
+            for ((done, frame) in work.frames.withIndex()) {
+                if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
+                val name = "%s_frame%06d.png".format(Locale.ROOT, work.name, frame)
+                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, PNG)
+                created += uri
+                context.contentResolver.openFileDescriptor(uri, "rw")!!.use { decoder.savePng(frame, it) }
+            }
+        }
+        val names = created.map { publish(it) }
+        val note = "HDR picture: it may look flat in apps that ignore its color information.".takeIf { work.source.info.isHdr }
+        val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
+        return ExportState.Saved(place, note, created[0], PNG)
+    }
+
+    /** Creates a file other apps cannot see until [publish]. */
+    private fun create(collection: Uri, folder: String, name: String, mimeType: String): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        return context.contentResolver.insert(collection, values)
+            ?: throw IOException("Android refused to create $name")
+    }
+
+    /** Makes the file visible and returns the name Android gave it. */
+    private fun publish(uri: Uri): String? {
+        val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        context.contentResolver.update(uri, values, null, null)
+        return context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }
+
+    private companion object {
+        const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        const val PNG = "image/png"
+        val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/AvidmuxPort"
+        val PICTURE_FOLDER = Environment.DIRECTORY_PICTURES + "/AvidmuxPort"
+    }
+}

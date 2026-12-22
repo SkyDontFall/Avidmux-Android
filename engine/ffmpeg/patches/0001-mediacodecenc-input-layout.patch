@@ -1,0 +1,235 @@
+mediacodecenc: use the encoder's own input layout, and accept P010
+
+FFmpeg 9.1 assumes that the chroma plane follows the luma plane directly. Encoders may ask for
+padding instead (one H.264 encoder wants 384 rows for 360-line video), which shifted all color.
+Read stride and slice height from MediaCodec.getInputFormat(). Also map P010, so that HEVC Main10
+encoders can keep 10-bit video.
+
+Changes FFmpeg files under their own license, LGPL-2.1-or-later.
+
+--- a/libavcodec/mediacodec_wrapper.h
++++ b/libavcodec/mediacodec_wrapper.h
+@@ -217,6 +217,7 @@
+ 
+     ssize_t (*dequeueOutputBuffer)(FFAMediaCodec* codec, FFAMediaCodecBufferInfo *info, int64_t timeoutUs);
+     FFAMediaFormat* (*getOutputFormat)(FFAMediaCodec* codec);
++    FFAMediaFormat* (*getInputFormat)(FFAMediaCodec* codec);
+ 
+     int (*releaseOutputBuffer)(FFAMediaCodec* codec, size_t idx, int render);
+     int (*releaseOutputBufferAtTime)(FFAMediaCodec *codec, size_t idx, int64_t timestampNs);
+@@ -309,6 +310,11 @@
+     return codec->getOutputFormat(codec);
+ }
+ 
++static inline FFAMediaFormat* ff_AMediaCodec_getInputFormat(FFAMediaCodec* codec)
++{
++    return codec->getInputFormat(codec);
++}
++
+ static inline int ff_AMediaCodec_releaseOutputBuffer(FFAMediaCodec* codec, size_t idx, int render)
+ {
+     return codec->releaseOutputBuffer(codec, idx, render);
+--- a/libavcodec/mediacodec_wrapper.c
++++ b/libavcodec/mediacodec_wrapper.c
+@@ -194,6 +194,7 @@
+     jmethodID release_id;
+ 
+     jmethodID get_output_format_id;
++    jmethodID get_input_format_id;
+ 
+     jmethodID dequeue_input_buffer_id;
+     jmethodID queue_input_buffer_id;
+@@ -247,6 +248,7 @@
+         { "android/media/MediaCodec", "release", "()V", FF_JNI_METHOD, OFFSET(release_id), 1 },
+ 
+         { "android/media/MediaCodec", "getOutputFormat", "()Landroid/media/MediaFormat;", FF_JNI_METHOD, OFFSET(get_output_format_id), 1 },
++        { "android/media/MediaCodec", "getInputFormat", "()Landroid/media/MediaFormat;", FF_JNI_METHOD, OFFSET(get_input_format_id), 1 },
+ 
+         { "android/media/MediaCodec", "dequeueInputBuffer", "(J)I", FF_JNI_METHOD, OFFSET(dequeue_input_buffer_id), 1 },
+         { "android/media/MediaCodec", "queueInputBuffer", "(IIIJI)V", FF_JNI_METHOD, OFFSET(queue_input_buffer_id), 1 },
+@@ -1781,6 +1783,28 @@
+     return ret;
+ }
+ 
++static FFAMediaFormat* mediacodec_jni_getInputFormat(FFAMediaCodec* ctx)
++{
++    FFAMediaFormat *ret = NULL;
++    JNIEnv *env = NULL;
++    FFAMediaCodecJni *codec = (FFAMediaCodecJni *)ctx;
++
++    jobject mediaformat = NULL;
++
++    JNI_GET_ENV_OR_RETURN(env, codec, NULL);
++
++    mediaformat = (*env)->CallObjectMethod(env, codec->object, codec->jfields.get_input_format_id);
++    if (ff_jni_exception_check(env, 1, codec) < 0) {
++        goto fail;
++    }
++
++    ret = mediaformat_jni_newFromObject(mediaformat);
++fail:
++    (*env)->DeleteLocalRef(env, mediaformat);
++
++    return ret;
++}
++
+ static int mediacodec_jni_infoTryAgainLater(FFAMediaCodec *ctx, ssize_t idx)
+ {
+     FFAMediaCodecJni *codec = (FFAMediaCodecJni *)ctx;
+@@ -1914,6 +1938,7 @@
+ 
+     .dequeueOutputBuffer = mediacodec_jni_dequeueOutputBuffer,
+     .getOutputFormat = mediacodec_jni_getOutputFormat,
++    .getInputFormat = mediacodec_jni_getInputFormat,
+ 
+     .releaseOutputBuffer = mediacodec_jni_releaseOutputBuffer,
+     .releaseOutputBufferAtTime = mediacodec_jni_releaseOutputBufferAtTime,
+@@ -2388,6 +2413,16 @@
+     return mediaformat_ndk_create(format);
+ }
+ 
++static FFAMediaFormat* mediacodec_ndk_getInputFormat(FFAMediaCodec* ctx)
++{
++    FFAMediaCodecNdk *codec = (FFAMediaCodecNdk *)ctx;
++    AMediaFormat *format = AMediaCodec_getInputFormat(codec->impl);
++
++    if (!format)
++        return NULL;
++    return mediaformat_ndk_create(format);
++}
++
+ static int mediacodec_ndk_releaseOutputBuffer(FFAMediaCodec* ctx, size_t idx, int render)
+ {
+     FFAMediaCodecNdk *codec = (FFAMediaCodecNdk *)ctx;
+@@ -2610,6 +2645,7 @@
+ 
+     .dequeueOutputBuffer = mediacodec_ndk_dequeueOutputBuffer,
+     .getOutputFormat = mediacodec_ndk_getOutputFormat,
++    .getInputFormat = mediacodec_ndk_getInputFormat,
+ 
+     .releaseOutputBuffer = mediacodec_ndk_releaseOutputBuffer,
+     .releaseOutputBufferAtTime = mediacodec_ndk_releaseOutputBufferAtTime,
+--- a/libavcodec/mediacodecenc.c
++++ b/libavcodec/mediacodecenc.c
+@@ -71,6 +71,9 @@
+     int fps;
+     int width;
+     int height;
++    // Layout of the input buffers: bytes per luma row and rows before the chroma plane
++    int stride;
++    int slice_height;
+ 
+     uint8_t *extradata;
+     int extradata_size;
+@@ -107,6 +110,7 @@
+ enum {
+     COLOR_FormatYUV420Planar                              = 0x13,
+     COLOR_FormatYUV420SemiPlanar                          = 0x15,
++    COLOR_FormatYUVP010                                   = 0x36,
+     COLOR_FormatSurface                                   = 0x7F000789,
+ };
+ 
+@@ -116,6 +120,7 @@
+ } color_formats[] = {
+     { COLOR_FormatYUV420Planar,         AV_PIX_FMT_YUV420P },
+     { COLOR_FormatYUV420SemiPlanar,     AV_PIX_FMT_NV12    },
++    { COLOR_FormatYUVP010,              AV_PIX_FMT_P010    },
+     { COLOR_FormatSurface,              AV_PIX_FMT_MEDIACODEC },
+ };
+ 
+@@ -123,6 +128,7 @@
+     AV_PIX_FMT_MEDIACODEC,
+     AV_PIX_FMT_YUV420P,
+     AV_PIX_FMT_NV12,
++    AV_PIX_FMT_P010,
+     AV_PIX_FMT_NONE
+ };
+ 
+@@ -218,32 +224,64 @@
+     return ret;
+ }
+ 
+-static void copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
+-                                 uint8_t *dst, size_t size)
++static void get_input_layout(AVCodecContext *avctx)
++{
++    MediaCodecEncContext *s = avctx->priv_data;
++    FFAMediaFormat *format = ff_AMediaCodec_getInputFormat(s->codec);
++    const int min_stride = s->width * (avctx->pix_fmt == AV_PIX_FMT_P010 ? 2 : 1);
++
++    s->stride = min_stride;
++    s->slice_height = s->height;
++    if (format) {
++        int32_t value;
++        char *str = ff_AMediaFormat_toString(format);
++
++        if (ff_AMediaFormat_getInt32(format, "stride", &value) && value >= min_stride)
++            s->stride = value;
++        if (ff_AMediaFormat_getInt32(format, "slice-height", &value) && value >= s->height)
++            s->slice_height = value;
++        av_log(avctx, AV_LOG_DEBUG, "input stride %d, slice height %d, format %s\n",
++               s->stride, s->slice_height, str);
++        av_free(str);
++        ff_AMediaFormat_delete(format);
++    }
++}
++
++static int copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
++                                uint8_t *dst, size_t size)
+ {
+     MediaCodecEncContext *s = avctx->priv_data;
+     uint8_t *dst_data[4] = {};
+     int dst_linesize[4] = {};
+ 
++    const size_t luma = (size_t)s->stride * s->slice_height;
++
++    if (!dst || size < luma + (size_t)s->stride * ((avctx->height + 1) / 2 - 1) + s->width) {
++        av_log(avctx, AV_LOG_ERROR, "Input buffer of %zu bytes is too small for stride %d, slice height %d\n",
++               size, s->stride, s->slice_height);
++        return AVERROR_EXTERNAL;
++    }
++
+     if (avctx->pix_fmt == AV_PIX_FMT_YUV420P) {
+         dst_data[0] = dst;
+-        dst_data[1] = dst + s->width * s->height;
+-        dst_data[2] = dst_data[1] + s->width * s->height / 4;
++        dst_data[1] = dst + luma;
++        dst_data[2] = dst_data[1] + luma / 4;
+ 
+-        dst_linesize[0] = s->width;
+-        dst_linesize[1] = dst_linesize[2] = s->width / 2;
+-    } else if (avctx->pix_fmt == AV_PIX_FMT_NV12) {
++        dst_linesize[0] = s->stride;
++        dst_linesize[1] = dst_linesize[2] = s->stride / 2;
++    } else if (avctx->pix_fmt == AV_PIX_FMT_NV12 || avctx->pix_fmt == AV_PIX_FMT_P010) {
+         dst_data[0] = dst;
+-        dst_data[1] = dst + s->width * s->height;
++        dst_data[1] = dst + luma;
+ 
+-        dst_linesize[0] = s->width;
+-        dst_linesize[1] = s->width;
++        dst_linesize[0] = s->stride;
++        dst_linesize[1] = s->stride;
+     } else {
+         av_assert0(0);
+     }
+ 
+     av_image_copy2(dst_data, dst_linesize, frame->data, frame->linesize,
+                    avctx->pix_fmt, avctx->width, avctx->height);
++    return 0;
+ }
+ 
+ 
+@@ -824,7 +862,11 @@
+ 
+     if (frame) {
+         input_buf = ff_AMediaCodec_getInputBuffer(codec, index, &input_size);
+-        copy_frame_to_buffer(avctx, frame, input_buf, input_size);
++        if (!s->stride)
++            get_input_layout(avctx);
++        ret = copy_frame_to_buffer(avctx, frame, input_buf, input_size);
++        if (ret < 0)
++            return ret;
+ 
+         pts = av_rescale_q(frame->pts, avctx->time_base, AV_TIME_BASE_Q);
+     } else {

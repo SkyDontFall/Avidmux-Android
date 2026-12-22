@@ -64,7 +64,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     adb shell am instrument -w app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
     adb shell am instrument -w app.avidmuxport.test/androidx.test.runner.AndroidJUnitRunner
 
-`SmartCutTest` is an experiment, and a failure there does not concern the app. `ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video. On Windows, if your user folder has a space in its name, add `-Dmaven.repo.local=` with a path without spaces to the app's desktop tests.
+`SmartCutTest` is an experiment, and a failure there does not concern the app. `ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video.
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport`, and open the app from the recent apps. The edit must be back.
 

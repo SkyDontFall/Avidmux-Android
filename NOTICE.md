@@ -1,0 +1,19 @@
+# Third-party software
+
+AvidmuxPort is licensed under GPL-3.0-or-later (see `LICENSE`). It contains the software below. All of
+it may be combined with GPL version 3 code. The app shows these notices and the license texts, which are
+in `app/src/main/assets/licenses`, under the information button.
+
+| Software | Version | License | Where from |
+|---|---|---|---|
+| FFmpeg, with `engine/ffmpeg/patches` applied | 9.1 | GPL-3.0-or-later as built (mostly LGPL-2.1-or-later) | https://ffmpeg.org/releases/ |
+| dav1d, linked into libavcodec | 1.5.5 | BSD-2-Clause | https://downloads.videolan.org/pub/videolan/dav1d/ |
+| LLVM libc++, linked into the engine | NDK r30 | Apache-2.0 with LLVM exception | https://llvm.org |
+| AndroidX, including Jetpack Compose and Media3 | see `gradle/libs.versions.toml` | Apache-2.0 | https://developer.android.com/jetpack/androidx |
+| Kotlin standard library and kotlinx.coroutines | see `gradle/libs.versions.toml` | Apache-2.0 | https://github.com/JetBrains/kotlin, https://github.com/Kotlin/kotlinx.coroutines |
+| Guava, used by Media3 | chosen by Media3 | Apache-2.0 | https://github.com/google/guava |
+| JSpecify annotations | chosen by AndroidX | Apache-2.0 | https://jspecify.dev |
+
+FFmpeg contains work of the Independent JPEG Group.
+
+No Avidemux source code is used. The idea of choosing between copying and re-encoding comes from it.

@@ -1,0 +1,21 @@
+FFmpeg
+Copyright (c) 2000-2026 the FFmpeg developers
+
+FFmpeg is free software; you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation; either version 3 of the
+License, or (at your option) any later version. Most of its files are also available under the GNU
+Lesser General Public License, version 2.1 or later.
+
+FFmpeg is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even
+the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+Public License for more details. Its text is listed next to this one as "GPL 3.0".
+
+This software is based in part on the work of the Independent JPEG Group: libavcodec/jfdctfst.c,
+libavcodec/jfdctint_template.c and libavcodec/jrevdct.c. The FFmpeg developers adapted those files.
+
+Changes made for this app, listed in engine/ffmpeg/patches of its source code:
+- The MediaCodec video encoder reads the layout of the encoder's input buffers instead of assuming it.
+- The MediaCodec video encoder accepts 10-bit (P010) video.
+
+The app includes these parts, built with --enable-gpl --enable-version3: libavutil, libswresample,
+libswscale, libavcodec, libavformat, libavfilter.

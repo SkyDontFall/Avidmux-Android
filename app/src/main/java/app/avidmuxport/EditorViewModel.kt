@@ -53,6 +53,8 @@ data class EditorState(
     /** The phone cannot decode the sound, so playing is silent. */
     val silentPlayback: Boolean = false,
     val message: String? = null,
+    /** A second video waiting to be inserted before [frame]. */
+    val clip: OpenVideo? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -98,7 +100,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun open(uri: Uri) {
+    fun open(uri: Uri) = read(uri) { replaceVideo(it) }
+
+    fun openClip(uri: Uri) = read(uri) { clip -> _state.update { it.copy(opening = null, clip = clip) } }
+
+    private fun read(uri: Uri, onOpened: suspend (OpenVideo) -> Unit) {
         pause()
         if (exports.isRunning) {
             _state.update { it.copy(message = "Wait for the export to finish, or cancel it, before opening another video.") }
@@ -120,7 +126,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     } ?: throw EngineException("The file could not be opened.")
                     OpenVideo(displayName(uri), uri, source)
                 }
-                replaceVideo(opened)
+                onOpened(opened)
             } catch (e: CancellationException) {
                 _state.update { it.copy(opening = null) }
                 throw e
@@ -145,7 +151,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         withContext(decodeThread) {
             decoder?.close()
             decoder = null
-            old?.source?.close()
+            old?.source?.let(exports::closeWhenIdle)
             decoder = StillDecoder(opened.source)
         }
         _state.value = EditorState(video = opened, range = 0..opened.source.index.lastFrame)
@@ -223,6 +229,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_trim"))
     }
 
+    fun exportInsert(edit: Edit, container: Container) {
+        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_insert"))
+        dismissClip()
+    }
+
+    fun dismissClip() {
+        state.value.clip?.let { exports.closeWhenIdle(it.source) }
+        _state.update { it.copy(clip = null) }
+    }
+
     fun savePictures(frames: IntRange) {
         val video = state.value.video ?: return
         exports.start(ExportJob.Pictures(video.source, frames, baseName() ?: return))
@@ -242,10 +258,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         player.release()
+        dismissClip()
         val source = state.value.video?.source
         decodeThread.executor.execute {
             decoder?.close()
-            source?.close()
+            source?.let(exports::closeWhenIdle)
         }
         decodeThread.close()
     }

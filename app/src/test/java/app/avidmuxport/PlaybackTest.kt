@@ -5,6 +5,10 @@ import android.graphics.SurfaceTexture
 import android.os.Looper
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -13,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -35,8 +40,15 @@ class PlaybackTest {
     @Before
     fun forgetDecoders() = MediaCodecUtil.clearDecoderInfoCache()
 
+    private val store = ViewModelStore()
+
+    /** Else the player would go on during the tests that follow. */
+    @After
+    fun stop() = store.clear()
+
     private val model by lazy {
-        EditorViewModel(ApplicationProvider.getApplicationContext<App>()).also {
+        val factory = viewModelFactory { initializer { EditorViewModel(ApplicationProvider.getApplicationContext<App>()) } }
+        ViewModelProvider(store, factory)[EditorViewModel::class.java].also {
             it.player.setVideoSurface(Surface(SurfaceTexture(1)))
         }
     }

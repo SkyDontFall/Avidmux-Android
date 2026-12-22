@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.AtomicFile
+import androidx.core.content.edit
+import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.Project
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** Where a project is saved. */
+data class ProjectFile(val uri: Uri, val name: String)
+
+/** The edit that was open when the app last stopped. [file] is the project it began as, if any. */
+data class Session(val project: Project, val file: ProjectFile?, val unsaved: Boolean)
+
+/** A video or project that was opened before. */
+data class Recent(val uri: Uri, val name: String, val isProject: Boolean)
+
+/** Reads and writes project files, the current session and the list of recent files. */
+class ProjectStore(private val context: Context) {
+    private val sessionFile = AtomicFile(File(context.filesDir, "session.json"))
+    private val settings = context.getSharedPreferences("recent", Context.MODE_PRIVATE)
+
+    /** Null if the file is not a project. */
+    fun read(uri: Uri): Project? {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                bytes.write(buffer, 0, n)
+                // Videos are recognized by their first bytes and not read any further.
+                if (bytes.size() == n && !Project.startsLikeOne(bytes.toString()) || bytes.size() > MAX_PROJECT) return null
+            }
+            return Project.fromJson(bytes.toString()).also { keepAccess(uri) }
+        }
+        throw EngineException("The file could not be opened.")
+    }
+
+    fun write(project: Project, uri: Uri) {
+        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
+        stream.use { it.write(project.toJson().toByteArray()) }
+        keepAccess(uri)
+    }
+
+    /** Without this a project could be opened and saved again only until the phone restarts. */
+    private fun keepAccess(uri: Uri) {
+        for (access in listOf(Intent.FLAG_GRANT_READ_URI_PERMISSION, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) try {
+            context.contentResolver.takePersistableUriPermission(uri, access)
+        } catch (_: SecurityException) {
+            // Not every app that offers files allows this.
+        }
+    }
+
+    fun loadSession(): Session? = try {
+        val json = JSONObject(sessionFile.readFully().decodeToString())
+        val file = json.optJSONObject("file")?.let { ProjectFile(Uri.parse(it.getString("uri")), it.getString("name")) }
+        Session(Project.fromJson(json.getString("project")), file, json.getBoolean("unsaved"))
+    } catch (_: IOException) {
+        null // there is none
+    } catch (_: JSONException) {
+        null
+    } catch (_: EngineException) {
+        null
+    }
+
+    fun saveSession(session: Session) {
+        val json = JSONObject().put("project", session.project.toJson()).put("unsaved", session.unsaved)
+        session.file?.let { json.put("file", JSONObject().put("uri", it.uri.toString()).put("name", it.name)) }
+        val stream = sessionFile.startWrite()
+        try {
+            stream.write(json.toString().toByteArray())
+            sessionFile.finishWrite(stream)
+        } catch (e: IOException) {
+            sessionFile.failWrite(stream)
+            throw e
+        }
+    }
+
+    fun deleteSession() = sessionFile.delete()
+
+    fun recents(): List<Recent> = try {
+        val array = JSONArray(settings.getString(RECENTS, "[]"))
+        List(array.length()) { i -> array.getJSONObject(i).run { Recent(Uri.parse(getString("uri")), getString("name"), getBoolean("project")) } }
+    } catch (_: JSONException) {
+        emptyList()
+    }
+
+    fun addRecent(recent: Recent): List<Recent> {
+        val all = (listOf(recent) + recents().filter { it.uri != recent.uri }).take(MAX_RECENTS)
+        val array = JSONArray()
+        for (r in all) array.put(JSONObject().put("uri", r.uri.toString()).put("name", r.name).put("project", r.isProject))
+        settings.edit { putString(RECENTS, array.toString()) }
+        return all
+    }
+
+    fun clearRecents() = settings.edit { remove(RECENTS) }
+
+    private companion object {
+        const val MAX_PROJECT = 10_000_000
+        const val MAX_RECENTS = 10
+        const val RECENTS = "files"
+    }
+}

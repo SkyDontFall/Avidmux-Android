@@ -35,9 +35,12 @@ import kotlinx.coroutines.launch
 /** Something to write to the phone's shared storage. */
 sealed interface ExportJob {
     val title: String
+    /** For the log, so without names. */
+    val summary: String
 
     data class Video(val edit: Edit, val container: Container, val name: String) : ExportJob {
         override val title = "$name.${container.extension}"
+        override val summary = "${edit.mode} of ${edit.segments.size} segments from ${edit.segments.distinctBy { it.source }.size} videos to $container"
     }
 
     /** One picture per frame, numbered from [first] on. */
@@ -45,6 +48,7 @@ sealed interface ExportJob {
         val frames: List<SourceFrame>, val first: Int, val name: String, val format: PictureFormat = PictureFormat.Png,
     ) : ExportJob {
         override val title = if (frames.size == 1) "frame $first" else "frames $first–${first + frames.size - 1}"
+        override val summary = "${frames.size} pictures as $format"
     }
 }
 
@@ -62,7 +66,7 @@ sealed interface ExportState {
 }
 
 /** Runs one export at a time, independent of any screen. [ExportService] keeps the app alive meanwhile. */
-class ExportManager(private val context: Context) {
+class ExportManager(private val context: Context, private val log: DiagnosticLog) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
     val state: StateFlow<ExportState> = _state.asStateFlow()
@@ -96,6 +100,7 @@ class ExportManager(private val context: Context) {
         if (isRunning) return
         _state.value = ExportState.Running(work.title, 0f)
         stopReason = null
+        log.add("Export: ${work.summary}")
         ExportService.start(context)
         job = scope.launch {
             val created = mutableListOf<Uri>()
@@ -108,10 +113,11 @@ class ExportManager(private val context: Context) {
                 when (work) {
                     is ExportJob.Video -> saveVideo(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
-                }
+                }.also { log.add("Export finished") }
             } catch (e: Exception) {
                 // Nothing half-finished stays behind.
                 created.forEach { context.contentResolver.delete(it, null, null) }
+                log.error("Export stopped", e)
                 when (e) {
                     is CancellationException -> stopReason?.let(ExportState::Failed) ?: ExportState.Idle
                     is EngineException -> ExportState.Failed(e.message!!)

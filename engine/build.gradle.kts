@@ -43,6 +43,7 @@ tasks.named("preBuild") { dependsOn(checkFfmpeg) }
 dependencies {
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation(libs.json) // Android's own exists only on phones
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.ext.junit)
 }

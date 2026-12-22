@@ -65,7 +65,7 @@ clips = {}
 for c in ("mp4", "mov", "mkv", "ts", "avi"):
     clips[f"h264_bf.{c}"] = AV + x264(3) + AAC
     clips[f"h264_nobf.{c}"] = AV + x264(0) + AAC
-    tag = ["-tag:v", "hvc1"] if c in ("mp4", "mov") else []
+    tag = {"mp4": ["-tag:v", "hvc1"], "mov": ["-tag:v", "hvc1"], "avi": ["-tag:v", "HEVC"]}.get(c, [])
     clips[f"hevc_nobf.{c}"] = AV + x265("bframes=0", *tag) + AAC
     if c != "avi":
         clips[f"hevc_bf.{c}"] = AV + x265("open-gop=0:bframes=3", *tag) + AAC
@@ -87,11 +87,12 @@ for c in ("mp4", "mkv"):
         "-colorspace", "bt2020nc", pix="yuv420p10le") + AAC
 clips["noaudio.mp4"] = VIDEO + x264(2)
 ASP = ["-q:v", "4", "-g", "30", "-bf", "2", "-c:a", "libmp3lame"]
-clips["xvid.avi"] = AV + ["-c:v", "libxvid"] + ASP
+# Noise, because libxvid otherwise skips blocks that did change, which garbles the barcode.
+clips["xvid.avi"] = AV + ["-vf", "noise=alls=30:allf=t", "-c:v", "libxvid"] + ASP
 clips["divx.avi"] = AV + ["-c:v", "mpeg4", "-vtag", "DIVX"] + ASP
 MPEG2 = ["-c:v", "mpeg2video", "-q:v", "4", "-g", "15", "-bf", "2"]
 clips["mpeg2_offset.ts"] = AV + MPEG2 + ["-c:a", "mp2", "-output_ts_offset", "1000"]
-clips["mpeg2_closed.mkv"] = AV + MPEG2 + ["-flags", "+cgop", "-c:a", "ac3"]
+clips["mpeg2_closed.mkv"] = AV + MPEG2 + ["-flags", "+cgop", "-sc_threshold", "1000000000", "-c:a", "ac3"]
 clips["fullrange709.mp4"] = AV + [
     "-vf", "scale=out_range=pc:out_color_matrix=bt709", "-color_range", "pc", "-colorspace",
     "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"] + x264(2) + AAC

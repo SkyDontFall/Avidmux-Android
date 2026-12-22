@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "source.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <numeric>
+#include <unistd.h>
+
+static bool isMpegFamily(AVCodecID id) {
+    return id == AV_CODEC_ID_MPEG4 || id == AV_CODEC_ID_MPEG1VIDEO || id == AV_CODEC_ID_MPEG2VIDEO;
+}
+
+BsfPtr openUnpacker(const AVStream* st) {
+    AVBSFContext* bsf = nullptr;
+    check(av_bsf_alloc(av_bsf_get_by_name("mpeg4_unpack_bframes"), &bsf), "MPEG-4 unpacker");
+    BsfPtr p(bsf);
+    check(avcodec_parameters_copy(bsf->par_in, st->codecpar), "MPEG-4 unpacker");
+    bsf->time_base_in = st->time_base;
+    check(av_bsf_init(bsf), "MPEG-4 unpacker");
+    return p;
+}
+
+/** One packet in, one packet out: the filter moves packed B-frames into their placeholders. */
+static void unpack(AVBSFContext* bsf, AVPacket* pkt) {
+    check(av_bsf_send_packet(bsf, pkt), "MPEG-4 unpacker");
+    check(av_bsf_receive_packet(bsf, pkt), "MPEG-4 unpacker");
+}
+
+Source::Source(int fd, const Progress& progress) : fd_(dup(fd)) {
+    if (fd_ < 0) throw Error("The file could not be opened.");
+    try {
+        format_ = open();
+        const AVStream* st = video();
+        const char* name = format_.ctx->iformat->name;
+        unpackBFrames_ = st->codecpar->codec_id == AV_CODEC_ID_MPEG4 && !strcmp(name, "avi");
+        byteSeek_ = !strcmp(name, "mpegts");
+        videoParams_.reset(avcodec_parameters_alloc());
+        BsfPtr unpacker = unpackBFrames_ ? openUnpacker(st) : nullptr;
+        check(avcodec_parameters_copy(videoParams_.get(), unpacker ? unpacker->par_out : st->codecpar),
+              "Codec parameters");
+        readPackets(progress);
+        findCutPoints();
+    } catch (...) {
+        close(fd_);
+        throw;
+    }
+}
+
+Source::~Source() { close(fd_); }
+
+Format Source::open() const {
+    Format f;
+    f.io = std::make_unique<FdIo>(fd_, false);
+    AVFormatContext* ctx = avformat_alloc_context();
+    if (!ctx) throw std::bad_alloc();
+    ctx->pb = f.io->context();
+    ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
+    int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
+    if (err == AVERROR_INVALIDDATA)
+        throw Error("This is not an MP4, MOV, MKV, MPEG-TS or AVI file, or it is damaged.");
+    check(err, "Opening the file");
+    f.ctx.reset(ctx);
+    check(avformat_find_stream_info(ctx, nullptr), "Reading the file");
+    f.video = av_find_best_stream(ctx, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (f.video < 0 || (f.videoStream()->disposition & AV_DISPOSITION_ATTACHED_PIC))
+        throw Error("This file has no video that this app can decode.");
+    if (f.videoStream()->codecpar->width <= 0)
+        throw Error("The video's size could not be read. The file may be damaged.");
+    return f;
+}
+
+int Source::rotation() const {
+    const AVCodecParameters* par = video()->codecpar;
+    const AVPacketSideData* sd = av_packet_side_data_get(
+        par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+    if (!sd) return 0;
+    double ccw = av_display_rotation_get(reinterpret_cast<const int32_t*>(sd->data));
+    if (std::isnan(ccw)) return 0;
+    return ((static_cast<int>(std::lround(-ccw / 90)) % 4) + 4) % 4 * 90;
+}
+
+int Source::bitDepth() const {
+    const AVPixFmtDescriptor* d =
+        av_pix_fmt_desc_get(static_cast<AVPixelFormat>(video()->codecpar->format));
+    return d ? d->comp[0].depth : 8;
+}
+
+int64_t Source::frameEnd(int n) const {
+    if (n + 1 < frameCount()) return frame(n + 1).pts;
+    return frame(n).pts + std::max<int64_t>(1, frame(n).duration);
+}
+
+void Source::readPackets(const Progress& progress) {
+    Format f = open();
+    AVStream* st = f.videoStream();
+    const AVCodecParameters* par = st->codecpar;
+    for (unsigned i = 0; i < f.ctx->nb_streams; i++)
+        if (int(i) != f.video) f.ctx->streams[i]->discard = AVDISCARD_ALL;
+
+    const bool nalCodec = par->codec_id == AV_CODEC_ID_H264 || par->codec_id == AV_CODEC_ID_HEVC;
+    const int lengthSize = nalLengthSize(par);
+    const bool seekByPts = !strncmp(f.ctx->iformat->name, "matroska", 8);
+    BsfPtr unpacker;
+    if (unpackBFrames_) unpacker = openUnpacker(st);
+
+    // FFmpeg's parser supplies picture order counts (used when timestamps are missing) and tells
+    // which packets hold single fields.
+    struct ParserClose {
+        void operator()(AVCodecParserContext* p) const { av_parser_close(p); }
+    };
+    std::unique_ptr<AVCodecParserContext, ParserClose> parser;
+    CodecPtr parserCodec(avcodec_alloc_context3(nullptr));
+    if (nalCodec) {
+        check(avcodec_parameters_to_context(parserCodec.get(), par), "Parser");
+        parser.reset(av_parser_init(par->codec_id));
+        if (parser) parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+    }
+
+    std::vector<int64_t> order;  // decode-independent display order: epoch << 32 | order count
+    int64_t epoch = 0;
+    int lastField = AV_PICTURE_STRUCTURE_UNKNOWN;
+    const double fileSize = double(std::max<int64_t>(1, f.io->size()));
+    PacketPtr pkt = newPacket();
+    for (int n = 0;; n++) {
+        int err = av_read_frame(f.ctx.get(), pkt.get());
+        if (err == AVERROR_EOF) break;
+        if (err < 0) {
+            if (packets_.empty()) check(err, "Reading the video");
+            av_log(nullptr, AV_LOG_WARNING, "Stopped reading early: %s\n", avError(err).c_str());
+            break;
+        }
+        if (n % 256 == 0) report(progress, std::min(1.0, avio_tell(f.ctx->pb) / fileSize));
+        if (pkt->stream_index != f.video) {
+            av_packet_unref(pkt.get());
+            continue;
+        }
+        PacketEntry e{};
+        e.pts = pkt->pts;
+        e.dts = pkt->dts;
+        e.duration = pkt->duration;
+        e.seekTime = seekByPts && pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+        e.pos = pkt->pos;
+        e.frame = -1;
+        if (pkt->flags & (AV_PKT_FLAG_DISCARD | AV_PKT_FLAG_CORRUPT)) e.flags |= PacketEntry::Hidden;
+        if (unpacker) unpack(unpacker.get(), pkt.get());
+        e.size = pkt->size;
+
+        PictureInfo info = inspectPicture(par, lengthSize, pkt.get());
+        if (info.clean) e.flags |= PacketEntry::Clean;
+        if (info.open) e.flags |= PacketEntry::Open;
+        if (info.reference) e.flags |= PacketEntry::Reference;
+        if (info.bidirectional) e.flags |= PacketEntry::Bidirectional;
+        if (info.empty) e.flags |= PacketEntry::Hidden;
+
+        int64_t count = 0;
+        if (parser) {
+            uint8_t* out;
+            int outSize;
+            av_parser_parse2(parser.get(), parserCodec.get(), &out, &outSize, pkt->data, pkt->size,
+                             AV_NOPTS_VALUE, AV_NOPTS_VALUE, -1);
+            if (info.clean) epoch++;
+            count = parser->output_picture_number;
+            int field = parser->picture_structure;
+            bool single = field == AV_PICTURE_STRUCTURE_TOP_FIELD ||
+                          field == AV_PICTURE_STRUCTURE_BOTTOM_FIELD;
+            if (par->codec_id == AV_CODEC_ID_H264 && single) {
+                bool second = lastField != AV_PICTURE_STRUCTURE_UNKNOWN && lastField != field;
+                if (second) e.flags = (e.flags & ~3) | PacketEntry::SecondField;
+                lastField = second ? AV_PICTURE_STRUCTURE_UNKNOWN : field;
+            } else {
+                lastField = AV_PICTURE_STRUCTURE_UNKNOWN;
+            }
+        }
+        order.push_back((epoch << 32) + count);
+        if (e.pos >= 0) packetAt_.try_emplace(e.pos, static_cast<int>(packets_.size()));
+        packets_.push_back(e);
+        av_packet_unref(pkt.get());
+    }
+    if (packets_.empty()) throw Error("This file contains no video frames.");
+    orderFrames(order);
+    report(progress, 1);
+}
+
+void Source::orderFrames(const std::vector<int64_t>& order) {
+    const AVStream* st = video();
+    const int n = static_cast<int>(packets_.size());
+    const AVRational rate = st->avg_frame_rate.num ? st->avg_frame_rate : AVRational{25, 1};
+    const int64_t nominal = std::max<int64_t>(1, av_rescale_q(1, av_inv_q(rate), st->time_base));
+
+    // Fill holes in the decode timestamps, which are only missing in damaged or odd files.
+    int64_t last = AV_NOPTS_VALUE;
+    for (auto& p : packets_) {
+        if (p.dts == AV_NOPTS_VALUE)
+            p.dts = last != AV_NOPTS_VALUE ? last + nominal : p.pts != AV_NOPTS_VALUE ? p.pts : 0;
+        if (last != AV_NOPTS_VALUE && p.dts < last - av_rescale_q(1, {1, 1}, st->time_base))
+            throw Error("The timestamps in this file jump backwards part-way through (for example "
+                        "two recordings joined together). Files like this are not supported yet.");
+        if (last != AV_NOPTS_VALUE && p.dts <= last) p.dts = last + 1;
+        last = p.dts;
+    }
+
+    const bool missing = std::any_of(packets_.begin(), packets_.end(), [](const PacketEntry& p) {
+        return p.pts == AV_NOPTS_VALUE && !(p.flags & (PacketEntry::Hidden | PacketEntry::SecondField));
+    });
+
+    std::vector<int> shown;
+    for (int i = 0; i < n; i++)
+        if (!(packets_[i].flags & (PacketEntry::Hidden | PacketEntry::SecondField)))
+            shown.push_back(i);
+
+    if (missing) {
+        // Work out the display order from the bitstream, then hand out the decode times in order.
+        std::vector<int> display;
+        if (isMpegFamily(st->codecpar->codec_id)) {
+            int held = -1;
+            for (int i : shown) {
+                if (packets_[i].flags & PacketEntry::Bidirectional) {
+                    display.push_back(i);
+                } else {
+                    if (held >= 0) display.push_back(held);
+                    held = i;
+                }
+            }
+            if (held >= 0) display.push_back(held);
+        } else {
+            display = shown;
+            std::stable_sort(display.begin(), display.end(),
+                             [&](int a, int b) { return order[a] < order[b]; });
+        }
+        std::vector<int64_t> times;
+        for (int i : shown) times.push_back(packets_[i].dts);
+        for (size_t i = 0; i < display.size(); i++) packets_[display[i]].pts = times[i];
+        for (auto& p : packets_)
+            if (p.flags & PacketEntry::Hidden) p.pts = p.dts;
+        shown = std::move(display);
+    } else {
+        std::stable_sort(shown.begin(), shown.end(),
+                         [&](int a, int b) { return packets_[a].pts < packets_[b].pts; });
+        for (size_t i = 1; i < shown.size(); i++)
+            packets_[shown[i]].pts = std::max(packets_[shown[i]].pts, packets_[shown[i - 1]].pts + 1);
+    }
+
+    // Frames before the first point a decoder can start from can never be shown correctly.
+    int first = 0;
+    while (first < n && !packets_[first].startable()) first++;
+    if (first < n && (first > 0 || !(packets_[0].flags & PacketEntry::Hidden))) {
+        const int64_t begin = packets_[first].pts;
+        const bool firstHidden = packets_[first].flags & PacketEntry::Hidden;
+        if (!firstHidden)
+            std::erase_if(shown, [&](int i) {
+                if (i >= first && packets_[i].pts >= begin) return false;
+                packets_[i].flags |= PacketEntry::Hidden;
+                return true;
+            });
+    }
+    if (shown.empty()) throw Error("This file contains no frames that can be shown.");
+
+    frames_ = std::move(shown);
+    for (int i = 0; i < frameCount(); i++) packets_[frames_[i]].frame = i;
+    for (int i = 1; i < n; i++)
+        if (packets_[i].flags & PacketEntry::SecondField) {
+            packets_[i].pts = packets_[i - 1].pts;
+            packets_[i].frame = packets_[i - 1].frame;
+        }
+
+    // Decode times must not be later than display times.
+    int64_t shift = 0;
+    for (auto& p : packets_)
+        if (p.pts != AV_NOPTS_VALUE) shift = std::max(shift, p.dts - p.pts);
+    for (auto& p : packets_) p.dts -= shift;
+
+    // The container's duration of the last frame, else the length of the frame before it.
+    PacketEntry& end = packets_[frames_.back()];
+    if (end.duration <= 0)
+        end.duration = frameCount() > 1 ? end.pts - frame(frameCount() - 2).pts : nominal;
+}
+
+int Source::decodeStart(int n) const {
+    const int target = frames_[n];
+    for (int i = target; i > 0; i--)
+        if (packets_[i].startable() && packets_[i].pts <= packets_[target].pts) return i;
+    return 0;
+}
+
+void Source::findCutPoints() {
+    const int n = static_cast<int>(packets_.size());
+    int highest = -1, shownBefore = 0;  // over all packets decoded before i
+    for (int i = 0; i < n; i++) {
+        const PacketEntry& p = packets_[i];
+        if (p.startable()) {
+            if (highest >= 0 && highest + 1 == shownBefore) copyEnds_.push_back(highest);
+            if (p.frame >= 0 && highest < p.frame) {
+                // Frames decoded after this one but shown before it refer to data before the cut and
+                // get dropped. That is only safe if nothing that is kept refers to them.
+                bool safe = true;
+                for (int j = i + 1; j < n && !packets_[j].startable(); j++)
+                    if (packets_[j].frame >= 0 && packets_[j].frame < p.frame &&
+                        (packets_[j].flags & PacketEntry::Reference) &&
+                        video()->codecpar->codec_id == AV_CODEC_ID_H264)
+                        safe = false;
+                if (safe || p.frame == 0) copyStarts_.push_back(p.frame);
+            }
+        }
+        if (p.frame >= 0 && !(p.flags & PacketEntry::SecondField)) {
+            highest = std::max(highest, p.frame);
+            shownBefore++;
+        }
+    }
+    if (copyEnds_.empty() || copyEnds_.back() != frameCount() - 1)
+        copyEnds_.push_back(frameCount() - 1);
+}
+
+PacketReader::PacketReader(const Source& source, bool allStreams)
+    : source_(source), allStreams_(allStreams) {
+    reopen();
+}
+
+void PacketReader::reopen() {
+    format_ = source_.open();
+    if (!allStreams_)
+        for (unsigned i = 0; i < format_.ctx->nb_streams; i++)
+            if (int(i) != format_.video) format_.ctx->streams[i]->discard = AVDISCARD_ALL;
+    if (source_.unpackBFrames()) unpack_ = openUnpacker(format_.videoStream());
+    nextIndex_ = 0;
+    pending_.reset();
+}
+
+bool PacketReader::readRaw(AVPacket* pkt) {
+    int err = av_read_frame(format_.ctx.get(), pkt);
+    if (err == AVERROR_EOF) return false;
+    if (err < 0) {
+        av_log(nullptr, AV_LOG_WARNING, "Stopped reading early: %s\n", avError(err).c_str());
+        return false;
+    }
+    return true;
+}
+
+void PacketReader::seek(int target) {
+    const auto& packets = source_.packets();
+    const auto& known = source_.packetAt();
+    // Land on a packet whose file position identifies it.
+    while (target > 0) {
+        auto it = known.find(packets[target].pos);
+        if (packets[target].startable() && it != known.end() && it->second == target) break;
+        target--;
+    }
+    if (target > 0) {
+        const PacketEntry& t = packets[target];
+        int err = source_.byteSeek()
+                      ? av_seek_frame(format_.ctx.get(), -1, t.pos, AVSEEK_FLAG_BYTE)
+                      : av_seek_frame(format_.ctx.get(), format_.video, t.seekTime,
+                                      AVSEEK_FLAG_BACKWARD);
+        if (err >= 0) {
+            if (unpack_) av_bsf_flush(unpack_.get());
+            // The first video packet read tells where the demuxer really landed. Other streams'
+            // packets before it are dropped; callers seek early enough not to need them.
+            PacketPtr pkt = newPacket();
+            while (readRaw(pkt.get())) {
+                if (pkt->stream_index != format_.video) {
+                    av_packet_unref(pkt.get());
+                    continue;
+                }
+                auto it = known.find(pkt->pos);
+                if (it == known.end() || it->second > target || !packets[it->second].startable())
+                    break;
+                nextIndex_ = it->second;
+                pending_ = std::move(pkt);
+                return;
+            }
+        }
+    }
+    reopen();  // always correct, only slower
+}
+
+bool PacketReader::next(AVPacket* pkt, int& index) {
+    if (pending_) {
+        av_packet_move_ref(pkt, pending_.get());
+        pending_.reset();
+    } else if (!readRaw(pkt)) {
+        return false;
+    }
+    index = -1;
+    if (pkt->stream_index != format_.video) return true;
+    if (nextIndex_ >= int(source_.packets().size())) {
+        av_packet_unref(pkt);
+        return false;
+    }
+    index = nextIndex_++;
+    const PacketEntry& e = source_.packets()[index];
+    if (pkt->pos >= 0 && e.pos >= 0 && pkt->pos != e.pos)
+        throw Error("The file changed or could not be read the same way twice.");
+    if (unpack_) unpack(unpack_.get(), pkt);
+    pkt->flags &= ~AV_PKT_FLAG_DISCARD;
+    return true;
+}

@@ -99,6 +99,16 @@ clips["fullrange709.mp4"] = AV + [
 # Different size, shape, frame rate and audio format, for inserting into the others.
 clips["insert.mp4"] = (lavfi(f"testsrc2=s=480x480:r=30:d=2,hue=h=120,{marks(480, 480, 'i%{frame_num}')}")
                        + beep(3000, 44100, "mono", 2) + x264(2) + AAC)
+# Common and awkward sizes: encoders pad their buffers differently for each.
+for w, h, extra in ((1280, 720, []), (1920, 1080, []), (1080, 1920, []), (3840, 2160, []), (854, 480, []),
+                    (720, 576, ["-aspect", "16:9"])):
+    clips[f"size_{w}x{h}.mp4"] = (lavfi(f"testsrc2=s={w}x{h}:r=25:d=2,{marks(w, h)}") + beep(1000, seconds=2)
+                                  + x264(2) + AAC + extra)
+clips["size_hlg_1920x1080.mp4"] = (
+    lavfi(f"testsrc2=s=1920x1080:r=25:d=2,{marks(1920, 1080)}") + beep(1000, seconds=2)
+    + x265("open-gop=0:bframes=3:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
+           "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
+           "-tag:v", "hvc1", pix="yuv420p10le") + AAC)
 # Made from other clips: a rotation flag, and an edit list that hides frames before the start.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],

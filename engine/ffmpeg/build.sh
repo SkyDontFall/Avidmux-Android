@@ -106,6 +106,8 @@ FILTERS=(scale pad format transpose hflip vflip setsar
   setparams aformat aresample atrim asetpts anull null)
 
 cd "$WORK/src/ffmpeg-$FFMPEG_VERSION"
+for p in "$HERE"/patches/*.patch; do
+  if command -v patch >/dev/null; then patch -p1 --forward < "$p"; else git apply -p1 "$p"; fi || die "$p does not apply"; done
 export PKG_CONFIG_LIBDIR="$STAGE/lib/pkgconfig"
 CONFIGURE=(
   --prefix="$STAGE" --enable-cross-compile --target-os=android --arch=aarch64 --cpu=armv8-a

@@ -27,6 +27,12 @@ internal object Native {
 
     external fun copyProblem(source: Long, container: Int): String
     external fun exportCopy(sources: LongArray, ranges: IntArray, container: Int, fd: Int, progress: Progress?)
+    external fun outputCodec(source: Long): String
+    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray): String
+    external fun exportReencode(
+        main: Long, sources: LongArray, ranges: IntArray, container: Int, fd: Int, progress: Progress?,
+    )
+    external fun readAudio(source: Long, track: Int, rate: Int): FloatArray
     external fun videoPacketHashes(source: Long, first: Int, last: Int): LongArray
 }
 

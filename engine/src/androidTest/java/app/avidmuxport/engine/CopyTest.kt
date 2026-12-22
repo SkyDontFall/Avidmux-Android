@@ -54,7 +54,7 @@ class CopyTest {
     @Test
     fun cutsBetweenKeyframesAreRefused() {
         Clips.open("h264_bf.mp4").use { source ->
-            val edit = Edit(listOf(Segment(source, 5..20)), ExportMode.Copy)
+            val edit = Edit(source, listOf(Segment(source, 5..20)), ExportMode.Copy)
             assertThrows(EngineException::class.java) { Clips.export(edit, Container.Mp4) }
         }
     }

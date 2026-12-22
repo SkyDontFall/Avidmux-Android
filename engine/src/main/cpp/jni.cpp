@@ -11,6 +11,8 @@
 
 #include "decoder.h"
 #include "grab.h"
+#include "audio.h"
+#include "reencode.h"
 #include "remux.h"
 #include "render.h"
 
@@ -277,6 +279,42 @@ JNI(void, exportCopy)(JNIEnv* env, jobject, jlongArray sources, jintArray ranges
     guard(env, [&] {
         copySegments(segmentsFrom(env, sources, ranges), static_cast<Container>(container), fd,
                      progressFrom(env, progress));
+    });
+}
+
+JNI(jstring, outputCodec)(JNIEnv* env, jobject, jlong source) {
+    return guard(env, [&] { return env->NewStringUTF(outputCodec(*sourceAt(source))); });
+}
+
+/** One warning per line. */
+JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges) {
+    return guard(env, [&] {
+        std::string all;
+        for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges))) all += (all.empty() ? "" : "\n") + w;
+        return env->NewStringUTF(all.c_str());
+    });
+}
+
+JNI(void, exportReencode)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges,
+                          jint container, jint fd, jobject progress) {
+    guard(env, [&] {
+        reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges),
+                         static_cast<Container>(container), fd, progressFrom(env, progress));
+    });
+}
+
+/** For tests: a track's sound as mono samples, from the first frame's time to the end of the last frame. */
+JNI(jfloatArray, readAudio)(JNIEnv* env, jobject, jlong source, jint track, jint rate) {
+    return guard(env, [&] {
+        const auto s = sourceAt(source);
+        const int last = s->frameCount() - 1;
+        const auto n = static_cast<jsize>((s->frameEnd(last) - s->frame(0).pts) * av_q2d(s->video()->time_base) * rate);
+        std::vector<float> samples(n);
+        float* plane = samples.data();
+        AudioReader({s, 0, last}, track, {rate, AV_CHANNEL_LAYOUT_MONO}).read(&plane, 0, n);
+        jfloatArray a = env->NewFloatArray(n);
+        if (a) env->SetFloatArrayRegion(a, 0, n, plane);
+        return a;
     });
 }
 

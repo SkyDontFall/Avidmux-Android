@@ -70,8 +70,7 @@ static void checkCut(const Segment& s) {
         throw Error("The end of the range is not a place this video can be cut without re-encoding.");
 }
 
-/** A packet far enough before the target that audio stored earlier in the file is not missed. */
-static int readFrom(const Source& s, int target) {
+int readFrom(const Source& s, int target) {
     const int64_t margin = av_rescale_q(3, {1, 1}, s.video()->time_base);
     const auto& p = s.packets();
     int i = target;

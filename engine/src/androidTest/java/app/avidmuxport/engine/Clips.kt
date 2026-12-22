@@ -13,7 +13,7 @@ object Clips {
     private val dir: File = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("clips")!!
 
     fun all(): List<File> = dir.listFiles()!!.filter { it.isFile }.sortedBy { it.name }.also {
-        assertTrue("No clips in $dir. Run testclips/make.py and testclips/push.sh", it.size >= 48)
+        assertTrue("No clips in $dir. Run testclips/make.py and testclips/push.sh", it.size >= 55)
     }
 
     fun open(name: String): VideoSource = open(File(dir, name))

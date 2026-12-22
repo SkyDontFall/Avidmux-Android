@@ -33,4 +33,6 @@ for f in $(ls $CPP/*.cpp | grep -v jni.cpp) "cpp/$1.cpp"; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 g++ -o "$OUT/$1" $(ls $CPP/*.cpp | grep -v jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/&.o|") "$OUT/$1.cpp.o" $LIBS
-ls ../../../testclips/out/*.* | grep -- "${2:-}" | xargs -P 6 -n 4 "$OUT/$1" | sort
+CLIPS=../../../testclips/out
+[[ "$1" == black_test ]] && CLIPS+=/black
+ls $CLIPS/*.* | grep -- "${2:-}" | xargs -P 6 -n 4 "$OUT/$1" | sort

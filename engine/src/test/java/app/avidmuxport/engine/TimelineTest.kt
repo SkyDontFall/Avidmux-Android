@@ -121,4 +121,28 @@ class TimelineTest {
             }
         }
     }
+
+    /** Searches for source frames in [marked], the way the native search does. */
+    private fun Timeline.find(range: IntRange, backward: Boolean, marked: Set<SourceFrame>, seen: MutableList<Double> = mutableListOf()) =
+        findIn(range, backward, { seen += it; true }) { source, frames, progress ->
+            progress.onProgress(1.0)
+            frames.filter { SourceFrame(source, it) in marked }.let { if (backward) it.lastOrNull() else it.firstOrNull() } ?: -1
+        }
+
+    @Test
+    fun searchesGoThroughTheSegmentsInOrder() {
+        val t = timeline(a to 50..59, b to 0..9, a to 20..29)
+        val marked = setOf(SourceFrame(a, 52), SourceFrame(a, 25), SourceFrame(a, 28), SourceFrame(a, 70), SourceFrame(b, 25))
+        assertEquals(2, t.find(t.all, false, marked))
+        assertEquals("b's frame 25 is not in the edit", 25, t.find(3..29, false, marked))
+        assertEquals(28, t.find(26..29, false, marked))
+        assertNull(t.find(29..29, false, marked))
+        assertEquals(25, t.find(0..27, true, marked))
+        assertEquals(2, t.find(0..24, true, marked))
+        assertNull(t.find(0..1, true, marked))
+        assertNull(t.find(30..29, false, marked))
+        val seen = mutableListOf<Double>()
+        t.find(5..24, false, emptySet(), seen)
+        assertEquals(listOf(0.25, 0.75, 1.0), seen)
+    }
 }

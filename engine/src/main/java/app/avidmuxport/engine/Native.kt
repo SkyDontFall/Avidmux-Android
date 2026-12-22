@@ -24,6 +24,8 @@ internal object Native {
     external fun closeDecoder(decoder: Long)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
+    external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
+
     external fun grabFrame(decoder: Long, frame: Int, fd: Int)
 
     external fun copyProblem(source: Long, container: Int): String

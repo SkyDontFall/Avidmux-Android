@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +58,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -62,9 +67,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.VideoInfo
+import kotlin.math.abs
 
 @Composable
 fun EditorScreen(model: EditorViewModel) {
@@ -287,10 +295,87 @@ private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
         IconAction(R.drawable.ic_next_key, "Next keyframe", timeline.keyframeAfter(frame) != null) { model.nextKeyframe() }
     }
 
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(model::setStart, Modifier.weight(1f)) { Text("Set start") }
-        OutlinedButton(model::setEnd, Modifier.weight(1f)) { Text("Set end") }
+    Row(Modifier.fillMaxWidth()) {
+        for (seconds in listOf(-60, -4, -2, -1, 1, 2, 4, 60)) {
+            val label = if (seconds < 0) "Back ${-seconds} s" else "Forward $seconds s"
+            TextButton(
+                { model.jump(seconds) }, Modifier.weight(1f).semantics { contentDescription = label },
+                enabled = if (seconds < 0) frame > 0 else frame < timeline.lastFrame, contentPadding = PaddingValues(0.dp),
+            ) { Text((if (seconds < 0) "−" else "+") + "${abs(seconds)}s", maxLines = 1, softWrap = false) }
+        }
     }
+
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(model::setStart, Modifier.weight(1f), contentPadding = Narrow) { Text("Set start") }
+        OutlinedButton(model::setEnd, Modifier.weight(1f), contentPadding = Narrow) { Text("Set end") }
+        GoToButton(draft, model, Modifier.weight(1f))
+    }
+    state.searching?.let { progress ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Looking for a black frame…") },
+            text = { LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(model::cancelSearch) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    var typing by rememberSaveable { mutableStateOf(false) }
+    val timeline = draft.timeline
+    val frame = draft.frame
+    Box(modifier) {
+        OutlinedButton({ menu = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text("Go to…") }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            @Composable
+            fun item(label: String, target: Int?) = DropdownMenuItem(
+                text = { Text(label) }, enabled = target != null && target != frame,
+                onClick = { menu = false; target?.let(model::goTo) },
+            )
+            DropdownMenuItem(text = { Text("Time…") }, onClick = { menu = false; typing = true })
+            item("First frame", 0)
+            item("Last frame", timeline.lastFrame)
+            item("Start marker", draft.marked.first)
+            item("End marker", draft.marked.last)
+            item("Previous cut", timeline.cutBefore(frame))
+            item("Next cut", timeline.cutAfter(frame))
+            DropdownMenuItem(
+                text = { Text("Previous black frame") }, enabled = frame > 0,
+                onClick = { menu = false; model.findBlack(backward = true) },
+            )
+            DropdownMenuItem(
+                text = { Text("Next black frame") }, enabled = frame < timeline.lastFrame,
+                onClick = { menu = false; model.findBlack(backward = false) },
+            )
+        }
+    }
+    if (typing) TimeDialog(timeline.durationUs, { typing = false }) { typing = false; model.goToTime(it) }
+}
+
+@Composable
+private fun TimeDialog(durationUs: Long, onDismiss: () -> Unit, onTime: (Long) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val time = parseTime(text)?.takeIf { it <= durationUs }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Go to time") },
+        text = {
+            OutlinedTextField(
+                text, { text = it }, Modifier.focusRequester(focus), singleLine = true, isError = text.isNotBlank() && time == null,
+                label = { Text("Minutes:seconds") },
+                supportingText = { Text("Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.") },
+                // Number keyboards of some phones have no colon.
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { time?.let(onTime) }),
+            )
+        },
+        confirmButton = { TextButton({ time?.let(onTime) }, enabled = time != null) { Text("Go") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** What can be done with the marked part and the segments. */

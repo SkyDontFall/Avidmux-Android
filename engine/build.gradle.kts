@@ -1,0 +1,48 @@
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = "app.avidmuxport.engine"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    ndkVersion = "30.0.16248370"
+
+    defaultConfig {
+        minSdk = 29
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild {
+            cmake { arguments += "-DANDROID_STL=c++_static" }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "4.1.2"
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+val checkFfmpeg = tasks.register("checkFfmpeg") {
+    val lib = file("src/main/jniLibs/arm64-v8a/libavcodec.so")
+    val header = file("ffmpeg/out/include/libavcodec/avcodec.h")
+    doLast {
+        check(lib.exists() && header.exists()) {
+            "FFmpeg has not been built. Run engine/ffmpeg/build.sh first (see engine/ffmpeg/README.md)."
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkFfmpeg) }
+
+dependencies {
+    implementation(libs.coroutines.android)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext.junit)
+}

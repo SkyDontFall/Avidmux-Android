@@ -29,3 +29,10 @@ keystore.properties
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# FFmpeg build output (rebuild with engine/ffmpeg/build.sh)
+engine/ffmpeg/out/
+engine/src/main/jniLibs/
+
+# Generated test clips (testclips/make.sh)
+testclips/out/

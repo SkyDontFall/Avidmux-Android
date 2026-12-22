@@ -11,7 +11,7 @@ static const std::string folder = getenv("TEMP") ? getenv("TEMP") : "/tmp";
 /** These frames as a file of their own, starting with a keyframe. */
 static SourcePtr encoded(const Segment& part, const std::string& tmp) {
     int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-    reencodeSegments(*part.source, {part}, audioTracks(*part.source) > 0, Container::Mkv, fd, nullptr);
+    reencodeSegments(*part.source, {part}, tracksOf(*part.source), 0, Container::Mkv, fd, nullptr);
     auto s = std::make_shared<Source>(fd, nullptr);
     close(fd);
     return s;
@@ -59,7 +59,7 @@ static std::string check(const SourcePtr& s, Container c, const std::string& nam
         }
     const std::string tmp = folder + "/smart_" + name + (c == Container::Mp4 ? ".mp4" : ".mkv");
     int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-    copySegments(parts, c, fd, nullptr);
+    copySegments(parts, tracksOf(*s), 0, c, fd, nullptr);
     Source r(fd, nullptr);
     close(fd);
 
@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
             const auto s = load(path);
             if (s->videoParams()->codec_id != AV_CODEC_ID_H264 || name == "rot90.mp4" || name == "insert.mp4" || name.starts_with("size_")) continue;
             for (Container c : {Container::Mp4, Container::Mkv})
-                if (why.empty() && copyProblem(*s, c).empty()) why = check(s, c, name, notes);
+                if (why.empty() && problemOf(*s, {{s, 0, s->frameCount() - 1}}, c, false).empty()) why = check(s, c, name, notes);
         } catch (const std::exception& e) {
             why = e.what();
         }

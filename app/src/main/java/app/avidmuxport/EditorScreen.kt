@@ -195,7 +195,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
                 val limit = when {
                     state.playbackProblem != null ->
                         "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
-                    state.silentPlayback -> "This phone cannot play this file's sound. Exports still include it."
+                    state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
                     else -> null
                 }
                 if (limit != null) Text(
@@ -451,7 +451,7 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
                 val segment = draft.timeline.segmentAt(draft.frame)
                 item("Move this segment earlier", segment > 0) { model.moveSegment(-1) }
                 item("Move this segment later", segment < draft.timeline.segments.lastIndex) { model.moveSegment(1) }
-                item("Reset to source", draft.timeline != state.origin?.timeline) { model.reset() }
+                item("Reset to source", !draft.sameEdit(state.origin)) { model.reset() }
             }
         }
     }
@@ -460,7 +460,13 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
 @Composable
 private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
     var sheet by remember { mutableStateOf(false) }
+    var audio by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
+    OutlinedButton({ model.pause(); audio = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) {
+        val count = state.soundTracks.size
+        Text("Audio: " + when (count) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${state.heardNumber + 1}" })
+    }
+    if (audio) SoundSheet(state, draft, model) { audio = false }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info

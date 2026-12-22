@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.provider.MediaStore
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSpec
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import app.avidmuxport.engine.Channels
+import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.Encoding
+import app.avidmuxport.engine.ExportChoices
+import app.avidmuxport.engine.ExportMode
+import app.avidmuxport.engine.Level
+import app.avidmuxport.engine.SoundCodec
+import app.avidmuxport.engine.SoundFrom
+import app.avidmuxport.engine.SoundReader
+import app.avidmuxport.engine.SoundSource
+import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.changed
+import app.avidmuxport.engine.removed
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.random.Random
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The audio tracks of an edit: the audio sheet, exports, added files and projects. */
+class SoundScreenTest : ScreenTest() {
+    private fun openAudio() {
+        screen.onNodeWithText("Audio: ", substring = true).performScrollTo().performClick()
+        screen.waitForIdle()
+        screen.onNodeWithText("Add audio file").performScrollTo().assertIsEnabled()
+    }
+
+    private fun tap(text: String) {
+        screen.onAllNodesWithText(text).onFirst().performScrollTo().performClick()
+        screen.waitForIdle()
+    }
+
+    private fun shows(text: String) = screen.onAllNodesWithText(text, substring = true).onFirst().performScrollTo()
+
+    private fun finished(): ExportState.Saved {
+        waitFor("exported") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
+        return model.exportState.value.also { assertTrue("$it", it is ExportState.Saved) } as ExportState.Saved
+    }
+
+    private fun <T> read(saved: ExportState.Saved, open: (android.os.ParcelFileDescriptor) -> T): T =
+        screen.activity.contentResolver.openFileDescriptor(saved.uri, "r")!!.use(open)
+
+    private fun addSound(name: String) {
+        val count = state.soundTracks.size
+        model.addSounds(listOf(host.clip("sounds/$name")))
+        waitFor("sound added") { state.opening == null && state.soundTracks.size > count }
+    }
+
+    @Test
+    fun tracksAreChosenAndExported() {
+        open("sounds/languages.mkv")
+        openAudio()
+        picture("audio")
+        shows("Exports have the audio tracks of languages.mkv.")
+        shows("Track 1: English")
+        shows("Track 2: German")
+        shows("Track 3: Undetermined")
+        assertEquals(listOf(false, true, false), state.soundTracks.map { it.isDefault })
+
+        press("More for track 1")
+        tap("Remove")
+        press("More for track 2")
+        tap("Move up")
+        assertEquals(listOf(2, 1), state.soundTracks.map { it.from.track })
+        assertTrue(state.hasUnsavedEdits)
+        // The dialog for this cannot be tested here: with a text field in a dialog, Compose never gets idle on the desktop.
+        model.changeSound { all -> all.changed(0) { it.copy(language = "fra") } }
+        screen.waitForIdle()
+        assertEquals(listOf("fra", "ger"), state.soundTracks.map { it.language })
+        tap("Default")
+        picture("audio_changed")
+
+        model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
+        read(finished(), VideoSource::open).use { out ->
+            assertEquals(listOf("fra", "ger"), out.info.audio.map { it.language })
+            assertEquals(listOf(true, false), out.info.audio.map { it.isDefault })
+            assertEquals(listOf("aac", "aac"), out.info.audio.map { it.codec })
+        }
+        repeat(4) { model.undo() }
+        assertNull(draft.sound)
+        assertFalse(state.hasUnsavedEdits)
+        model.redo()
+        assertEquals(2, state.soundTracks.size)
+        model.reset()
+        assertNull(draft.sound)
+    }
+
+    @Test
+    fun withoutTracksTheExportSaysThatItIsSilent() {
+        open("h264_bf.mp4")
+        openAudio()
+        press("More for track 1")
+        tap("Remove")
+        shows("All audio tracks are removed. Exports will have no sound.")
+        model.changeSound { it }
+        assertEquals(emptyList<Any>(), state.soundTracks)
+        assertNull("nothing to hear", state.heardTrack)
+    }
+
+    @Test
+    fun videosWithFewerTracksAreNamed() {
+        open("two_audio.mp4", "h264_bf.mp4", "noaudio.mp4")
+        openAudio()
+        shows("h264_bf.mp4 has only 1 audio track. Its parts use track 1.")
+        shows("noaudio.mp4 has no sound, so its parts will be silent.")
+    }
+
+    @Test
+    fun soundIsConvertedWhileThePictureIsCopied() {
+        open("h264_bf.mp4")
+        openAudio()
+        tap("Settings")
+        shows("Copied without loss where possible.")
+        screen.onNodeWithContentDescription("Volume in dB").performScrollTo().performTextReplacement("-6,5")
+        tapSet()
+        assertEquals(Level.Gain(-6.5), state.soundTracks.single().level)
+        shows("Converted to AAC, stereo, 48 kHz")
+        shows("Its settings change the sound itself, so it cannot be copied.")
+        tap("Automatic (AAC)")
+        tap("FLAC")
+        shows("Converted to FLAC, stereo, 48 kHz, 16-bit.")
+        shows("FLAC is only offered in MKV and audio files.")
+        picture("audio_settings")
+        model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Ac3), channels = Channels.Mix(1)) } }
+        screen.waitForIdle()
+        screen.activity.onBackPressedDispatcher.onBackPressed()
+        val edit = Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound)
+        model.export(edit, Container.Mp4)
+        val saved = finished()
+        assertNull(saved.note)
+        read(saved, VideoSource::open).use { out ->
+            assertEquals("h264", out.info.codec)
+            assertEquals(150, out.index.count)
+            out.info.audio.single().run { assertEquals(Triple("ac3", 1, 48000), Triple(codec, channels, sampleRate)) }
+        }
+    }
+
+    private fun tapSet() {
+        for (i in 0..<screen.onAllNodesWithText("Set").fetchSemanticsNodes().size) {
+            val node = screen.onAllNodesWithText("Set")[i]
+            if (runCatching { node.assertIsEnabled() }.isSuccess) { node.performScrollTo().performClick(); break }
+        }
+        screen.waitForIdle()
+    }
+
+    @Test
+    fun normalizingMeasuresTheMarkedPartAndTellsWhenItIsOutdated() {
+        open("sounds/quiet.mp4")
+        openAudio()
+        tap("Settings")
+        tap("Normalize")
+        waitFor("measured") { state.measuring == null && state.soundTracks.single().level is Level.Normalized }
+        val level = state.soundTracks.single().level as Level.Normalized
+        // Made with a peak of 0.02, which is −34 dBFS.
+        assertEquals(-34.0, level.measured!!.db!!, 0.7)
+        assertEquals(33.0, level.gainDb, 0.7)
+        shows("Highest peak −3")
+        picture("normalized")
+        mark(8..20) // between two beeps
+        shows("The edit has changed since, so the peak is measured again when exporting.")
+        model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Reencode, tracks = draft.sound), Container.Mkv)
+        assertTrue(finished().note!!.startsWith("Track 1 had changed and was measured again: "))
+    }
+
+    @Test
+    fun clippingIsReportedAfterTheExport() {
+        open("sounds/loud.mp4")
+        model.changeSound { all -> all.changed(0) { it.copy(level = Level.Gain(12.0)) } }
+        model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
+        assertTrue(finished().note!!.contains("audio samples were too loud and were cut off (clipping)."))
+        screen.waitForIdle()
+        shows("audio samples were too loud")
+    }
+
+    @Test
+    fun anAddedFileStaysWithTheProject() {
+        model.open(listOf(host.document("a.mp4", "h264_bf.mp4")))
+        waitFor("opened") { state.opening == null && state.draft != null }
+        model.addSounds(listOf(host.document("music.mp3", "sounds/beep.mp3")))
+        waitFor("added") { state.opening == null && state.soundTracks.size == 2 }
+        openAudio()
+        shows("music.mp3: MP3, stereo, 48 kHz, 00:08.000")
+        shows("It is 00:02.000 longer than the video. The rest is cut off.")
+        picture("audio_added")
+        model.changeSound { all -> all.removed(0).changed(0) { it.copy(shiftMs = 250, language = "eng") } }
+        shows("It is 00:02.250 longer than the video.")
+        val sound = draft.sound
+        model.saveProject(host.document("cut.avidmux"))
+        waitFor("saved") { state.projectFile != null }
+        assertFalse(state.hasUnsavedEdits)
+
+        model.open(listOf(host.clip("noaudio.mp4")))
+        waitFor("other video") { state.main?.name == "noaudio.mp4" }
+        assertTrue("closed with the edit", state.sounds.isEmpty())
+        waitFor("closed") { File(host.documents, "music.mp3").renameTo(File(host.documents, "moved.mp3")) }
+        model.open(listOf(host.document("cut.avidmux")))
+        waitFor("question") { state.missing != null }
+        assertTrue(state.missing!!.problem, state.missing!!.problem.startsWith("music.mp3 could not be opened."))
+        val first = state.missing
+        model.locate(host.clip("sounds/beep.m4a"))
+        waitFor("wrong file refused") { state.missing != null && state.missing != first }
+        assertTrue(state.missing!!.problem, state.missing!!.problem.startsWith("beep.m4a is not the same audio file: "))
+        model.locate(host.document("moved.mp3"))
+        waitFor("project") { state.projectFile != null && state.opening == null }
+        assertEquals("moved.mp3", state.sounds.values.single().name)
+        assertEquals(sound!!.map { it.copy(from = SoundFrom.Videos(0)) }, draft.sound!!.map { it.copy(from = SoundFrom.Videos(0)) })
+        assertTrue(state.soundTracks.single().from is SoundFrom.Added)
+    }
+
+    @Test
+    fun undoKeepsAnAddedFileOpen() {
+        open("h264_bf.mp4")
+        addSound("beep.flac")
+        val source = state.sounds.values.single().source
+        model.undo()
+        assertNull(draft.sound)
+        assertEquals(setOf(source), state.sounds.keys)
+        model.redo()
+        assertEquals(source, (state.soundTracks[1].from as SoundFrom.Added).file)
+        model.undo()
+        model.changeSound { it.removed(0) }
+        assertTrue("nothing can bring it back", state.sounds.isEmpty())
+    }
+
+    @Test
+    fun aFileWithoutSoundIsRefused() {
+        open("h264_bf.mp4")
+        model.addSounds(listOf(host.clip("noaudio.mp4")))
+        waitFor("refused") { state.opening == null && state.message != null }
+        assertEquals("This file has no sound.", state.message)
+        assertNull(draft.sound)
+    }
+
+    @Test
+    fun onlyTheSoundIsSaved() {
+        open("h264_bf.mp4")
+        mark(25..99)
+        openAudio()
+        press("More for track 1")
+        tap("Save as audio file…")
+        waitFor("planned") { screen.onAllNodesWithText("M4A file, copied (AAC, stereo, 48 kHz).").fetchSemanticsNodes().isNotEmpty() }
+        picture("save_audio")
+        screen.onNodeWithText("The marked part, 00:03.000, to Music/AvidmuxPort.").assertIsEnabled()
+        screen.onNodeWithText("Save").performClick()
+        val saved = finished()
+        assertEquals("Music/AvidmuxPort/h264_bf_audio.m4a", saved.place)
+        assertEquals("audio/mp4", saved.mimeType)
+        assertEquals("0", host.media.entries.values.single().values.getAsString(MediaStore.MediaColumns.IS_PENDING))
+        read(saved, SoundSource::open).use { assertEquals(3_000_000.0, it.durationUs.toDouble(), 50_000.0) }
+    }
+
+    @Test
+    fun aCancelledAudioExportLeavesNothing() {
+        open("h264_bf.mp4")
+        val long = List(400) { draft.markedSegments[0] }
+        model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Opus)) } }
+        model.exportSound(Edit(state.main!!.source, long, ExportMode.Copy, tracks = draft.sound), 0, app.avidmuxport.engine.SoundContainer.Ogg)
+        waitFor("running") { (model.exportState.value as? ExportState.Running)?.progress?.let { it > 0 } == true }
+        model.cancelExport()
+        waitFor("cancelled") { model.exportState.value == ExportState.Idle }
+        assertTrue(host.media.entries.isEmpty())
+    }
+
+    /** What the player reads, however it asks for it, is a WAV file with exactly the engine's samples. */
+    @OptIn(UnstableApi::class)
+    @Test
+    fun thePlayerGetsTheSamplesOfTheExport() {
+        open("h264_bf.mp4", "insert.mp4")
+        mark(20..60)
+        model.deleteMarked()
+        val edit = Edit(state.main!!.source, draft.timeline.segments, ExportMode.Reencode, tracks = state.soundTracks)
+        val reader = SoundReader(edit, state.soundTracks[0])
+        val (first, count, delay) = Triple(30_000L, 90_000L, 960L)
+        val wanted = ShortArray((count * 2).toInt()).also { reader.read(first, it, count.toInt()) }
+        val data = SoundData({ SoundReader(edit, state.soundTracks[0]) }, reader.rate, reader.channels, first, count, delay)
+        fun bytes(from: Long, length: Int, step: Int): ByteArray {
+            val out = ByteArray(length)
+            data.open(DataSpec.Builder().setUri(Uri.parse("sound://edit")).setPosition(from).build())
+            var at = 0
+            while (at < length) data.read(out, at, minOf(step, length - at)).also { if (it == C.RESULT_END_OF_INPUT) return out.copyOf(at) else at += it }
+            data.close()
+            return out
+        }
+        val all = bytes(0, 10_000_000, 65_536)
+        assertEquals(44 + (count + delay) * 4, all.size.toLong())
+        val samples = ShortArray((all.size - 44) / 2).also { ByteBuffer.wrap(all, 44, all.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
+        assertTrue(samples.take(1920).all { it == 0.toShort() })
+        assertArrayEquals(wanted, samples.copyOfRange(1920, samples.size))
+        val random = Random(1)
+        repeat(12) {
+            val from = random.nextInt(all.size - 20_000)
+            assertArrayEquals("from $from", all.copyOfRange(from, from + 9_999), bytes(from.toLong(), 9_999, 1 + random.nextInt(5000)))
+        }
+        reader.close()
+    }
+
+    /** Hours of 5.1 sound need more than the 4 GB of a plain WAV file. */
+    @Test
+    fun longSoundGetsALargeHeader() {
+        val small = SoundData.wavHeader(48000, 2, 1000)
+        assertEquals("RIFF", String(small, 0, 4))
+        val samples = 6L * 3600 * 48000
+        val large = ByteBuffer.wrap(SoundData.wavHeader(48000, 6, samples)).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals("RF64", String(large.array(), 0, 4))
+        assertEquals(samples * 12, large.getLong(28))
+        assertEquals("data", String(large.array(), 72, 4))
+    }
+
+    @Test
+    fun theExportSheetSaysWhatHappensToEachTrack() {
+        open("h264_bf.mp4")
+        addSound("beep.mp3")
+        model.changeSound { all -> all.changed(0) { it.copy(level = Level.Gain(3.0)) } }
+        model.choose(ExportChoices(Container.Mp4))
+        screen.onNodeWithText("Export…").performScrollTo().performClick()
+        waitFor("planned") { screen.onAllNodesWithText("Copy picture, convert sound").fetchSemanticsNodes().isNotEmpty() }
+        picture("export_tracks")
+        shows("The picture is copied exactly, the sound is converted.")
+        shows("Track 1, Undetermined: converted to AAC, stereo, 48 kHz")
+        shows("Track 2, Undetermined: copied (MP3, stereo, 48 kHz).")
+        screen.onNodeWithText("Copy picture, convert sound").performScrollTo().assertIsEnabled().performClick()
+        read(finished(), VideoSource::open).use { assertEquals(listOf("aac", "mp3"), it.info.audio.map { a -> a.codec }) }
+    }
+}

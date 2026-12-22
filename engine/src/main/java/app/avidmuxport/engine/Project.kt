@@ -11,6 +11,12 @@ data class ProjectSource(val uri: String, val name: String, val size: Long, val 
 /** Frames [first] to [last] of the project's source number [source]. */
 data class ProjectSegment(val source: Int, val first: Int, val last: Int)
 
+/** An audio file a project refers to. The size and exact length tell whether it is still the same one. */
+data class ProjectSound(val uri: String, val name: String, val size: Long, val durationUs: Long)
+
+/** An audio track of the result. [sound] is the number of an added file, or null for the videos' own sound. */
+data class ProjectTrack(val sound: Int?, val settings: SoundTrack)
+
 /** What the user chose for exports. A null [container] leaves the choice to the main video. */
 data class ExportChoices(val container: Container? = null, val sound: Sound = Sound.Original)
 
@@ -21,6 +27,9 @@ data class ExportChoices(val container: Container? = null, val sound: Sound = So
 data class Project(
     val sources: List<ProjectSource>, val segments: List<ProjectSegment>,
     val markStart: Int, val markEnd: Int, val position: Int, val export: ExportChoices = ExportChoices(),
+    val sounds: List<ProjectSound> = emptyList(),
+    /** Null while the audio tracks follow the main video. */
+    val tracks: List<ProjectTrack>? = null,
 ) {
     init {
         require(segments.isNotEmpty()) { "no segments" }
@@ -30,12 +39,22 @@ data class Project(
         }
         val frames = segments.sumOf { it.last - it.first + 1L }
         require(markStart in 0..markEnd && markEnd < frames && position in 0..<frames) { "bad markers or position" }
+        for (t in tracks.orEmpty()) require(t.sound == null || t.sound in sounds.indices) { "no sound ${t.sound}" }
     }
 
-    /** The edit, given the opened videos in the order of [sources]. */
-    fun toDraft(videos: List<Footage>): Draft {
+    /** The edit, given the opened videos and audio files in the order of [sources] and [sounds]. */
+    fun toDraft(videos: List<Footage>, files: List<AddedSound> = emptyList()): Draft {
         require(videos.size == sources.size && videos.indices.all { videos[it].index.count == sources[it].frames })
-        return Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last) }), markStart..markEnd, position)
+        require(files.size == sounds.size)
+        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last) }), markStart..markEnd, position)
+        val part = draft.markedSegments
+        return draft.copy(sound = tracks?.map { t ->
+            val s = t.settings
+            val from = if (t.sound == null) s.from else SoundFrom.Added(files[t.sound], s.from.track)
+            // Projects only hold peaks that were right when they were saved.
+            val level = (s.level as? Level.Normalized)?.measured?.let { Level.Normalized(it.copy(part = part)) } ?: s.level
+            s.copy(from = from, level = level)
+        })
     }
 
     fun toJson(): String = JSONObject()
@@ -46,20 +65,35 @@ data class Project(
         .put("markers", JSONObject().put("first", markStart).put("last", markEnd))
         .put("position", position)
         .put("export", JSONObject().put("container", export.container?.extension).put("sound", export.sound.id))
+        .put("sounds", sounds.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("durationUs", it.durationUs) })
+        .put("tracks", tracks?.toArray { write(it) })
         .toString(1)
 
     companion object {
         private const val FORMAT = "avidmuxport-project"
-        private const val VERSION = 1
+        private const val VERSION = 2
 
-        /** [describe] gives the file of each video; [main] comes first if the edit uses it. */
-        fun of(draft: Draft, main: Footage, export: ExportChoices, describe: (Footage) -> ProjectSource): Project {
+        /** [describe] and [describeSound] give the file of each video and added sound; [main] comes first if the edit uses it. */
+        fun of(
+            draft: Draft, main: Footage, export: ExportChoices,
+            describeSound: (AddedSound) -> ProjectSound = { error("no added sound expected") },
+            describe: (Footage) -> ProjectSource,
+        ): Project {
             val segments = draft.timeline.segments
+            val part = draft.markedSegments
+            val files = draft.addedSounds
             val videos = (listOf(main) + segments.map { it.source }).distinct().filter { v -> segments.any { it.source == v } }
             return Project(
                 videos.map(describe),
                 segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last) },
                 draft.marked.first, draft.marked.last, draft.frame, export,
+                files.map(describeSound),
+                draft.sound?.map { t ->
+                    val level = if (t.needsMeasuring(part)) Level.Normalized() else (t.level as? Level.Normalized)?.run { Level.Normalized(Peak(measured?.db, emptyList())) } ?: t.level
+                    val file = (t.from as? SoundFrom.Added)?.file
+                    // Without the file itself, so that equal projects are equal.
+                    ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level))
+                },
             )
         }
 
@@ -80,6 +114,8 @@ data class Project(
                         Container.entries.find { it.extension == export.optString("container") },
                         Sound.entries.find { it.id == export.optString("sound") } ?: Sound.Original,
                     ),
+                    json.optJSONArray("sounds")?.map { ProjectSound(getString("uri"), getString("name"), getLong("size"), getLong("durationUs")) }.orEmpty(),
+                    json.optJSONArray("tracks")?.map { readTrack() },
                 )
             } catch (_: JSONException) {
                 throw EngineException("This project file is damaged.")
@@ -90,6 +126,47 @@ data class Project(
 
         /** Whether a file that starts like this may be a project. No video starts with a brace. */
         fun startsLikeOne(text: String) = text.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("{")
+
+        private fun JSONObject.write(track: ProjectTrack) {
+            val s = track.settings
+            put("sound", track.sound).put("track", s.from.track).put("language", s.language).put("default", s.isDefault).put("shiftMs", s.shiftMs)
+            when (val level = s.level) {
+                is Level.Gain -> put("gainDb", level.gainDb)
+                is Level.Normalized -> put("normalize", JSONObject().put("measured", level.measured != null).put("peakDb", level.measured?.db))
+            }
+            put("rate", s.rate)
+            when (val c = s.channels) {
+                Channels.Same -> {}
+                is Channels.Mix -> put("mix", c.count)
+                is Channels.Map -> put("map", JSONArray(c.inputs.map { it ?: -1 }))
+            }
+            s.encoding?.let { put("convert", JSONObject().put("codec", it.codec.name.lowercase()).put("kbps", it.kbps).put("bits", it.bits)) }
+        }
+
+        private fun JSONObject.readTrack(): ProjectTrack {
+            fun JSONObject.number(name: String) = if (isNull(name)) null else getInt(name)
+            val level = optJSONObject("normalize")?.run {
+                Level.Normalized(if (getBoolean("measured")) Peak(if (isNull("peakDb")) null else getDouble("peakDb"), emptyList()) else null)
+            } ?: Level.Gain(optDouble("gainDb", 0.0))
+            val map = optJSONArray("map")
+            val mix = number("mix")
+            val channels = when {
+                map != null -> Channels.Map(List(map.length()) { map.getInt(it).takeIf { n -> n != -1 } })
+                mix != null -> Channels.Mix(mix)
+                else -> Channels.Same
+            }
+            val encoding = optJSONObject("convert")?.run {
+                val codec = SoundCodec.entries.find { it.name.lowercase() == getString("codec") } ?: throw JSONException("unknown codec")
+                Encoding(codec, number("kbps"), number("bits"))
+            }
+            return ProjectTrack(
+                number("sound"),
+                SoundTrack(
+                    SoundFrom.Videos(getInt("track")), getString("language"), getBoolean("default"), getInt("shiftMs"), level,
+                    number("rate"), channels, encoding,
+                ),
+            )
+        }
 
         private val Sound.id get() = name.lowercase()
 

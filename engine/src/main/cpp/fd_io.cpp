@@ -6,13 +6,22 @@
 #include <unistd.h>
 #ifdef _WIN32  // desktop tests only
 #include <io.h>
+#include <windows.h>
 static int64_t fileSeek(int fd, int64_t off, int whence) { return _lseeki64(fd, off, whence); }
-static ssize_t readAt(int fd, void* b, size_t n, int64_t at) {
-    return fileSeek(fd, at, SEEK_SET) < 0 ? -1 : ::read(fd, b, n);
+/** Reads or writes at a place without using the file's position, which other threads may move. */
+template <class F, class B>
+static ssize_t transfer(F call, int fd, B* b, size_t n, int64_t at) {
+    OVERLAPPED place{};
+    place.Offset = static_cast<DWORD>(at);
+    place.OffsetHigh = static_cast<DWORD>(at >> 32);
+    DWORD done = 0;
+    if (call(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), b, static_cast<DWORD>(n), &done, &place)) return done;
+    if (GetLastError() == ERROR_HANDLE_EOF) return 0;
+    errno = EIO;
+    return -1;
 }
-static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) {
-    return fileSeek(fd, at, SEEK_SET) < 0 ? -1 : ::write(fd, b, n);
-}
+static ssize_t readAt(int fd, void* b, size_t n, int64_t at) { return transfer(ReadFile, fd, b, n, at); }
+static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) { return transfer(WriteFile, fd, b, n, at); }
 static int64_t spaceFor(int) { return -1; }
 #else
 #include <sys/statvfs.h>

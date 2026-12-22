@@ -2,6 +2,8 @@
 package app.avidmuxport.engine
 
 import android.os.ParcelFileDescriptor
+import kotlin.math.log10
+import kotlin.math.pow
 
 /** Output file types. The order matches the native enum. */
 enum class Container(val label: String, val extension: String, val mimeType: String) {
@@ -29,17 +31,24 @@ data class Segment(val source: Footage, val frames: IntRange) {
 }
 
 /**
- * What to export: segments played one after the other. [main] sets the format of the result. [sound] only
- * matters when re-encoding; a copy always keeps the sound.
+ * What to export: segments played one after the other. [main] sets the format of the picture. [tracks] are the audio
+ * tracks; null means the user has not changed them, so they are the main video's. Only then does [sound] count, and
+ * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first
+ * segment begins, for added audio files.
  */
 data class Edit(
     val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Aac,
+    val tracks: List<SoundTrack>? = null, val startUs: Long = 0,
 ) {
     init {
         require(segments.any { it.source == main })
     }
 
     val durationUs: Long get() = segments.sumOf { it.durationUs }
+
+    /** The audio tracks of the result, whether the user chose them or not. */
+    val soundTracks: List<SoundTrack>
+        get() = tracks ?: SoundTrack.allOf(soundModel(main, segments).info.audio) { SoundFrom.Videos(it) }
 
     companion object {
         /** Exactly [frames], re-encoded. */
@@ -67,25 +76,67 @@ data class Edit(
     }
 }
 
+/** File types for sound alone. They follow those of [Container] in the native enum. */
+enum class SoundContainer(val label: String, val extension: String, val mimeType: String) {
+    M4a("M4A", "m4a", "audio/mp4"),
+    Mp3("MP3", "mp3", "audio/mpeg"),
+    Ac3("AC3", "ac3", "audio/ac3"),
+    Eac3("E-AC3", "eac3", "audio/eac3"),
+    Flac("FLAC", "flac", "audio/flac"),
+    Ogg("OGG", "ogg", "audio/ogg"),
+    Wav("WAV", "wav", "audio/x-wav"),
+    Mka("MKA", "mka", "audio/x-matroska");
+
+    internal val number get() = Container.entries.size + ordinal
+
+    companion object {
+        /** The usual file for sound of this kind, by FFmpeg's name for it. */
+        fun forCopyOf(codec: String): SoundContainer = when {
+            codec.startsWith("pcm_") -> if (Native.canHold(Wav.number, codec)) Wav else Mka
+            else -> entries.first { it == Mka || it != Wav && Native.canHold(it.number, codec) }
+        }
+        fun forCodec(codec: SoundCodec): SoundContainer = when (codec) {
+            SoundCodec.Aac -> M4a
+            SoundCodec.Ac3 -> Ac3
+            SoundCodec.Flac -> Flac
+            SoundCodec.Pcm -> Wav
+            SoundCodec.Opus -> Ogg
+            SoundCodec.Mp3 -> Mp3
+        }
+    }
+}
+
+/**
+ * How an export makes one audio track of its result. [format] is null if the track is copied. [reason] says why it has
+ * to be converted or changed although nobody asked for that.
+ */
+data class PlannedTrack(val track: SoundTrack, val source: AudioTrack?, val format: SoundFormat?, val reason: String? = null)
+
+/** What the user should know about a finished export. */
+data class ExportReport(
+    /** Samples that were cut off because the gain was too high. */
+    val clipped: Long,
+    /** Tracks, by number, whose peak had to be measured again, with the gain they got. */
+    val measured: Map<Int, Level.Normalized>,
+)
+
 object Exporter {
-    /** Why this video cannot be copied into the container, or null if it can. */
-    fun copyProblem(source: VideoSource, container: Container): String? =
-        Native.copyProblem(source.handle, container.ordinal).ifEmpty { null }
+    /** Why the picture of this video cannot be copied into the container, or null if it can. */
+    fun pictureProblem(source: VideoSource, container: Container): String? =
+        Native.pictureProblem(source.handle, container.ordinal).ifEmpty { null }
 
     /**
-     * Why copying cannot join these segments, or null if it can. Where they are cut is up to [CopyPlan].
-     * [nameOf] names a video in the message. Reads from the files.
+     * Why copying the picture cannot join these segments, or null if it can. Where they are cut is up to [CopyPlan].
+     * [nameOf] names a video in the message.
      */
     fun joinProblem(segments: List<Segment>, container: Container, nameOf: (Footage) -> String): String? {
         val sources = segments.map { it.source as VideoSource }.distinct()
         for (s in sources) {
-            copyProblem(s, container)?.let { return if (sources.size == 1) it else "${nameOf(s)}: $it" }
+            pictureProblem(s, container)?.let { return if (sources.size == 1) it else "${nameOf(s)}: $it" }
             val difference = Native.joinProblem(sources[0].handle, s.handle)
             if (difference.isNotEmpty())
                 return "${nameOf(s)} cannot follow ${nameOf(sources[0])} without re-encoding: $difference."
         }
-        if (segments.size > 1) for (s in sources) if (s.info.audio.isNotEmpty())
-            Native.soundProblem(s.handle, container.ordinal).ifEmpty { null }?.let { return it }
         return null
     }
 
@@ -95,24 +146,101 @@ object Exporter {
         return sources.any { Native.needsSetsInStream(sources[0].handle, it.handle) }
     }
 
-    /** Why re-encoding these segments cannot keep the original sound, or null if it can. Reads from the file. */
-    fun originalSoundProblem(edit: Edit, container: Container): String? = when {
-        edit.segments.any { it.source != edit.main } -> "The parts come from different videos, so their sound has to be converted to match."
-        else -> Native.soundProblem(edit.main.handle, container.ordinal).ifEmpty { null }
+    /** Which kinds of sound to offer in this container. */
+    fun codecsFor(container: Container): List<SoundCodec> = when (container) {
+        Container.Mp4 -> listOf(SoundCodec.Aac, SoundCodec.Ac3, SoundCodec.Mp3)
+        Container.Mkv -> SoundCodec.entries
+    }
+
+    /** What [export] will do to the sound. Show it before. Reads a little of the files. */
+    fun planSound(edit: Edit, container: Container): List<PlannedTrack> {
+        val tracks = edit.soundTracks
+        val convertAll = edit.tracks == null && edit.mode == ExportMode.Reencode && edit.sound == Sound.Aac
+        return plan(edit, tracks, convertAll, codecsFor(container)) { copies ->
+            edit.flat(copies).run {
+                Native.copyProblems(sources, ranges, start, longs, ints, gains, languages, container.ordinal, edit.mode == ExportMode.Reencode)
+            }
+        }
+    }
+
+    /** The same for a file with only the audio track number [index], and what kind of file it becomes. */
+    fun planSoundFile(edit: Edit, index: Int): Pair<PlannedTrack, SoundContainer> {
+        val track = edit.soundTracks[index]
+        val source = track.sourceTrack(edit.main, edit.segments)
+        val copied = SoundContainer.forCopyOf(source?.codec.orEmpty())
+        val planned = plan(edit, listOf(track), false, SoundCodec.entries) { copies ->
+            // One part can be cut anywhere. Joins only depend on the sound being alike.
+            edit.flat(copies).run { Native.copyProblems(sources, ranges, start, longs, ints, gains, languages, copied.number, edit.segments.size == 1) }
+        }.single()
+        return planned to (planned.format?.let { SoundContainer.forCodec(it.codec) } ?: copied)
+    }
+
+    private fun plan(
+        edit: Edit, tracks: List<SoundTrack>, convertAll: Boolean, possible: List<SoundCodec>, problems: (List<PlannedTrack>) -> Array<String>,
+    ): List<PlannedTrack> {
+        val sources = tracks.map { it.sourceTrack(edit.main, edit.segments) }
+        fun converted(i: Int, encoding: Encoding, reason: String?) =
+            PlannedTrack(tracks[i], sources[i], tracks[i].formatFor(sources[i] ?: SILENT, encoding), reason)
+
+        val copies = tracks.indices.filter { !convertAll && tracks[it].encoding == null && !tracks[it].isProcessed }
+        val whyNot = if (copies.isEmpty()) emptyMap() else copies.zip(problems(copies.map { PlannedTrack(tracks[it], sources[it], null) })).toMap()
+        return tracks.mapIndexed { i, t ->
+            val wanted = t.encoding
+            val problem = whyNot[i]
+            when {
+                wanted != null && wanted.codec !in possible -> converted(i, FALLBACK, "This file type cannot hold ${wanted.codec.label} here.")
+                wanted != null || convertAll -> converted(i, wanted ?: FALLBACK, null)
+                t.isProcessed -> converted(i, FALLBACK, "Its settings change the sound itself.")
+                problem.isNullOrEmpty() -> PlannedTrack(t, sources[i], null)
+                else -> converted(i, FALLBACK, problem)
+            }
+        }
+    }
+
+    /** Looks for the highest peak of this track in the edit, before its gain. */
+    fun measure(edit: Edit, track: SoundTrack, progress: Progress? = null): Peak {
+        val source = track.sourceTrack(edit.main, edit.segments)
+        val peak = edit.flat(listOf(PlannedTrack(track, source, track.formatFor(source ?: SILENT))))
+            .run { Native.peak(sources, ranges, start, longs, ints, gains, languages, progress) }
+        // Below what 24 bits can hold, there is only silence.
+        return Peak(if (peak < 1e-7) null else 20 * log10(peak), edit.segments)
     }
 
     /**
-     * Writes the edit to an empty file opened for reading and writing. Blocks until finished; throws
-     * [EngineException] on failure and CancellationException when [progress] returns false.
+     * Writes the edit to an empty file opened for reading and writing, with the sound as [planSound] says. Blocks until
+     * finished; throws [EngineException] on failure and CancellationException when [progress] returns false.
      */
-    fun export(edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null) {
-        val (sources, ranges) = edit.flatten()
-        when (edit.mode) {
-            ExportMode.Copy -> Native.exportCopy(sources, ranges, container.ordinal, output.fd, progress)
-            ExportMode.Reencode -> Native.exportReencode(
-                edit.main.handle, sources, ranges, edit.sound == Sound.Original, container.ordinal, output.fd, progress,
-            )
+    fun export(edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null): ExportReport =
+        write(edit, planSound(edit, container), progress) { flat, rest ->
+            flat.run {
+                when (edit.mode) {
+                    ExportMode.Copy -> Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, container.ordinal, output.fd, rest)
+                    ExportMode.Reencode -> Native.exportReencode(
+                        edit.main.handle, sources, ranges, start, longs, ints, gains, languages, container.ordinal, output.fd, rest,
+                    )
+                }
+            }
         }
+
+    /** Writes only the audio track number [index], as [planSoundFile] says. */
+    fun exportSound(edit: Edit, index: Int, output: ParcelFileDescriptor, progress: Progress? = null): ExportReport {
+        val (track, file) = planSoundFile(edit, index)
+        return write(edit, listOf(track), progress) { flat, rest ->
+            flat.run { Native.saveSound(sources, ranges, start, longs, ints, gains, languages, file.number, output.fd, rest) }
+        }
+    }
+
+    /** Measures what the edit has changed since, then runs [export], which returns the number of clipped samples. */
+    private fun write(edit: Edit, plan: List<PlannedTrack>, progress: Progress?, export: (Flat, Progress?) -> Long): ExportReport {
+        val stale = plan.indices.filter { plan[it].track.needsMeasuring(edit.segments) }
+        val share = MEASURING / plan.size.coerceAtLeast(1)
+        val measured = stale.withIndex().associate { (done, i) ->
+            i to Level.Normalized(measure(edit, plan[i].track, progress?.let { p -> Progress { p.onProgress((done + it) * share) } }))
+        }
+        val before = stale.size * share
+        val ready = plan.mapIndexed { i, p -> measured[i]?.let { p.copy(track = p.track.copy(level = it)) } ?: p }
+        val clipped = export(edit.flat(ready), progress?.let { p -> Progress { p.onProgress(before + it * (1 - before)) } })
+        return ExportReport(clipped, measured)
     }
 
     /** The video codec re-encoding uses. May try out the phone's encoder, so not for the main thread. */
@@ -120,13 +248,76 @@ object Exporter {
 
     /** What re-encoding this edit loses, written for the user. Ask before exporting unless empty. */
     fun reencodeWarnings(edit: Edit): List<String> {
-        val (sources, ranges) = edit.flatten()
-        return Native.reencodeWarnings(edit.main.handle, sources, ranges).lines().filter { it.isNotEmpty() }
+        return edit.flat(emptyList()).run { Native.reencodeWarnings(edit.main.handle, sources, ranges).lines().filter { it.isNotEmpty() } }
     }
 
-    /** Source handles, and the first and last frame of each segment in turn. */
-    private fun Edit.flatten() = Pair(
-        LongArray(segments.size) { (segments[it].source as VideoSource).handle },
-        IntArray(2 * segments.size) { i -> segments[i / 2].frames.run { if (i % 2 == 0) first else last } },
-    )
+    private val FALLBACK = Encoding(SoundCodec.Aac)
+    /** How much of the progress bar measuring every track may take. */
+    private const val MEASURING = 0.3
+}
+
+/** What silence is written as. */
+internal val SILENT = AudioTrack("", 2, 48000, "")
+
+/** An edit as the native side takes it. [ranges] has the first and last frame of each segment in turn. */
+internal class Flat(
+    val sources: LongArray, val ranges: IntArray, val start: Long,
+    val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>,
+)
+
+internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
+    LongArray(segments.size) { (segments[it].source as VideoSource).handle },
+    IntArray(2 * segments.size) { i -> segments[i / 2].frames.run { if (i % 2 == 0) first else last } },
+    startUs * 1000,
+    plan.flatMap { (t, _, format) ->
+        listOf(((t.from as? SoundFrom.Added)?.file as SoundSource?)?.handle ?: 0, t.shiftMs * 1_000_000L, (format?.kbps ?: 0) * 1000L)
+    }.toLongArray(),
+    plan.flatMap { (t, source, format) ->
+        val map = (t.channels as? Channels.Map)?.inputs.orEmpty().map { it ?: -1 }
+        listOf(
+            // While nobody has changed the tracks, the file's own language is kept, whatever it is.
+            t.from.track, if (tracks == null) 1 else 0, if (t.isDefault) 1 else 0, format?.run { codec.ordinal + 1 } ?: 0,
+            format?.rate ?: 0, format?.channels ?: 0, format?.bits ?: 0, source?.channels ?: 0, map.size,
+        ) + List(6) { map.getOrElse(it) { -1 } }
+    }.toIntArray(),
+    DoubleArray(plan.size) { i -> plan[i].track.level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) } },
+    Array(plan.size) { plan[it].track.language },
+)
+
+/**
+ * The finished sound of an audio track, as exports have it before encoding. For playing: 16-bit samples, interleaved.
+ * Use from one thread at a time.
+ */
+class SoundReader(edit: Edit, track: SoundTrack) : AutoCloseable {
+    val rate: Int
+    val channels: Int
+    private var handle: Long
+
+    init {
+        val source = track.sourceTrack(edit.main, edit.segments)
+        val format = formatOf(track, source)
+        rate = format.rate
+        channels = format.channels
+        handle = edit.flat(listOf(PlannedTrack(track, source, format))).run { Native.openStream(sources, ranges, start, longs, ints, gains, languages) }
+    }
+
+    /** Fills [out] with [count] samples per channel from number [first] on. After the end there is silence. */
+    fun read(first: Long, out: ShortArray, count: Int) {
+        require(count * channels <= out.size)
+        Native.readStream(handle, first, out, count)
+    }
+
+    override fun close() {
+        Native.closeStream(handle)
+        handle = 0
+    }
+
+    companion object {
+        /** What a track sounds like: as converted, or when it is copied, as it is. */
+        fun formatOf(track: SoundTrack, source: AudioTrack?): SoundFormat {
+            val from = source ?: SILENT
+            return if (track.encoding != null || track.isProcessed) track.formatFor(from)
+            else SoundFormat(SoundCodec.Pcm, from.sampleRate, track.channelsFor(from), 0, 16)
+        }
+    }
 }

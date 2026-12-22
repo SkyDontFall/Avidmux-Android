@@ -4,9 +4,8 @@ package app.avidmuxport.engine
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import kotlin.math.roundToInt
+import org.json.JSONArray
 import org.json.JSONObject
-
-data class AudioTrack(val codec: String, val channels: Int, val sampleRate: Int, val language: String)
 
 data class VideoInfo(
     val container: String,
@@ -44,16 +43,11 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
         get() = pointer.also { check(it != 0L) { "The video is closed" } }
 
     override val info: VideoInfo = JSONObject(Native.describeSource(handle)).run {
-        val tracks = getJSONArray("audio")
         VideoInfo(
             getString("container"), getString("codec"), getInt("width"), getInt("height"),
             getInt("rotation"), getDouble("pixelAspect"), getInt("bitDepth"), getString("transfer"),
             getLong("videoBitrate"), getInt("otherTracks"), getLong("playerOffsetUs"),
-            List(tracks.length()) { i ->
-                tracks.getJSONObject(i).run {
-                    AudioTrack(getString("codec"), getInt("channels"), getInt("sampleRate"), getString("language"))
-                }
-            },
+            audioTracks(getJSONArray("audio")),
         )
     }
 
@@ -63,7 +57,7 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
     )
 
     override fun close() {
-        Native.closeSource(pointer)
+        Native.closeFile(pointer)
         pointer = 0
     }
 
@@ -71,6 +65,41 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
         /** Reads the whole file once to index it. The descriptor may be closed afterwards. */
         fun open(file: ParcelFileDescriptor, progress: Progress? = null): VideoSource =
             VideoSource(Native.openSource(file.fd, progress))
+    }
+}
+
+private fun audioTracks(json: JSONArray) = List(json.length()) { i ->
+    json.getJSONObject(i).run {
+        AudioTrack(
+            getString("codec"), getInt("channels"), getInt("sampleRate"), getString("language"),
+            getString("layout"), getLong("bitrate"), getInt("bits"), getBoolean("default"),
+        )
+    }
+}
+
+/** An opened audio file, or the sound of a video of which nothing else is wanted. Used like [VideoSource]. */
+class SoundSource private constructor(@Volatile private var pointer: Long) : AddedSound, AutoCloseable {
+    internal val handle: Long
+        get() = pointer.also { check(it != 0L) { "The audio file is closed" } }
+
+    override val tracks: List<AudioTrack>
+    override val durationUs: Long
+
+    init {
+        val json = JSONObject(Native.describeSound(handle))
+        tracks = audioTracks(json.getJSONArray("audio"))
+        durationUs = json.getLong("durationUs")
+    }
+
+    override fun close() {
+        Native.closeFile(pointer)
+        pointer = 0
+    }
+
+    companion object {
+        /** Reads the whole file once to note where its sound is. The descriptor may be closed afterwards. */
+        fun open(file: ParcelFileDescriptor, progress: Progress? = null): SoundSource =
+            SoundSource(Native.openSound(file.fd, progress))
     }
 }
 

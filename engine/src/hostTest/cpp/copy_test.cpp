@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Desktop check of lossless trimming: copy_test <clip>...
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <cstdio>
-#include <cstring>
-
-#include "barcode.h"
-#include "decoder.h"
-#include "remux.h"
-#include "sync.h"
-#ifndef O_BINARY
-#define O_BINARY 0
-#endif
+#include "helpers.h"
 
 static std::vector<int> codes(const Source& s, int first, int last, int* errors) {
     FrameDecoder d(s);
@@ -49,12 +37,12 @@ static bool test(const char* path) {
             const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/copy_" + name +
                                     (c == Container::Mp4 ? ".mp4" : ".mkv");
             try {
-                if (auto p = copyProblem(*s, c); !p.empty()) {
+                if (auto p = problemOf(*s, {{s, a, b}}, c, false); !p.empty()) {
                     printf("note %-22s %s\n", name, p.c_str());
                     break;
                 }
                 int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-                copySegments({{s, a, b}}, c, out, nullptr);
+                copySegments({{s, a, b}}, tracksOf(*s), 0, c, out, nullptr);
                 Source r(out, nullptr);
                 close(out);
                 if (r.frameCount() != b - a + 1)

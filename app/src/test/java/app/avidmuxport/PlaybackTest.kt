@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -56,8 +57,9 @@ class PlaybackTest {
     private val state get() = model.state.value
     private val draft get() = state.draft!!
 
+    /** The limit is generous, as Windows may sleep three times as long as asked. */
     private fun waitFor(what: String, each: () -> Unit = {}, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + 12_000
+        val end = System.currentTimeMillis() + 30_000
         while (!condition()) {
             assertTrue("Timed out: $what at ${state.draft?.frame}, ${state.message}, ${state.unplayable.size}", System.currentTimeMillis() < end)
             // No faster than real time, or the decoders fall behind and skip frames.
@@ -125,6 +127,8 @@ class PlaybackTest {
                 // The stand-in decoder does not sort B-frames, but nothing comes before a keyframe.
                 val start = if ("nobf" in name) 40 else draft.timeline.keyframeAfter(30)!!
                 model.goTo(start)
+                // Else the picture it gets ready with, before it is asked for this one, may still come.
+                waitFor("$name ready") { model.player.playbackState == Player.STATE_READY || state.unplayable.isNotEmpty() }
                 val shown = AtomicLong(-1)
                 (model.player as ExoPlayer).setVideoFrameMetadataListener { us, _, _, _ -> shown.compareAndSet(-1, us) }
                 model.togglePlay()

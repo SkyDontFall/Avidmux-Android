@@ -72,12 +72,25 @@ class ExportingTest : ScreenTest() {
     }
 
     @Test
-    fun differentFormatsAreRefusedWithTheReason() {
-        open("h264_bf.mp4", "pairs/other_layout.mp4")
+    fun differentPicturesAreRefusedWithTheReason() {
+        open("h264_bf.mp4", "pairs/other_size.mp4")
         openSheet()
         picture("refused")
-        shows("other_layout.mp4 cannot follow h264_bf.mp4 without re-encoding: the sound's channel layout is mono instead of stereo.")
+        shows("other_size.mp4 cannot follow h264_bf.mp4 without re-encoding: the resolution is 640×352 instead of 640×360.")
         screen.onNodeWithText("Export without re-encoding").assertIsNotEnabled()
+    }
+
+    @Test
+    fun whenOnlyTheSoundDiffersThePictureIsStillCopied() {
+        open("h264_bf.mp4", "pairs/other_layout.mp4")
+        openSheet()
+        picture("sound_converted")
+        shows("The picture is copied exactly, the sound is converted.")
+        shows("The parts have different sound: the sound's channel layout is mono instead of stereo.")
+        export("Copy picture, convert sound").use {
+            assertEquals(250, it.index.count)
+            assertEquals(2, it.info.audio.single().channels)
+        }
     }
 
     @Test

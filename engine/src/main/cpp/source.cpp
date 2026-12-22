@@ -27,27 +27,38 @@ static void unpack(AVBSFContext* bsf, AVPacket* pkt) {
     check(av_bsf_receive_packet(bsf, pkt), "MPEG-4 unpacker");
 }
 
-Source::Source(int fd, const Progress& progress) : fd_(dup(fd)) {
+Media::Media(int fd) : fd_(dup(fd)) {
     if (fd_ < 0) throw Error("The file could not be opened.");
-    try {
-        format_ = open();
-        const AVStream* st = video();
-        const char* name = format_.ctx->iformat->name;
-        unpackBFrames_ = st->codecpar->codec_id == AV_CODEC_ID_MPEG4 && !strcmp(name, "avi");
-        byteSeek_ = !strcmp(name, "mpegts");
-        videoParams_.reset(avcodec_parameters_alloc());
-        BsfPtr unpacker = unpackBFrames_ ? openUnpacker(st) : nullptr;
-        check(avcodec_parameters_copy(videoParams_.get(), unpacker ? unpacker->par_out : st->codecpar),
-              "Codec parameters");
-        readPackets(progress);
-        findCutPoints();
-    } catch (...) {
-        close(fd_);
-        throw;
-    }
 }
 
-Source::~Source() { close(fd_); }
+Media::~Media() { close(fd_); }
+
+int Media::soundTracks() const {
+    int n = 0;
+    while (soundStream(n)) n++;
+    return n;
+}
+
+const AVStream* Media::soundStream(int track) const {
+    if (track < 0) return nullptr;
+    const AVFormatContext* ctx = format_.ctx.get();
+    for (unsigned i = 0; i < ctx->nb_streams; i++)
+        if (ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && track-- == 0) return ctx->streams[i];
+    return nullptr;
+}
+
+Source::Source(int fd, const Progress& progress) : Media(fd) {
+    format_ = open();
+    const AVStream* st = video();
+    const char* name = format_.ctx->iformat->name;
+    unpackBFrames_ = st->codecpar->codec_id == AV_CODEC_ID_MPEG4 && !strcmp(name, "avi");
+    byteSeek_ = !strcmp(name, "mpegts");
+    videoParams_.reset(avcodec_parameters_alloc());
+    BsfPtr unpacker = unpackBFrames_ ? openUnpacker(st) : nullptr;
+    check(avcodec_parameters_copy(videoParams_.get(), unpacker ? unpacker->par_out : st->codecpar), "Codec parameters");
+    readPackets(progress);
+    findCutPoints();
+}
 
 Format Source::open() const {
     Format f;
@@ -346,16 +357,16 @@ void Source::findCutPoints() {
         copyEnds_.push_back(frameCount() - 1);
 }
 
-PacketReader::PacketReader(const Source& source, bool allStreams)
-    : source_(source), allStreams_(allStreams) {
+PacketReader::PacketReader(const Source& source, bool allStreams, int onlySound)
+    : source_(source), allStreams_(allStreams), onlySound_(onlySound) {
     reopen();
 }
 
 void PacketReader::reopen() {
     format_ = source_.open();
-    if (!allStreams_)
-        for (unsigned i = 0; i < format_.ctx->nb_streams; i++)
-            if (int(i) != format_.video) format_.ctx->streams[i]->discard = AVDISCARD_ALL;
+    for (unsigned i = 0; i < format_.ctx->nb_streams; i++)
+        if (int(i) != format_.video && (!allStreams_ || (onlySound_ >= 0 && int(i) != onlySound_)))
+            format_.ctx->streams[i]->discard = AVDISCARD_ALL;
     if (source_.unpackBFrames()) unpack_ = openUnpacker(format_.videoStream());
     nextIndex_ = 0;
     pending_.reset();

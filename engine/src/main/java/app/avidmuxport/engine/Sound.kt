@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport.engine
+
+import kotlin.math.abs
+
+/** An audio track of a file. [bitrate] and [bits] per sample are 0 where they are unknown or have no meaning. */
+data class AudioTrack(
+    val codec: String, val channels: Int, val sampleRate: Int, val language: String,
+    val layout: String = "", val bitrate: Long = 0, val bits: Int = 0, val isDefault: Boolean = false,
+)
+
+/** An audio file that edits refer to. Edit operations need no more than this, so tests can do without files. */
+interface AddedSound {
+    val tracks: List<AudioTrack>
+    /** Of the longest track, without what encoders add at both ends. */
+    val durationUs: Long
+}
+
+/** Where an output track gets its sound. */
+sealed interface SoundFrom {
+    val track: Int
+
+    /** This audio track of the videos on the timeline. It is cut and moved with them. */
+    data class Videos(override val track: Int) : SoundFrom
+    /** An added file. It starts with the edited video and runs on across cuts. */
+    data class Added(val file: AddedSound, override val track: Int = 0) : SoundFrom
+}
+
+/** The highest peak found in [part], in dBFS. Null means there is only silence. */
+data class Peak(val db: Double?, val part: List<Segment>)
+
+sealed interface Level {
+    val gainDb: Double
+
+    data class Gain(override val gainDb: Double) : Level {
+        init {
+            require(gainDb in -MAX_DB..MAX_DB) { "bad gain $gainDb" }
+        }
+    }
+
+    /** As loud as possible with peaks at [NORMAL_DB]. [measured] is null until the peak has been looked for. */
+    data class Normalized(val measured: Peak? = null) : Level {
+        override val gainDb: Double get() = measured?.db?.let { NORMAL_DB - it } ?: 0.0
+    }
+
+    companion object {
+        const val MAX_DB = 30.0
+        const val NORMAL_DB = -1.0
+        val None = Gain(0.0)
+    }
+}
+
+/** What happens to the channels. */
+sealed interface Channels {
+    /** Those of the source. More than 6 become stereo. */
+    data object Same : Channels
+    /** Mixed with the usual coefficients to mono, stereo or 5.1. */
+    data class Mix(val count: Int) : Channels {
+        init {
+            require(count in COUNTS) { "bad number of channels $count" }
+        }
+    }
+    /** The input channel for each output channel; null is silence. */
+    data class Map(val inputs: List<Int?>) : Channels {
+        init {
+            require(inputs.size in COUNTS && inputs.all { it == null || it in 0..<MAX_INPUTS }) { "bad channels $inputs" }
+        }
+    }
+
+    companion object {
+        val COUNTS = listOf(1, 2, 6)
+        const val MAX_INPUTS = 64
+
+        /** The names of the channels of an output with this many. */
+        fun names(count: Int): List<String> = when (count) {
+            1 -> listOf("Mono")
+            2 -> listOf("Left", "Right")
+            6 -> listOf("Front left", "Front right", "Center", "Bass (LFE)", "Back left", "Back right")
+            else -> List(count) { "Channel ${it + 1}" }
+        }
+        fun label(count: Int): String = when (count) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; else -> "$count channels" }
+    }
+}
+
+/** What sound can be converted to. The order matches the native enum, in which copying comes first. */
+enum class SoundCodec(
+    val label: String,
+    /** Null where any rate goes. */
+    private val rates: Set<Int>?,
+    val maxChannels: Int,
+    /** In kbit/s, empty where nothing is lost. */
+    private val bitrates: List<Int>,
+) {
+    Aac("AAC", setOf(8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000), 6,
+        listOf(64, 96, 128, 160, 192, 256, 320, 384, 448, 576, 768, 960)),
+    Ac3("AC3", setOf(32000, 44100, 48000), 6, listOf(64, 96, 128, 192, 256, 320, 384, 448, 640)),
+    Flac("FLAC", null, 6, emptyList()),
+    Pcm("PCM", null, 6, emptyList()),
+    Opus("Opus", setOf(48000), 6, listOf(48, 64, 96, 128, 160, 192, 256, 320, 384, 510)),
+    Mp3("MP3", setOf(32000, 44100, 48000), 2, listOf(64, 96, 128, 160, 192, 256, 320));
+
+    val isLossless: Boolean get() = bitrates.isEmpty()
+    fun takesRate(rate: Int): Boolean = rates == null || rate in rates
+    /** The lowest rate possible that loses nothing, or else the highest one. */
+    fun nearestRate(rate: Int): Int = if (takesRate(rate)) rate else rates!!.filter { it > rate }.minOrNull() ?: rates.max()
+
+    /** The bitrates that make sense for this many channels, in kbit/s. */
+    fun bitratesFor(channels: Int, rate: Int): List<Int> = bitrates.filter {
+        when (this) {
+            // A block of 1024 samples may take up to 6144 bits per channel.
+            Aac -> it <= channels * 6 * rate / 1000 && it >= 32 * channels && it <= 256 * channels
+            Opus -> it >= 24 * channels && it <= 256 * channels
+            else -> it >= 32 * channels || it == bitrates.last()
+        }
+    }
+
+    /** [source] is the bitrate of the sound to convert, or 0. */
+    fun defaultBitrate(channels: Int, rate: Int, source: Long): Int = when (this) {
+        Aac -> (source / 1000).coerceIn(96L * channels, 160L * channels).toInt().coerceAtMost(channels * 6 * rate / 1000)
+        Ac3 -> when { channels == 1 -> 96; channels == 2 -> 192; channels <= 4 -> 384; else -> 448 }
+        Opus -> when { channels == 1 -> 96; channels == 2 -> 160; else -> 64 * channels }
+        Mp3 -> if (channels == 1) 128 else 192
+        Flac, Pcm -> 0
+    }
+}
+
+/** What to convert a track to. Null stands for a default that suits the sound. */
+data class Encoding(val codec: SoundCodec, val kbps: Int? = null, val bits: Int? = null) {
+    init {
+        require(kbps == null || !codec.isLossless && kbps in 8..2000) { "bad bitrate $kbps" }
+        require(bits == null || codec.isLossless && bits in BITS) { "bad sample size $bits" }
+    }
+
+    companion object {
+        val BITS = listOf(16, 24)
+    }
+}
+
+/** An audio track of the result. Without [encoding] it is copied. */
+data class SoundTrack(
+    val from: SoundFrom,
+    /** Three letters of ISO 639-2. */
+    val language: String = UNKNOWN_LANGUAGE,
+    val isDefault: Boolean = false,
+    /** Positive makes the sound later. */
+    val shiftMs: Int = 0,
+    val level: Level = Level.None,
+    /** Null keeps the source's. */
+    val rate: Int? = null,
+    val channels: Channels = Channels.Same,
+    val encoding: Encoding? = null,
+) {
+    init {
+        require(from.track >= 0 && language.matches(LANGUAGE) && shiftMs in -MAX_SHIFT_MS..MAX_SHIFT_MS) { "bad track $this" }
+        require(rate == null || rate in RATES) { "bad rate $rate" }
+        if (encoding != null) require(rate == null || encoding.codec.takesRate(rate)) { "bad rate for ${encoding.codec}" }
+        val count = when (channels) { Channels.Same -> 0; is Channels.Mix -> channels.count; is Channels.Map -> channels.inputs.size }
+        if (encoding != null) require(count <= encoding.codec.maxChannels) { "too many channels for ${encoding.codec}" }
+    }
+
+    /** Whether the settings need the sound to be decoded. Moving it does not. */
+    val isProcessed: Boolean get() = level != Level.None || rate != null || channels != Channels.Same
+
+    /** Whether the peak still has to be found for an export of [part]. */
+    fun needsMeasuring(part: List<Segment>): Boolean = level is Level.Normalized && level.measured?.part != part
+
+    companion object {
+        const val UNKNOWN_LANGUAGE = "und"
+        const val MAX_SHIFT_MS = 24 * 3600 * 1000
+        val RATES = listOf(32000, 44100, 48000, 96000)
+        private val LANGUAGE = Regex("[a-z]{3}")
+
+        /** The tracks of a file as they are. */
+        fun allOf(tracks: List<AudioTrack>, from: (Int) -> SoundFrom): List<SoundTrack> = tracks.mapIndexed { i, t ->
+            SoundTrack(from(i), t.language.takeIf { it.matches(LANGUAGE) } ?: UNKNOWN_LANGUAGE, t.isDefault)
+        }
+    }
+}
+
+/** What a track is converted to, with every choice made. [kbps] and [bits] are 0 where they have no meaning. */
+data class SoundFormat(val codec: SoundCodec, val rate: Int, val channels: Int, val kbps: Int, val bits: Int)
+
+/** What this track of a file comes out as when it is converted to [to]. Fills in what the settings leave open. */
+fun SoundTrack.formatFor(source: AudioTrack, to: Encoding = encoding ?: Encoding(SoundCodec.Aac)): SoundFormat {
+    val codec = to.codec
+    val wanted = rate ?: source.sampleRate
+    val channels = channelsFor(source).let { if (it <= codec.maxChannels) it else 2 }
+    val rate = codec.nearestRate(wanted)
+    val kbps = if (codec.isLossless) 0 else {
+        val possible = codec.bitratesFor(channels, rate)
+        to.kbps?.let { k -> possible.minByOrNull { abs(it - k) } ?: k } ?: codec.defaultBitrate(channels, rate, source.bitrate)
+    }
+    return SoundFormat(codec, rate, channels, kbps, if (codec.isLossless) to.bits ?: if (source.bits > 16) 24 else 16 else 0)
+}
+
+/** How many channels this track has after mixing. */
+fun SoundTrack.channelsFor(source: AudioTrack): Int = when (channels) {
+    Channels.Same -> if (source.channels <= 6) source.channels else 2
+    is Channels.Mix -> channels.count
+    is Channels.Map -> channels.inputs.size
+}
+
+/** What the file has that this track is made from, given the videos of the export. Null if none of those has sound. */
+fun SoundTrack.sourceTrack(main: Footage, segments: List<Segment>): AudioTrack? = when (from) {
+    is SoundFrom.Added -> from.file.tracks.getOrNull(from.track)
+    is SoundFrom.Videos -> soundModel(main, segments).run { trackFor(from.track)?.let { info.audio[it] } }
+}
+
+// Changes to the list of output tracks. Each returns a new list.
+
+/** With one track changed. A peak measured before no longer counts if the change could move it. */
+fun List<SoundTrack>.changed(index: Int, change: (SoundTrack) -> SoundTrack): List<SoundTrack> = mapIndexed { i, old ->
+    if (i != index) return@mapIndexed old
+    val new = change(old)
+    val same = new.from == old.from && new.shiftMs == old.shiftMs && new.rate == old.rate && new.channels == old.channels
+    if (same || new.level !is Level.Normalized) new else new.copy(level = Level.Normalized())
+}
+
+/** Without this track. If it was the default one, the first of the others takes its place. */
+fun List<SoundTrack>.removed(index: Int): List<SoundTrack> {
+    val rest = filterIndexed { i, _ -> i != index }
+    return if (this[index].isDefault && rest.none { it.isDefault }) rest.mapIndexed { i, t -> if (i == 0) t.copy(isDefault = true) else t } else rest
+}
+
+/** With this track moved to place [to]. */
+fun List<SoundTrack>.moved(index: Int, to: Int): List<SoundTrack> = toMutableList().apply { add(to, removeAt(index)) }
+
+/** With a second one of this track after it. */
+fun List<SoundTrack>.duplicated(index: Int): List<SoundTrack> = toMutableList().apply { add(index + 1, get(index).copy(isDefault = false)) }
+
+/** With this track as the only default one. */
+fun List<SoundTrack>.withDefault(index: Int): List<SoundTrack> = mapIndexed { i, t -> t.copy(isDefault = i == index) }
+
+/** With the tracks of an added file at the end. */
+fun List<SoundTrack>.withAdded(file: AddedSound): List<SoundTrack> =
+    this + SoundTrack.allOf(file.tracks) { SoundFrom.Added(file, it) }.mapIndexed { i, t -> t.copy(isDefault = isEmpty() && i == 0) }
+
+/** The video that says how many audio tracks there are and what they are like: the main one, unless it is silent. */
+fun soundModel(main: Footage, segments: List<Segment>): Footage =
+    if (main.info.audio.isNotEmpty()) main else segments.map { it.source }.firstOrNull { it.info.audio.isNotEmpty() } ?: main
+
+/** Which of its audio tracks a video gives for this track number: its last one if it has fewer. Null if it is silent. */
+fun Footage.trackFor(track: Int): Int? = if (info.audio.isEmpty()) null else minOf(track, info.audio.lastIndex)

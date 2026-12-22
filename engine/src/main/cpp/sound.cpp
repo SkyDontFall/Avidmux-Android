@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "sound.h"
+
+#include <algorithm>
+#include <cstring>
+
+#include "output.h"
+
+int64_t packetLength(const AVStream* st, const AVPacket* pkt) {
+    // Containers round durations and shorten the one of a padded last packet, so the codec's own length counts
+    // unless the file states a longer one (HE-AAC).
+    const AVCodecParameters* par = st->codecpar;
+    const int64_t stated = av_rescale_q(std::max<int64_t>(0, pkt->duration), st->time_base, NANO);
+    const int samples = av_get_audio_frame_duration2(const_cast<AVCodecParameters*>(par), pkt->size);
+    if (samples <= 0 || par->sample_rate <= 0) return stated;
+    const int64_t own = av_rescale(samples, NANO.den, par->sample_rate);
+    return stated > own + 2000000 ? stated : own;
+}
+
+int64_t packetTime(const AVStream* st, const AVPacket* pkt) {
+    const int64_t t = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+    return t == AV_NOPTS_VALUE ? t : av_rescale_q(t, st->time_base, NANO);
+}
+
+namespace {
+
+constexpr int64_t SECOND = NANO.den;
+
+class VideoSound : public SoundPackets {
+public:
+    VideoSound(std::shared_ptr<const Source> source, int track)
+        : source_(std::move(source)), stream_(source_->soundStream(track)->index), reader_(*source_, true, stream_) {}
+
+    void seek(int64_t from, int64_t until) override {
+        const AVRational tb = source_->video()->time_base;
+        const int64_t at = av_rescale_q(from, NANO, tb);
+        const auto& frames = source_->frames();
+        auto after = std::upper_bound(frames.begin(), frames.end(), at,
+                                      [&](int64_t t, int packet) { return t < source_->packets()[packet].pts; });
+        const int frame = after == frames.begin() ? *after : *std::prev(after);
+        reader_.seek(readFrom(*source_, frame));
+        reader_.skipVideo();
+        // Sound for this time should have turned up well before; else the track has ended.
+        last_ = until < INT64_MAX - 5 * SECOND ? until + 5 * SECOND : until;
+    }
+
+    bool next(AVPacket* pkt) override {
+        for (int index; reader_.next(pkt, index); av_packet_unref(pkt)) {
+            if (index >= 0) {
+                if (av_rescale_q(source_->packets()[index].dts, source_->video()->time_base, NANO) > last_) break;
+            } else if (pkt->stream_index == stream_) {
+                return true;
+            }
+        }
+        av_packet_unref(pkt);
+        return false;
+    }
+
+private:
+    std::shared_ptr<const Source> source_;
+    int stream_;
+    PacketReader reader_;
+    int64_t last_ = INT64_MAX;
+};
+
+class FileSound : public SoundPackets {
+public:
+    FileSound(std::shared_ptr<const SoundFile> file, int track)
+        : file_(std::move(file)), track_(track), stream_(file_->soundStream(track)->index) {
+        reopen();
+    }
+
+    void seek(int64_t from, int64_t) override {
+        const auto& points = file_->points(track_);
+        // Far enough before for a demuxer that lands a little late.
+        auto after = std::upper_bound(points.begin(), points.end(), from - SECOND,
+                                      [](int64_t t, const SoundFile::Point& p) { return t < p.time; });
+        if (file_->seeking() == SoundFile::Seeking::None || after == points.begin()) return reopen();
+        const auto& point = *std::prev(after);
+        AVFormatContext* ctx = format_.ctx.get();
+        const bool byPosition = file_->seeking() == SoundFile::Seeking::Position;
+        const int err = byPosition ? av_seek_frame(ctx, -1, point.position, AVSEEK_FLAG_BYTE)
+                                   : av_seek_frame(ctx, stream_, av_rescale_q(point.time, NANO, ctx->streams[stream_]->time_base),
+                                                   AVSEEK_FLAG_BACKWARD);
+        pending_ = newPacket();
+        // A place that cannot be right means the file's index is wrong or missing.
+        if (err < 0 || !read(pending_.get()) || packetTime(ctx->streams[stream_], pending_.get()) == AV_NOPTS_VALUE ||
+            packetTime(ctx->streams[stream_], pending_.get()) > from - SECOND / 2)
+            reopen();
+    }
+
+    bool next(AVPacket* pkt) override {
+        if (!pending_) return read(pkt);
+        av_packet_move_ref(pkt, pending_.get());
+        pending_.reset();
+        return true;
+    }
+
+private:
+    void reopen() {
+        pending_.reset();
+        format_ = file_->open();
+        for (unsigned i = 0; i < format_.ctx->nb_streams; i++)
+            if (int(i) != stream_) format_.ctx->streams[i]->discard = AVDISCARD_ALL;
+    }
+
+    bool read(AVPacket* pkt) {
+        for (; av_read_frame(format_.ctx.get(), pkt) >= 0; av_packet_unref(pkt))
+            if (pkt->stream_index == stream_) return true;
+        return false;
+    }
+
+    std::shared_ptr<const SoundFile> file_;
+    int track_, stream_;
+    Format format_;
+    PacketPtr pending_;
+};
+
+}  // namespace
+
+std::unique_ptr<SoundPackets> SoundPackets::of(const std::shared_ptr<const Media>& media, int track) {
+    if (!media->soundStream(track)) throw Error("The file has no such audio track.");
+    if (auto video = std::dynamic_pointer_cast<const Source>(media)) return std::make_unique<VideoSound>(video, track);
+    return std::make_unique<FileSound>(std::dynamic_pointer_cast<const SoundFile>(media), track);
+}
+
+SoundFile::SoundFile(int fd, const Progress& progress) : Media(fd) {
+    format_ = open();
+    const std::string name = format_.ctx->iformat->name;
+    // The time stamps of the first kind are only counted by FFmpeg, and it would guess places from the bitrate.
+    seeking_ = name == "mp3" || name == "aac" || name == "ac3" || name == "eac3" ? Seeking::None
+               : name == "mpegts"                                               ? Seeking::Position
+                                                                                : Seeking::Time;
+    tracks_.resize(soundTracks());
+    std::unordered_map<int, int> trackOf;
+    for (size_t t = 0; t < tracks_.size(); t++) trackOf[soundStream(static_cast<int>(t))->index] = static_cast<int>(t);
+
+    Format f = open();
+    for (unsigned i = 0; i < f.ctx->nb_streams; i++)
+        if (!trackOf.count(static_cast<int>(i))) f.ctx->streams[i]->discard = AVDISCARD_ALL;
+    const double size = double(std::max<int64_t>(1, f.io->size()));
+    PacketPtr pkt = newPacket();
+    for (int n = 0; av_read_frame(f.ctx.get(), pkt.get()) >= 0; av_packet_unref(pkt.get())) {
+        if (n++ % 256 == 0) report(progress, std::min(1.0, avio_tell(f.ctx->pb) / size));
+        const auto found = trackOf.find(pkt->stream_index);
+        if (found == trackOf.end()) continue;
+        const AVStream* st = f.ctx->streams[pkt->stream_index];
+        const int64_t time = packetTime(st, pkt.get());
+        if (time == AV_NOPTS_VALUE) continue;
+        Track& t = tracks_[found->second];
+        if (t.points.empty() || time >= t.points.back().time + SECOND) t.points.push_back({time, pkt->pos});
+        int64_t length = pkt->duration > 0 ? av_rescale_q(pkt->duration, st->time_base, NANO) : packetLength(st, pkt.get());
+        size_t bytes = 0;
+        // Holds the samples to skip at the start and at the end.
+        if (const uint8_t* skip = av_packet_get_side_data(pkt.get(), AV_PKT_DATA_SKIP_SAMPLES, &bytes); skip && bytes >= 10) {
+            const int64_t atEnd = skip[4] | skip[5] << 8 | skip[6] << 16 | int64_t(skip[7]) << 24;
+            if (atEnd) length = packetLength(st, pkt.get()) - av_rescale(atEnd, SECOND, std::max(1, st->codecpar->sample_rate));
+        }
+        t.extent.end = std::max(t.extent.end, time + length);
+    }
+    for (size_t t = 0; t < tracks_.size(); t++) {
+        if (tracks_[t].points.empty()) throw Error("An audio track of this file is empty.");
+        tracks_[t].extent.start = firstSample(static_cast<int>(t));
+        tracks_[t].extent.end = std::max(tracks_[t].extent.end, tracks_[t].extent.start);
+    }
+    report(progress, 1);
+}
+
+Format SoundFile::open() const {
+    Format f;
+    f.io = std::make_unique<FdIo>(fd_, false);
+    AVFormatContext* ctx = avformat_alloc_context();
+    if (!ctx) throw std::bad_alloc();
+    ctx->pb = f.io->context();
+    ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
+    const int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
+    if (err == AVERROR_INVALIDDATA) throw Error("This is not an audio file this app can read, or it is damaged.");
+    check(err, "Opening the file");
+    f.ctx.reset(ctx);
+    check(avformat_find_stream_info(ctx, nullptr), "Reading the file");
+    int found = 0;
+    for (unsigned i = 0; i < ctx->nb_streams; i++) {
+        const AVCodecParameters* par = ctx->streams[i]->codecpar;
+        if (par->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+        if (par->codec_id == AV_CODEC_ID_NONE || par->sample_rate <= 0 || par->ch_layout.nb_channels <= 0)
+            throw Error("This file has sound in a format this app does not know.");
+        found++;
+    }
+    if (!found) throw Error("This file has no sound.");
+    return f;
+}
+
+/** When the first real sample is due. Decoders leave out the delay that the file states. */
+int64_t SoundFile::firstSample(int track) const {
+    const int64_t start = tracks_[track].points[0].time;
+    const AVStream* st = soundStream(track);
+    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+    if (!codec) return start;
+    CodecPtr c(avcodec_alloc_context3(codec));
+    check(avcodec_parameters_to_context(c.get(), st->codecpar), "Audio decoder");
+    c->pkt_timebase = st->time_base;
+    if (avcodec_open2(c.get(), codec, nullptr) < 0) return start;
+    Format f = open();
+    PacketPtr pkt = newPacket();
+    FramePtr frame = newFrame();
+    for (int tries = 0; tries < 50 && av_read_frame(f.ctx.get(), pkt.get()) >= 0; av_packet_unref(pkt.get())) {
+        if (pkt->stream_index != st->index) continue;
+        tries++;
+        avcodec_send_packet(c.get(), pkt.get());
+        if (avcodec_receive_frame(c.get(), frame.get()) >= 0)
+            return frame->best_effort_timestamp == AV_NOPTS_VALUE ? start : av_rescale_q(frame->best_effort_timestamp, st->time_base, NANO);
+    }
+    return start;
+}
+
+Extent Source::extent(int track) const {
+    std::lock_guard lock(extentsLock_);
+    if (auto known = extents_.find(track); known != extents_.end()) return known->second;
+    const AVStream* st = soundStream(track);
+    Extent e{INT64_MAX, INT64_MIN};
+    PacketReader reader(*this, true, st->index);
+    PacketPtr pkt = newPacket();
+    auto look = [&](int packets) {
+        for (int index; packets > 0 && reader.next(pkt.get(), index); av_packet_unref(pkt.get())) {
+            const int64_t time = index < 0 && pkt->stream_index == st->index ? packetTime(st, pkt.get()) : AV_NOPTS_VALUE;
+            if (time == AV_NOPTS_VALUE) continue;
+            e.start = std::min(e.start, time);
+            e.end = std::max(e.end, time + packetLength(st, pkt.get()));
+            packets--;
+        }
+        av_packet_unref(pkt.get());
+    };
+    look(1);
+    reader.seek(readFrom(*this, frames_.back()));
+    reader.skipVideo();
+    look(INT_MAX);
+    if (e.start > e.end) e = {0, 0};
+    return extents_[track] = e;
+}
+
+Layout Layout::of(const std::vector<Segment>& segments, AVRational base, int64_t start) {
+    Layout l;
+    l.start = start;
+    int64_t at = 0;
+    for (auto& s : segments) {
+        const int64_t length = av_rescale_q(s.source->frameEnd(s.last) - s.source->frame(s.first).pts, s.source->video()->time_base, base);
+        const int64_t out = av_rescale_q(at, base, NANO);
+        at += length;
+        l.parts.push_back({s, out, av_rescale_q(at, base, NANO) - out});
+    }
+    l.length = av_rescale_q(at, base, NANO);
+    return l;
+}
+
+std::vector<Piece> piecesOf(const SoundTrack& track, const Layout& layout) {
+    if (track.file)
+        return {{0, layout.length, track.file, track.track, track.file->extent(track.track).start + layout.start - track.shift}};
+    std::vector<Piece> v;
+    for (auto& p : layout.parts) {
+        const Source& s = *p.segment.source;
+        const int have = s.soundTracks();
+        Piece piece{p.out, p.length, nullptr, 0, 0};
+        if (have) {
+            piece.media = p.segment.source;
+            // A video with fewer tracks gives its last one.
+            piece.track = std::min(track.track, have - 1);
+            piece.from = av_rescale_q(s.frame(p.segment.first).pts, s.video()->time_base, NANO) - track.shift;
+        }
+        v.push_back(std::move(piece));
+    }
+    return v;
+}

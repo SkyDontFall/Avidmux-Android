@@ -2,30 +2,40 @@
 #include "audio.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <numeric>
 
-AudioReader::AudioReader(const Segment& segment, int track, const AudioFormat& format)
-    : source_(*segment.source), format_(format), buffer_(format.layout.nb_channels) {
-    const AVFormatContext* in = source_.format().ctx.get();
-    for (unsigned i = 0, n = 0; i < in->nb_streams; i++)
-        if (in->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && int(n++) == track)
-            stream_ = static_cast<int>(i);
-    if (stream_ < 0) {
-        finished_ = true;
-        return;
+/** Decoders need a little sound from before the place they start at. */
+constexpr int64_t WARM_UP = 500000000;
+
+AudioReader::AudioReader(std::shared_ptr<const Media> media, int track, int64_t from, int64_t until, const AudioFormat& format)
+    : media_(std::move(media)), track_(track), format_(format), buffer_(format.layout.nb_channels) {
+    stream_ = media_ ? media_->soundStream(track) : nullptr;
+    if (stream_) {
+        const AVCodec* codec = avcodec_find_decoder(stream_->codecpar->codec_id);
+        if (!codec)
+            throw Error("This app cannot decode " + displayName(stream_->codecpar->codec_id) + " sound, so it can only be copied.");
+        decoder_.reset(avcodec_alloc_context3(codec));
+        check(avcodec_parameters_to_context(decoder_.get(), stream_->codecpar), "Audio decoder");
+        decoder_->pkt_timebase = stream_->time_base;
+        check(avcodec_open2(decoder_.get(), codec, nullptr), "Audio decoder");
+        packets_ = SoundPackets::of(media_, track);
     }
-    const AVStream* st = in->streams[stream_];
-    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
-    if (!codec)
-        throw Error(std::string("This app cannot decode the video's ") +
-                    avcodec_get_name(st->codecpar->codec_id) + " audio, so it cannot re-encode it.");
-    decoder_.reset(avcodec_alloc_context3(codec));
-    check(avcodec_parameters_to_context(decoder_.get(), st->codecpar), "Audio decoder");
-    decoder_->pkt_timebase = timeBase_ = st->time_base;
-    check(avcodec_open2(decoder_.get(), codec, nullptr), "Audio decoder");
-    start_ = av_rescale_q(source_.frame(segment.first).pts, source_.video()->time_base, timeBase_);
-    reader_ = std::make_unique<PacketReader>(source_, true);
-    reader_->seek(readFrom(source_, source_.frames()[segment.first]));
+    restart(from, until);
+}
+
+void AudioReader::restart(int64_t from, int64_t until) {
+    for (auto& b : buffer_) b.clear();
+    bufferStart_ = 0;
+    consumed_ = 0;
+    swr_.reset();
+    from_ = from;
+    inputDone_ = false;
+    finished_ = !stream_;
+    if (finished_) return;
+    avcodec_flush_buffers(decoder_.get());
+    packets_->seek(from, until);
 }
 
 AudioReader::~AudioReader() = default;
@@ -60,18 +70,55 @@ void AudioReader::feedSilence(int64_t samples) {
     }
 }
 
+void AudioReader::openResampler(const AVFrame* f) {
+    AVChannelLayout in{};
+    if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
+        av_channel_layout_default(&in, f->ch_layout.nb_channels);
+    else
+        check(av_channel_layout_copy(&in, &f->ch_layout), "Audio");
+    SwrContext* swr = nullptr;
+    int err = swr_alloc_set_opts2(&swr, &format_.layout, AV_SAMPLE_FMT_FLTP, format_.rate, &in,
+                                  static_cast<AVSampleFormat>(f->format), f->sample_rate, 0, nullptr);
+    swr_.reset(swr);
+    const int have = in.nb_channels, out = format_.layout.nb_channels;
+    if (err >= 0 && format_.map.empty()) {
+        // Mixing several channels into one must not go past full scale.
+        err = av_opt_set_double(swr, "rematrix_maxval", 1, 0);
+    } else if (err >= 0) {
+        // The map counts the channels of the main video's track, so other sound is mixed to those first.
+        const int inputs = format_.inputs > 0 ? format_.inputs : have;
+        std::vector<double> mix(size_t(inputs) * have);
+        if (inputs == have) {
+            for (int c = 0; c < have; c++) mix[size_t(c) * have + c] = 1;
+        } else {
+            AVChannelLayout model{};
+            av_channel_layout_default(&model, inputs);
+            err = swr_build_matrix2(&in, &model, M_SQRT1_2, M_SQRT1_2, 0, 1, 1, mix.data(), have, AV_MATRIX_ENCODING_NONE, nullptr);
+            av_channel_layout_uninit(&model);
+        }
+        std::vector<double> matrix(size_t(out) * have);
+        for (int o = 0; o < out; o++)
+            if (const int c = format_.map[o]; c >= 0 && c < inputs)
+                std::copy_n(mix.begin() + long(c) * have, have, matrix.begin() + long(o) * have);
+        if (err >= 0) err = swr_set_matrix(swr, matrix.data(), have);
+    }
+    av_channel_layout_uninit(&in);
+    check(err, "Converting audio");
+    check(swr_init(swr), "Converting audio");
+}
+
 bool AudioReader::decodeMore() {
     if (finished_) return false;
     FramePtr f = newFrame();
     int err = avcodec_receive_frame(decoder_.get(), f.get());
     if (err == AVERROR(EAGAIN)) {
         PacketPtr p = newPacket();
-        int index;
         while (!inputDone_) {
-            if (!reader_->next(p.get(), index)) {
+            if (!packets_->next(p.get())) {
                 inputDone_ = true;
                 avcodec_send_packet(decoder_.get(), nullptr);
-            } else if (p->stream_index == stream_) {
+            } else if (const int64_t time = packetTime(stream_, p.get());
+                       time == AV_NOPTS_VALUE || time >= from_ - WARM_UP) {
                 avcodec_send_packet(decoder_.get(), p.get());  // damaged packets become a gap
                 break;
             }
@@ -92,18 +139,7 @@ bool AudioReader::decodeMore() {
             feed(nullptr, 0);
             consumed_ = av_rescale(consumed_, f->sample_rate, inRate_);
         }
-        AVChannelLayout in{};
-        if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
-            av_channel_layout_default(&in, f->ch_layout.nb_channels);
-        else
-            check(av_channel_layout_copy(&in, &f->ch_layout), "Audio");
-        SwrContext* swr = nullptr;
-        err = swr_alloc_set_opts2(&swr, &format_.layout, AV_SAMPLE_FMT_FLTP, format_.rate, &in,
-                                  static_cast<AVSampleFormat>(f->format), f->sample_rate, 0, nullptr);
-        av_channel_layout_uninit(&in);
-        swr_.reset(swr);
-        check(err, "Converting audio");
-        check(swr_init(swr), "Converting audio");
+        openResampler(f.get());
         inRate_ = f->sample_rate;
         inFormat_ = f->format;
         inChannels_ = f->ch_layout.nb_channels;
@@ -111,7 +147,7 @@ bool AudioReader::decodeMore() {
 
     int skip = 0;
     if (f->best_effort_timestamp != AV_NOPTS_VALUE) {
-        const int64_t at = av_rescale_q(f->best_effort_timestamp - start_, timeBase_, {1, inRate_});
+        const int64_t at = av_rescale(av_rescale_q(f->best_effort_timestamp, stream_->time_base, NANO) - from_, inRate_, NANO.den);
         const int64_t gap = at - consumed_;
         // Containers round timestamps, so small differences are not real gaps.
         if (consumed_ == 0 ? gap > 0 : gap > inRate_ / 100) feedSilence(gap);
@@ -140,4 +176,90 @@ void AudioReader::read(float** planes, int offset, int count) {
         for (auto& b : buffer_) b.erase(b.begin(), b.begin() + static_cast<long>(bufferStart_));
         bufferStart_ = 0;
     }
+}
+
+SoundStream::SoundStream(const SoundTrack& track, const Layout& layout, const AVChannelLayout* channels)
+    : pieces_(piecesOf(track, layout)), gain_(static_cast<float>(track.gain)) {
+    format_.rate = track.rate;
+    format_.inputs = track.inputs;
+    format_.map = track.map;
+    if (channels) check(av_channel_layout_copy(&format_.layout, channels), "Audio");
+    else av_channel_layout_default(&format_.layout, track.channels);
+    if (!track.map.empty() && int(track.map.size()) != format_.layout.nb_channels) throw Error("The channel settings do not fit.");
+    length_ = sampleAt(layout.length);
+}
+
+void SoundStream::seek(int64_t sample) {
+    if (ready_ && sample == at_) return;
+    at_ = sample;
+    piece_ = 0;
+    ready_ = false;
+}
+
+int64_t SoundStream::warmUp(const Piece& p) const {
+    const AVStream* st = p.media ? p.media->soundStream(p.track) : nullptr;
+    const int in = st ? st->codecpar->sample_rate : 0;
+    if (in <= 0 || in == format_.rate) return 0;
+    const int64_t step = format_.rate / std::gcd(in, format_.rate), since = at_ - sampleAt(p.out);
+    return since % step + (4096 + step - 1) / step * step;
+}
+
+void SoundStream::read(float** planes, int offset, int count) {
+    while (count > 0) {
+        while (piece_ < pieces_.size() && at_ >= sampleAt(pieces_[piece_].out + pieces_[piece_].length)) piece_++, ready_ = false;
+        if (piece_ == pieces_.size()) {
+            for (int c = 0; c < format_.layout.nb_channels; c++) std::fill_n(planes[c] + offset, count, 0.f);
+            at_ += count;
+            return;
+        }
+        const Piece& p = pieces_[piece_];
+        const int64_t end = sampleAt(p.out + p.length);
+        if (!ready_) {
+            // Resampling gives the same values only from places that are a whole number of samples apart at both rates,
+            // and once it knows what came before. So a seek starts a little earlier, at such a place.
+            const int64_t begin = std::max(sampleAt(p.out), at_ - warmUp(p));
+            // Counted from the sample itself, so that rounding never adds up.
+            const int64_t from = p.from + av_rescale(begin, NANO.den, format_.rate) - p.out, until = p.from + p.length;
+            if (reader_ && reader_->media() == p.media.get() && reader_->track() == p.track) reader_->restart(from, until);
+            else reader_ = std::make_unique<AudioReader>(p.media, p.track, from, until, format_);
+            ready_ = true;
+            if (begin < at_) {
+                std::vector<std::vector<float>> unused(format_.layout.nb_channels, std::vector<float>(at_ - begin));
+                std::vector<float*> to;
+                for (auto& u : unused) to.push_back(u.data());
+                reader_->read(to.data(), 0, static_cast<int>(at_ - begin));
+            }
+        }
+        const int n = static_cast<int>(std::min<int64_t>(count, end - at_));
+        reader_->read(planes, offset, n);
+        if (gain_ != 1)
+            for (int c = 0; c < format_.layout.nb_channels; c++)
+                for (float *v = planes[c] + offset, *stop = v + n; v < stop; v++) {
+                    *v *= gain_;
+                    if (gain_ > 1 && std::abs(*v) > 1) clipped_++, *v = *v > 0 ? 1.f : -1.f;
+                }
+        at_ += n;
+        offset += n;
+        count -= n;
+    }
+}
+
+double peakOf(const SoundTrack& track, const Layout& layout, const Progress& progress) {
+    SoundTrack plain = track;
+    plain.gain = 1;
+    SoundStream sound(plain, layout);
+    constexpr int BLOCK = 8192;
+    std::vector<std::vector<float>> block(sound.format().layout.nb_channels, std::vector<float>(BLOCK));
+    std::vector<float*> planes;
+    for (auto& b : block) planes.push_back(b.data());
+    float peak = 0;
+    for (int64_t done = 0; done < sound.length(); done += BLOCK) {
+        const int n = static_cast<int>(std::min<int64_t>(BLOCK, sound.length() - done));
+        sound.read(planes.data(), 0, n);
+        for (auto& b : block)
+            for (int i = 0; i < n; i++) peak = std::max(peak, std::abs(b[i]));
+        report(progress, double(done) / double(sound.length()));
+    }
+    report(progress, 1);
+    return peak;
 }

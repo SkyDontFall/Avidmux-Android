@@ -12,8 +12,11 @@ internal object Native {
     external fun version(): String
 
     external fun openSource(fd: Int, progress: Progress?): Long
-    external fun closeSource(source: Long)
+    external fun openSound(fd: Int, progress: Progress?): Long
+    /** Of a video or an audio file. */
+    external fun closeFile(file: Long)
     external fun describeSource(source: Long): String
+    external fun describeSound(file: Long): String
     external fun frameTimes(source: Long): LongArray
     external fun keyframes(source: Long): IntArray
     external fun copyStarts(source: Long): IntArray
@@ -30,17 +33,41 @@ internal object Native {
 
     external fun joinProblem(first: Long, other: Long): String
     external fun needsSetsInStream(first: Long, other: Long): Boolean
-    external fun copyProblem(source: Long, container: Int): String
-    external fun exportCopy(sources: LongArray, ranges: IntArray, container: Int, fd: Int, progress: Progress?)
+    external fun pictureProblem(source: Long, container: Int): String
+    external fun canHold(container: Int, codec: String): Boolean
     external fun outputCodec(source: Long): String
     external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray): String
-    external fun soundProblem(source: Long, container: Int): String
+
+    // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
+    external fun copyProblems(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, exact: Boolean,
+    ): Array<String>
+    external fun peak(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, progress: Progress?,
+    ): Double
+    external fun exportCopy(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+    ): Long
     external fun exportReencode(
-        main: Long, sources: LongArray, ranges: IntArray, keepSound: Boolean, container: Int, fd: Int,
-        progress: Progress?,
-    )
+        main: Long, sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+    ): Long
+    external fun saveSound(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+    ): Long
+    external fun openStream(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+    ): Long
+    external fun closeStream(stream: Long)
+    external fun readStream(stream: Long, first: Long, out: ShortArray, count: Int)
+
     external fun readAudio(source: Long, track: Int, rate: Int): FloatArray
-    external fun audioPacketHashes(source: Long, track: Int): LongArray
+    external fun audioPacketHashes(file: Long, track: Int): LongArray
     external fun videoPacketHashes(source: Long, first: Int, last: Int): LongArray
 }
 

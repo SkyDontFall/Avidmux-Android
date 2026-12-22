@@ -4,6 +4,7 @@ package app.avidmuxport
 import android.content.Context
 import android.media.MediaCodecList
 import android.os.Build
+import app.avidmuxport.engine.AudioTrack
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.VideoInfo
 import java.io.File
@@ -75,4 +76,6 @@ class DiagnosticLog(private val context: Context) {
 /** The technical side of a video, for the log. */
 val VideoInfo.summary: String
     get() = "${container.substringBefore(',')}, $codec $width×$height, $bitDepth-bit $transfer, rotation $rotation, sound " +
-        audio.joinToString { "${it.codec} ${it.sampleRate} Hz ${it.channels} ch" }.ifEmpty { "none" }
+        audio.joinToString { it.summary }.ifEmpty { "none" }
+
+val AudioTrack.summary: String get() = "$codec $sampleRate Hz $channels ch"

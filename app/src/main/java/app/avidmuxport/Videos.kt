@@ -4,8 +4,11 @@ package app.avidmuxport
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.VideoSource
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -13,23 +16,34 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /** [temporary] means Android will forget the permission to read the file, so it cannot be opened again later. */
-class OpenVideo(val name: String, val uri: Uri, val size: Long, val temporary: Boolean, val source: VideoSource)
+class Opened<T>(val name: String, val uri: Uri, val size: Long, val temporary: Boolean, val source: T)
+typealias OpenVideo = Opened<VideoSource>
+typealias OpenSound = Opened<SoundSource>
 
 class VideoLoader(private val context: Context) {
     /**
      * Opens and indexes a file. [progress] gets 0..1 on a background thread. [opened] gets the result even if
      * the caller was cancelled at the last moment, so that it can still be closed.
      */
-    suspend fun load(uri: Uri, progress: (Float) -> Unit, opened: (OpenVideo) -> Unit): OpenVideo = withContext(Dispatchers.IO) {
+    suspend fun load(uri: Uri, progress: (Float) -> Unit, opened: (OpenVideo) -> Unit): OpenVideo =
+        load(uri, progress, opened, VideoSource::open)
+
+    /** The same for the sound of an audio file or a video. */
+    suspend fun loadSound(uri: Uri, progress: (Float) -> Unit, opened: (OpenSound) -> Unit): OpenSound =
+        load(uri, progress, opened, SoundSource::open)
+
+    private suspend fun <T> load(
+        uri: Uri, progress: (Float) -> Unit, opened: (Opened<T>) -> Unit, open: (ParcelFileDescriptor, Progress) -> T,
+    ): Opened<T> = withContext(Dispatchers.IO) {
         val scope = this
         val lasting = keepPermission(uri)
         val name = displayName(uri)
         context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
-            val source = VideoSource.open(file) { value ->
+            val source = open(file) { value ->
                 progress(value.toFloat())
                 scope.isActive
             }
-            OpenVideo(name, uri, file.statSize, !lasting, source).also(opened)
+            Opened(name, uri, file.statSize, !lasting, source).also(opened)
         } ?: throw EngineException("The file could not be opened.")
     }
 

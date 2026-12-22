@@ -3,10 +3,15 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <unistd.h>
+
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 
 #include "decoder.h"
+#include "grab.h"
+#include "remux.h"
 #include "render.h"
 
 extern "C" {
@@ -115,9 +120,13 @@ std::string describe(const Source& s) {
     if (s.byteSeek() && ctx->start_time != AV_NOPTS_VALUE) offset -= ctx->start_time;
 
     std::string audio;
+    int others = 0;
     for (unsigned i = 0; i < ctx->nb_streams; i++) {
         const AVStream* a = ctx->streams[i];
-        if (a->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+        if (a->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) {
+            others += int(i) != s.format().video;
+            continue;
+        }
         const AVDictionaryEntry* lang = av_dict_get(a->metadata, "language", nullptr, 0);
         audio += (audio.empty() ? "" : ",") + ("{\"codec\":" + quote(avcodec_get_name(a->codecpar->codec_id))) +
                  ",\"channels\":" + std::to_string(a->codecpar->ch_layout.nb_channels) +
@@ -133,7 +142,19 @@ std::string describe(const Source& s) {
            ",\"bitDepth\":" + std::to_string(s.bitDepth()) +
            ",\"transfer\":" + quote(transfer ? transfer : "unknown") +
            ",\"videoBitrate\":" + std::to_string(int64_t(seconds > 0 ? bytes * 8 / seconds : 0)) +
-           ",\"playerOffsetUs\":" + std::to_string(offset) + ",\"audio\":[" + audio + "]}";
+           ",\"otherTracks\":" + std::to_string(others) + ",\"playerOffsetUs\":" + std::to_string(offset) + ",\"audio\":[" + audio + "]}";
+}
+
+std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ranges) {
+    const jsize n = env->GetArrayLength(sources);
+    std::vector<jlong> handles(n);
+    std::vector<jint> r(2 * n);
+    env->GetLongArrayRegion(sources, 0, n, handles.data());
+    env->GetIntArrayRegion(ranges, 0, 2 * n, r.data());
+    if (env->ExceptionCheck()) throw JavaException{};
+    std::vector<Segment> v;
+    for (jsize i = 0; i < n; i++) v.push_back({sourceAt(handles[i]), r[2 * i], r[2 * i + 1]});
+    return v;
 }
 
 }  // namespace
@@ -223,5 +244,48 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
             throw;
         }
         AndroidBitmap_unlockPixels(env, bitmap);
+    });
+}
+
+/** Writes one frame as PNG to an empty file. */
+JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jint fd) {
+    guard(env, [&] {
+        auto* d = reinterpret_cast<DecoderHandle*>(decoder);
+        const AVFrame* f = d->decoder.get(frame);
+        AVRational aspect = f->sample_aspect_ratio;
+        if (aspect.num <= 0 || aspect.den <= 0) aspect = {1, 1};
+        PacketPtr png = encodePng(f, d->source->rotation(), aspect);
+        for (int done = 0; done < png->size;) {
+            const ssize_t n = write(fd, png->data + done, png->size - done);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) check(AVERROR(n ? errno : EIO), "Saving the image");
+            done += static_cast<int>(n);
+        }
+    });
+}
+
+JNI(jstring, copyProblem)(JNIEnv* env, jobject, jlong source, jint container) {
+    return guard(env, [&] {
+        return env->NewStringUTF(
+            copyProblem(*sourceAt(source), static_cast<Container>(container)).c_str());
+    });
+}
+
+/** ranges holds first and last frame of each segment in turn. */
+JNI(void, exportCopy)(JNIEnv* env, jobject, jlongArray sources, jintArray ranges, jint container,
+                      jint fd, jobject progress) {
+    guard(env, [&] {
+        copySegments(segmentsFrom(env, sources, ranges), static_cast<Container>(container), fd,
+                     progressFrom(env, progress));
+    });
+}
+
+/** For tests: proves that a copy holds the same compressed video as its source. */
+JNI(jlongArray, videoPacketHashes)(JNIEnv* env, jobject, jlong source, jint first, jint last) {
+    return guard(env, [&] {
+        auto h = videoPacketHashes(*sourceAt(source), first, last);
+        jlongArray a = env->NewLongArray(static_cast<jsize>(h.size()));
+        if (a) env->SetLongArrayRegion(a, 0, static_cast<jsize>(h.size()), h.data());
+        return a;
     });
 }

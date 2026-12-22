@@ -12,8 +12,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
-import app.avidmuxport.engine.PreviewDecoder
+import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoSource
 import java.io.IOException
 import java.util.concurrent.CancellationException
@@ -53,9 +55,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** All preview decoding happens on this one thread. */
     private val decodeThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private var decoder: PreviewDecoder? = null
+    private var decoder: StillDecoder? = null
     private val wantedFrame = Channel<Int>(Channel.CONFLATED)
     private var openJob: Job? = null
+
+    private val exports = (app as App).exports
+    val exportState: StateFlow<ExportState> = exports.state
 
     val player: ExoPlayer = ExoPlayer.Builder(app).build().apply {
         setSeekParameters(SeekParameters.EXACT)
@@ -78,6 +83,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun open(uri: Uri) {
         pause()
+        if (exports.isRunning) {
+            _state.update { it.copy(message = "Wait for the export to finish, or cancel it, before opening another video.") }
+            return
+        }
         openJob?.cancel()
         openJob = viewModelScope.launch {
             _state.update { it.copy(opening = 0f, message = null) }
@@ -119,7 +128,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             decoder?.close()
             decoder = null
             old?.source?.close()
-            decoder = PreviewDecoder(opened.source)
+            decoder = StillDecoder(opened.source)
         }
         _state.value = EditorState(video = opened, range = 0..opened.source.index.lastFrame)
         player.setMediaItem(MediaItem.fromUri(opened.uri))
@@ -191,6 +200,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(playing = false, frame = frame) }
         if (showFrame) wantedFrame.trySend(frame)
     }
+
+    fun export(edit: Edit, container: Container) {
+        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_trim"))
+    }
+
+    fun savePictures(frames: IntRange) {
+        val video = state.value.video ?: return
+        exports.start(ExportJob.Pictures(video.source, frames, baseName() ?: return))
+    }
+
+    fun saveCurrentFrame() {
+        pause()
+        state.value.frame.let { savePictures(it..it) }
+    }
+
+    private fun baseName(): String? = state.value.video?.name?.substringBeforeLast('.')
+
+    fun cancelExport() = exports.cancel()
+    fun dismissExport() = exports.dismiss()
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
 

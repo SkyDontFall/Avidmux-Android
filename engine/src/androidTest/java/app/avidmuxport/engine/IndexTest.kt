@@ -13,11 +13,11 @@ class IndexTest {
         // rot90.mp4 has its barcode turned; see rotationIsApplied.
         Clips.all().filter { it.name != "rot90.mp4" }.parallelStream().forEach { file ->
             Clips.open(file).use { source ->
-                PreviewDecoder(source).use { decoder ->
+                StillDecoder(source).use { decoder ->
                     val seen = (0..source.index.lastFrame).map { decoder.render(it, 640).barcode() }
                     if (seen.zipWithNext().any { (a, b) -> b <= a }) problems += "${file.name}: order $seen"
                     val jumps = listOf(seen.size - 1, 0, seen.size / 2, 1, seen.size / 3, seen.size / 3 - 1)
-                    PreviewDecoder(source).use { other ->
+                    StillDecoder(source).use { other ->
                         for (n in jumps) {
                             val got = other.render(n, 640).barcode()
                             if (got != seen[n]) problems += "${file.name}: jump to $n gave $got, not ${seen[n]}"
@@ -34,7 +34,7 @@ class IndexTest {
     fun rotationIsApplied() {
         Clips.open("rot90.mp4").use { source ->
             assertEquals(270, source.info.rotation)
-            PreviewDecoder(source).use {
+            StillDecoder(source).use {
                 val b = it.render(5, 640)
                 assertEquals(360 to 640, b.width to b.height)
             }

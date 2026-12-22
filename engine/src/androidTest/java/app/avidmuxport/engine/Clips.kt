@@ -19,7 +19,24 @@ object Clips {
     fun open(name: String): VideoSource = open(File(dir, name))
     fun open(file: File): VideoSource =
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { VideoSource.open(it) }
+
+    /** Exports to a temporary file and opens the result. */
+    fun export(edit: Edit, container: Container, progress: Progress? = null): VideoSource {
+        val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val file = File.createTempFile("out", "." + container.extension, cache)
+        try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE)
+                .use { Exporter.export(edit, container, it, progress) }
+            return open(file)
+        } finally {
+            file.delete() // an opened source keeps its own descriptor
+        }
+    }
 }
+
+/** The numbers drawn on these frames, decoded in order. */
+fun VideoSource.codes(frames: IntRange): List<Int> =
+    StillDecoder(this).use { d -> frames.map { d.render(it, 640).barcode() } }
 
 /** Reads the frame number drawn along the bottom of an unrotated frame. */
 fun Bitmap.barcode(): Int {

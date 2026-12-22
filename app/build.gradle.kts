@@ -37,8 +37,17 @@ android {
                 val ffmpeg = host.resolve("path.txt").takeIf { it.exists() }?.readText()?.trim()
                 val path = System.getenv().keys.firstOrNull { it.equals("path", true) }
                 if (ffmpeg != null && path != null) test.environment(path, ffmpeg + File.pathSeparator + System.getenv(path))
-                // Robolectric cannot load Android from a folder with a space in its path; this names another one.
-                providers.systemProperty("maven.repo.local").orNull?.let { test.systemProperty("maven.repo.local", it) }
+                // Robolectric keeps Android in the user's folder, but cannot load it if that has a space in its name.
+                // Windows has a second name without spaces for the same folder.
+                val home = System.getProperty("user.home")
+                if (" " in home && System.getProperty("os.name").startsWith("Windows")) {
+                    val short = providers.exec {
+                        workingDir(home)
+                        commandLine("cmd", "/d", "/c", "for %I in (.) do @echo %~fsI")
+                    }.standardOutput.asText.get().trim()
+                    if (" " in short) logger.warn("Windows has no name without spaces for $home, so the app's desktop tests will fail.")
+                    test.systemProperty("user.home", short)
+                }
                 test.maxHeapSize = "1g"
                 test.maxParallelForks = 3
             }

@@ -7,7 +7,10 @@ OUT="$(dirname "${BASH_SOURCE[0]}")/out"
 DIR=/sdcard/Android/data/app.avidmuxport.engine.test/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
 "${ADB:-adb}" push --sync "$OUT/." "$DIR/" | tail -1
+# Android keeps apps out of folders that adb creates.
+"${ADB:-adb}" shell "chmod 777 $DIR/*/"
 # The app's own tests need only these.
 DIR=/sdcard/Android/data/app.avidmuxport/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
-"${ADB:-adb}" push --sync "$OUT/h264_bf.mp4" "$OUT/insert.mp4" "$OUT/noaudio.mp4" "$OUT/size_3840x2160.mp4" "$DIR/" | tail -1
+"${ADB:-adb}" push --sync "$OUT/h264_bf.mp4" "$OUT/insert.mp4" "$OUT/noaudio.mp4" "$OUT/size_3840x2160.mp4" \
+    "$OUT/mpeg2_closed.mkv" "$OUT/xvid.avi" "$OUT/hdr10.mkv" "$DIR/" | tail -1

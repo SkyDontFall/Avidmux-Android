@@ -38,8 +38,8 @@ interface Footage {
     val index: FrameIndex
 }
 
-/** An opened video with its frame index. Can be used from several threads until closed. */
-class VideoSource private constructor(private var pointer: Long) : Footage, AutoCloseable {
+/** An opened video with its frame index. Can be used from several threads until closed; what has begun by then goes on. */
+class VideoSource private constructor(@Volatile private var pointer: Long) : Footage, AutoCloseable {
     internal val handle: Long
         get() = pointer.also { check(it != 0L) { "The video is closed" } }
 

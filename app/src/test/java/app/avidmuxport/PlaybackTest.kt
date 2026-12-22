@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -92,6 +93,22 @@ class PlaybackTest {
         assertEquals(draft.timeline.lastFrame, seen.last())
         // The clock of the test runs in steps of 10 ms and the display follows every 33 ms.
         assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b - a <= 3 })
+    }
+
+    /** A tap on the current position stops playing too, and then the still has to be the frame it stopped at. */
+    @Test
+    fun goingToTheCurrentFrameWhilePlayingShowsThatFrame() {
+        open("h264_nobf.mp4")
+        waitFor("still") { state.pictureFrame?.frame == 0 }
+        model.togglePlay()
+        waitFor("playing") { draft.frame >= 20 }
+        // Where the player will be found; the clock of the test stands still between steps.
+        model.pause(showFrame = false)
+        model.togglePlay()
+        model.goTo(draft.frame)
+        val stopped = draft.frame
+        assertFalse(state.playing)
+        waitFor("still of frame $stopped, shown is ${state.pictureFrame?.frame}") { state.pictureFrame?.frame == draft.frame }
     }
 
     /** Compares the first picture the player shows with the frame it was asked for, by the file's own clock. */

@@ -21,8 +21,14 @@ class MainActivity : ComponentActivity() {
         setContent { AppTheme { EditorScreen(model) } }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as App).exports.appVisible = true
+    }
+
     override fun onStop() {
         super.onStop()
+        (application as App).exports.appVisible = false
         model.pause()
     }
 }

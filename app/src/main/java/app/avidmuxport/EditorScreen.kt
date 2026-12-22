@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,9 +42,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -63,20 +70,23 @@ import androidx.media3.common.Player
 
 @Composable
 fun EditorScreen(model: EditorViewModel) {
+    var about by rememberSaveable { mutableStateOf(false) }
+    if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
+    val onAbout = { about = true }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         if (wide) {
             Row(Modifier.safeDrawingPadding()) {
                 Preview(state, model.player, Modifier.weight(1.2f))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    TopBar(state, model)
+                    TopBar(state, model, onAbout)
                     Controls(state, model)
                 }
             }
         } else {
             Column(Modifier.safeDrawingPadding()) {
-                TopBar(state, model)
+                TopBar(state, model, onAbout)
                 Preview(state, model.player, Modifier.weight(1f))
                 Controls(state, model)
             }
@@ -85,7 +95,7 @@ fun EditorScreen(model: EditorViewModel) {
 }
 
 @Composable
-private fun TopBar(state: EditorState, model: EditorViewModel) {
+private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -102,6 +112,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel) {
                 )
             }
         }
+        IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
         if (state.video != null) OpenButton(model::open) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
     }
 }
@@ -159,6 +170,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
     ) {
         state.message?.let { Notice(it, model::dismissMessage) }
         val export by model.exportState.collectAsStateWithLifecycle()
+        AskForNotifications(export is ExportState.Running)
         ExportStatus(export, model::cancelExport, model::dismissExport)
         val video = state.video
         when {
@@ -177,6 +189,21 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
                 ExportButtons(state, video, export, model)
             }
         }
+    }
+}
+
+/** Asks once, at the first export. Exports also work without it, just without visible progress outside the app. */
+@Composable
+private fun AskForNotifications(exporting: Boolean) {
+    if (Build.VERSION.SDK_INT < 33) return
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(RequestPermission()) {}
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(exporting) {
+        if (!exporting || asked) return@LaunchedEffect
+        asked = true
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
 
@@ -265,6 +292,10 @@ private fun ExportButtons(state: EditorState, video: OpenVideo, export: ExportSt
         FilledTonalButton(model::saveCurrentFrame, Modifier.weight(1f), enabled = idle) { Text("Save frame") }
         Button({ model.pause(); sheet = true }, Modifier.weight(1f), enabled = idle) { Text("Export…") }
     }
+    OpenButton(model::openClip) { onClick ->
+        OutlinedButton(onClick, Modifier.fillMaxWidth(), enabled = idle) { Text("Insert clip here…") }
+    }
+    state.clip?.let { InsertSheet(video, it, state.frame, model::exportInsert, model::dismissClip) }
     if (sheet) ExportSheet(
         video, state.range,
         onExport = { edit, container -> sheet = false; model.export(edit, container) },

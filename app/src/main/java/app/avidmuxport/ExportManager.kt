@@ -49,18 +49,26 @@ sealed interface ExportState {
     data class Failed(val message: String) : ExportState
 }
 
-/** Runs one export at a time, independent of any screen. */
+/** Runs one export at a time, independent of any screen. [ExportService] keeps the app alive meanwhile. */
 class ExportManager(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
     val state: StateFlow<ExportState> = _state.asStateFlow()
-    private var job: Job? = null
+    @Volatile private var job: Job? = null
+
+    /** Whether the user can see results in the app, so that no notification is needed. */
+    var appVisible = false
+
+    /** Why the export was stopped, when it was not the user. */
+    @Volatile private var stopReason: String? = null
 
     val isRunning: Boolean get() = state.value is ExportState.Running
 
     fun start(work: ExportJob) {
         if (isRunning) return
         _state.value = ExportState.Running(work.title, 0f)
+        stopReason = null
+        ExportService.start(context)
         job = scope.launch {
             val created = mutableListOf<Uri>()
             val progress = Progress { value ->
@@ -76,7 +84,7 @@ class ExportManager(private val context: Context) {
                 // Nothing half-finished stays behind.
                 created.forEach { context.contentResolver.delete(it, null, null) }
                 when (e) {
-                    is CancellationException -> ExportState.Idle
+                    is CancellationException -> stopReason?.let(ExportState::Failed) ?: ExportState.Idle
                     is EngineException -> ExportState.Failed(e.message!!)
                     is IOException -> ExportState.Failed("The file could not be saved: ${e.message}")
                     else -> throw e
@@ -87,6 +95,16 @@ class ExportManager(private val context: Context) {
 
     fun cancel() {
         job?.cancel()
+    }
+
+    fun fail(reason: String) {
+        stopReason = reason
+        cancel()
+    }
+
+    /** Closes a video once no export can need it any more. */
+    fun closeWhenIdle(source: VideoSource) {
+        job?.invokeOnCompletion { source.close() } ?: source.close()
     }
 
     fun dismiss() {

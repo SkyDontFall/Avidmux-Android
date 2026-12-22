@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -42,7 +43,6 @@ import app.avidmuxport.engine.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExportSheet(
     video: OpenVideo,
@@ -55,50 +55,99 @@ fun ExportSheet(
     var container by remember { mutableStateOf(Container.defaultFor(source.info)) }
     val copy = remember(range) { Edit.losslessTrim(source, range) }
     val problem = remember(container) { Exporter.copyProblem(source, container) }
-    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+    OptionsSheet("Export", source.info, container, { container = it }, onDismiss) {
+        Choice(
+            title = "Lossless trim",
+            description = "Does not re-encode: picture and sound are copied exactly. Can only cut at keyframes.",
+            problem = problem ?: "This range has no place where the video can be cut cleanly.".takeIf { copy == null },
+            button = "Export without re-encoding",
+            onClick = { copy?.let { onExport(it, container) } },
+        ) {
+            copy?.let { SnappedTimes(source.index, range, it.segments.single().frames) }
+        }
+        ReencodeChoice(
+            title = "Frame-exact trim",
+            about = "Keeps exactly the frames you chose.",
+            edit = remember(range) { Edit.exactTrim(source, range) },
+            onExport = { onExport(it, container) },
+        ) { SnappedTimes(source.index, range, range) }
+        val count = range.count()
+        Choice(
+            title = "Pictures",
+            description = "Saves every frame of the range as a PNG, ${source.info.pictureSize}.",
+            problem = ("The range has $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
+                "time; choose a shorter range.").takeIf { count > MAX_PICTURES },
+            button = if (count == 1) "Save 1 picture" else "Save $count pictures",
+            onClick = { onPictures(range) },
+        ) {
+            if (source.info.isHdr) Text(
+                "HDR video: the pictures may look flat in apps that ignore their color information.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** Confirms where [clip] goes before the video is rendered with it. */
+@Composable
+fun InsertSheet(
+    video: OpenVideo, clip: OpenVideo, frame: Int, onExport: (Edit, Container) -> Unit, onDismiss: () -> Unit,
+) {
+    val index = video.source.index
+    var container by remember { mutableStateOf(Container.defaultFor(video.source.info)) }
+    var atEnd by remember { mutableStateOf(false) }
+    val at = if (atEnd) index.count else frame
+    val edit = remember(at) { Edit.insert(video.source, clip.source, at) }
+    OptionsSheet("Insert clip", video.source.info, container, { container = it }, onDismiss) {
+        if (frame == index.lastFrame) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            FilterChip(!atEnd, { atEnd = false }, { Text("Before the last frame") })
+            FilterChip(atEnd, { atEnd = true }, { Text("After the end") })
+        }
+        ReencodeChoice(
+            title = clip.name,
+            about = "Plays the whole clip, then continues the video.",
+            edit = edit,
+            onExport = { onExport(it, container) },
+        ) {
+            val start = if (atEnd) index.durationUs else index.startUs(frame)
+            Text(
+                "Starts at ${formatTime(start)}" + (if (atEnd) ", after the last frame" else ", in front of frame $frame") +
+                    "\nClip ${formatTime(clip.source.index.durationUs)}, result ${formatTime(edit.durationUs)}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+            )
+            val silent = clip.source.info.audio.isEmpty() && video.source.info.audio.isNotEmpty()
+            Text(
+                "The clip is fitted into the video's frame without cropping." +
+                    if (silent) " It has no sound, so that part will be silent." else "",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OptionsSheet(
+    title: String, info: VideoInfo, container: Container, onContainer: (Container) -> Unit, onDismiss: () -> Unit,
+    choices: @Composable ColumnScope.() -> Unit,
+) {
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    ModalBottomSheet(onDismiss, sheetState = state) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Export", style = MaterialTheme.typography.titleLarge)
+            Text(title, style = MaterialTheme.typography.titleLarge)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text("File type")
-                Container.entries.forEach { FilterChip(it == container, { container = it }, { Text(it.label) }) }
+                Container.entries.forEach { FilterChip(it == container, { onContainer(it) }, { Text(it.label) }) }
             }
-            if (source.info.otherTracks > 0) Text(
+            if (info.otherTracks > 0) Text(
                 "Subtitles and other extra tracks in this file will not be exported.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Choice(
-                title = "Lossless trim",
-                description = "Does not re-encode: picture and sound are copied exactly. Can only cut at keyframes.",
-                problem = problem ?: "This range has no place where the video can be cut cleanly.".takeIf { copy == null },
-                button = "Export without re-encoding",
-                onClick = { copy?.let { onExport(it, container) } },
-            ) {
-                copy?.let { SnappedTimes(source.index, range, it.segments.single().frames) }
-            }
-            ReencodeChoice(
-                title = "Frame-exact trim",
-                about = "Keeps exactly the frames you chose.",
-                edit = remember(range) { Edit.exactTrim(source, range) },
-                onExport = { onExport(it, container) },
-            ) { SnappedTimes(source.index, range, range) }
-            val count = range.count()
-            Choice(
-                title = "Pictures",
-                description = "Saves every frame of the range as a PNG, ${source.info.pictureSize}.",
-                problem = ("The range has $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
-                    "time; choose a shorter range.").takeIf { count > MAX_PICTURES },
-                button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-                onClick = { onPictures(range) },
-            ) {
-                if (source.info.isHdr) Text(
-                    "HDR video: the pictures may look flat in apps that ignore their color information.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            choices()
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -26,6 +27,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +39,8 @@ import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.FrameIndex
 import app.avidmuxport.engine.VideoInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +79,12 @@ fun ExportSheet(
             ) {
                 copy?.let { SnappedTimes(source.index, range, it.segments.single().frames) }
             }
+            ReencodeChoice(
+                title = "Frame-exact trim",
+                about = "Keeps exactly the frames you chose.",
+                edit = remember(range) { Edit.exactTrim(source, range) },
+                onExport = { onExport(it, container) },
+            ) { SnappedTimes(source.index, range, range) }
             val count = range.count()
             Choice(
                 title = "Pictures",
@@ -93,6 +103,42 @@ fun ExportSheet(
     }
 }
 
+/** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
+private class Reencoding(val codec: String, val warnings: List<String>)
+
+@Composable
+private fun ReencodeChoice(
+    title: String, about: String, edit: Edit, onExport: (Edit) -> Unit, details: @Composable () -> Unit,
+) {
+    val plan by produceState<Reencoding?>(null, edit) {
+        value = withContext(Dispatchers.Default) { Reencoding(Exporter.reencodedAs(edit.main), Exporter.reencodeWarnings(edit)) }
+    }
+    var asking by remember { mutableStateOf(false) }
+    val warnings = plan?.warnings.orEmpty()
+    Choice(
+        title = title,
+        description = "$about Re-encodes picture and sound" + plan?.let { " to ${it.codec} and AAC" }.orEmpty() +
+            ", which takes longer and loses a little quality.",
+        problem = null,
+        ready = plan != null,
+        button = "Re-encode and export",
+        onClick = { if (warnings.isEmpty()) onExport(edit) else asking = true },
+    ) {
+        details()
+        warnings.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    }
+    if (asking) QualityWarning(warnings, { asking = false; onExport(edit) }, { asking = false })
+}
+
+@Composable
+private fun QualityWarning(warnings: List<String>, onAccept: () -> Unit, onCancel: () -> Unit) = AlertDialog(
+    onDismissRequest = onCancel,
+    title = { Text("The result will differ") },
+    text = { Text(warnings.joinToString("\n\n")) },
+    confirmButton = { TextButton(onAccept) { Text("Export anyway") } },
+    dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+)
+
 private const val MAX_PICTURES = 300
 
 private val VideoInfo.pictureSize: String
@@ -102,7 +148,7 @@ private val VideoInfo.pictureSize: String
 @Composable
 private fun Choice(
     title: String, description: String, problem: String?, button: String, onClick: () -> Unit,
-    details: @Composable () -> Unit,
+    ready: Boolean = true, details: @Composable () -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
@@ -110,7 +156,7 @@ private fun Choice(
             Text(description, style = MaterialTheme.typography.bodyMedium)
             if (problem == null) details()
             else Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            Button(onClick, Modifier.fillMaxWidth(), enabled = problem == null) { Text(button) }
+            Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null) { Text(button) }
         }
     }
 }

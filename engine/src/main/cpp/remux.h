@@ -29,6 +29,9 @@ void copySegments(const std::vector<Segment>& segments, Container container, int
  */
 std::vector<int64_t> videoPacketHashes(const Source& source, int first, int last);
 
+/** A packet far enough before the target that audio stored earlier in the file is not missed. */
+int readFrom(const Source& source, int targetPacket);
+
 /** Opens an output file; the muxer writes through a private duplicate of fd. */
 Format openOutput(int fd, Container container);
 /** Copies title, date and place, the tags people notice when they go missing. */

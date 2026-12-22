@@ -9,14 +9,14 @@ software decoding.
 
 ## Linux or WSL2
 
-    sudo apt install build-essential meson ninja-build pkg-config curl xz-utils gnupg
+    sudo apt install build-essential patch meson ninja-build pkg-config curl xz-utils gnupg
     ANDROID_NDK=/path/to/linux/ndk engine/ffmpeg/build.sh
 
 ## Windows with MSYS2 (the setup used so far)
 
 In an "MSYS" shell:
 
-    pacman -S make diffutils pkgconf gcc meson ninja
+    pacman -S make diffutils patch pkgconf gcc meson ninja
     ANDROID_NDK="/c/path/to/ndk" engine/ffmpeg/build.sh
 
 The Linux path of the script has not been run yet.

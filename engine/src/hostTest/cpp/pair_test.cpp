@@ -37,9 +37,10 @@ static std::string checkJoin(const std::string& tmp, const std::vector<Segment>&
     if (shown != want) return "wrong frames";
     if (packets != videoPacketHashes(r, 0, r.frameCount() - 1)) return "packets differ";
     const uint32_t tag = r.video()->codecpar->codec_tag;
-    // FFmpeg writes hev1, which is right in either case, unless the first file says hvc1.
-    const bool either = segments[0].source->video()->codecpar->codec_tag != MKTAG('h', 'v', 'c', '1') && tag == MKTAG('h', 'e', 'v', '1');
-    if (c == Container::Mp4 && !(either && !sets) && sets != (tag == MKTAG('a', 'v', 'c', '3') || tag == MKTAG('h', 'e', 'v', '1')))
+    // Android finds no video under avc3. FFmpeg writes hev1 unless the first file says hvc1.
+    const bool hevc = r.video()->codecpar->codec_id == AV_CODEC_ID_HEVC;
+    const bool hvc1 = !sets && segments[0].source->video()->codecpar->codec_tag == MKTAG('h', 'v', 'c', '1');
+    if (c == Container::Mp4 && tag != (!hevc ? MKTAG('a', 'v', 'c', '1') : hvc1 ? MKTAG('h', 'v', 'c', '1') : MKTAG('h', 'e', 'v', '1')))
         return std::string("wrong tag ") + av_fourcc2str(tag);
     if (sets != r.setsChange()) return "parameter sets are not where they should be";
     // A decoder that starts at any keyframe must find its parameter sets there.

@@ -23,7 +23,7 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 
 ## Known limitations
 
-- **Phase 2 has not been tested on a phone yet.** It was tested on a desktop, with stand-ins for the phone's codecs. See [Test](#test) for the tests a phone still has to run.
+- Tested on one phone so far, with Android 17. Encoders and decoders differ between phones.
 - In H.264 and HEVC, a part can follow another without re-encoding only at a keyframe after which nothing refers back to earlier frames (IDR). Files with open groups of pictures may have few or none, so that only an exact export can cut them.
 - Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it.
 - Playing an edit is close, but not exact at the cuts. The still picture shows exactly which frame it is.

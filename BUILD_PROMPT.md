@@ -195,7 +195,8 @@ from it.
     eye as well.
 - An emulator does not count for codecs. If no phone is connected, finish what you can, then say exactly which
   tests were not run.
-- Write `docs/phase-3-checks.md` like `docs/phase-2-checks.md`, and add bugs you find to `BUGS.md`.
+- Write `docs/phase-3-checks.md` like `docs/phase-2-checks.md`, and add bugs you find to `BUGS.md`. Once fixed, their
+  write-ups move to `BUGS_FIXED.md`.
 - Deliver a debug APK as version 0.3.0, its path, and an updated README with known limitations.
 
 **Phase 3 is done when** audio stays in sync through a multi-segment export with a shifted track.

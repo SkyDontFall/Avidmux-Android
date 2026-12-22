@@ -54,7 +54,7 @@ means it was done on the phone's screen. Results are at the end.
 | Other parameter sets: in the stream, decodes on the phone, with a warning | `JoinTest.*WithDifferentParameterSets`, `setsInTheStreamHaveTheRightTag` (P), `ExportingTest.differentSettingsAreJoinedWithAWarning` |
 | Anything else refused with the property | `JoinTest.anyOtherDifferenceIsRefused` (P), `pair_test`, `ExportingTest.differentFormatsAreRefusedWithTheReason` |
 
-The brief first named the tag `avc3` for H.264. It was changed to `avc1`; bug 6 in [BUGS.md](../BUGS.md) says why.
+The brief first named the tag `avc3` for H.264. It was changed to `avc1`; bug 6 in [BUGS_FIXED.md](../BUGS_FIXED.md) says why.
 
 ## 5. Projects
 

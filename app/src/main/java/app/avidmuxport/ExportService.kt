@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -25,12 +26,15 @@ class ExportService : Service() {
     private val exports by lazy { (application as App).exports }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private var wakeLock: PowerManager.WakeLock? = null
+    private var watching: Job? = null
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
             exports.cancel()
+            // Tapped too late, when there is nothing left to cancel.
+            if (watching == null) stopSelf(startId) else watch(startId)
             return START_NOT_STICKY
         }
         // Android requires this call after every start, even if the export is already over.
@@ -40,16 +44,25 @@ class ExportService : Service() {
             notifications.cancel(RESULT_ID)
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:export").apply { acquire(MAX_RUN_MS) }
-            scope.launch {
-                exports.state
-                    .map { if (it is ExportState.Running) it.copy(progress = (it.progress * 100).toInt() / 100f) else it }
-                    .distinctUntilChanged()
-                    .collect {
-                        if (it is ExportState.Running) notifications.notify(PROGRESS_ID, progress(it)) else finish(it)
-                    }
-            }
         }
+        watch(startId)
         return START_NOT_STICKY
+    }
+
+    /**
+     * Shows progress, and stops the service at the end unless another export has asked for it after [startId].
+     * Android stops the app if the service ends before answering every start.
+     */
+    private fun watch(startId: Int) {
+        watching?.cancel()
+        watching = scope.launch {
+            exports.state
+                .map { if (it is ExportState.Running) it.copy(progress = (it.progress * 100).toInt() / 100f) else it }
+                .distinctUntilChanged()
+                .collect {
+                    if (it is ExportState.Running) notifications.notify(PROGRESS_ID, progress(it)) else finish(it, startId)
+                }
+        }
     }
 
     /** Android limits how long this kind of service may run, usually to 6 hours a day. */
@@ -57,7 +70,7 @@ class ExportService : Service() {
         exports.fail("Android stopped the export because it ran for too long in the background. Keep the app open.")
     }
 
-    private fun finish(state: ExportState) {
+    private fun finish(state: ExportState, startId: Int) {
         if (!exports.appVisible) {
             val text = when (state) {
                 is ExportState.Saved -> "Saved to ${state.place}"
@@ -70,7 +83,7 @@ class ExportService : Service() {
             )
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {

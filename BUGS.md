@@ -1,0 +1,97 @@
+# Bug list
+
+A bug is a result that does not agree with a requirement in `BUILD_PROMPT.md` or `ROADMAP.md`.
+Status is "open" or "fixed". A bug that comes back is set to "open" again.
+
+Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `engine/src/androidTest`.
+
+## Found while testing Phase 2
+
+### 1. A search for black frames can crash the app when its video is closed
+
+- **Status:** fixed
+- **Requirement:** Sources stay open while something needs them. Black-frame search with cancel.
+- **Steps:** Search for a black frame. While it runs, another app hands over a video, which replaces this one.
+- **Expected:** The search stops, and the new video opens.
+- **Actual:** If the old video is closed before the search has noticed the cancel, the native code reads freed
+  memory and the process dies (0xC0000409 on the desktop). It depends on timing in the app, so the test closes
+  the video in the middle of a search.
+- **Cause:** The native code used the video through a pointer that closing it freed. It now holds a share of the
+  video until the work is done (`jni.cpp`).
+- **Test:** `EditingTest.aSearchOutlivesItsVideo`, `EditingTest.anotherVideoDuringASearch`
+
+### 2. Turning the phone answers the question about the last edit
+
+- **Status:** fixed
+- **Requirement:** Recover the session after a crash. After a normal start the user decides.
+- **Steps:** Make an edit, end the app, start it from the launcher. While it shows "Your last edit was not
+  saved", turn the phone.
+- **Expected:** The question stays.
+- **Actual:** The app opens the last edit by itself.
+- **Cause:** Turning the phone makes a new screen with a saved state, which the app took for a return after
+  Android had stopped it. This is now decided once per start (`EditorViewModel.begin`).
+- **Test:** `ProjectsTest.turningThePhoneDoesNotAnswerForTheUser`
+
+### 3. The wrong still picture after stopping at the current frame
+
+- **Status:** fixed
+- **Requirement:** Still frames remain the exact reference.
+- **Steps:** Play. Tap the timeline exactly at the current position, or press +1 s inside a frame that lasts
+  longer than that.
+- **Expected:** The picture of the frame it stopped at.
+- **Actual:** The picture from before playing stays on screen, while the frame number is the new one.
+- **Cause:** A new picture was only asked for when the frame number changed, and it had already changed while
+  playing (`EditorViewModel.show`).
+- **Test:** `PlaybackTest.goingToTheCurrentFrameWhilePlayingShowsThatFrame`
+
+### 4. The app can crash when one short export follows another
+
+- **Status:** fixed
+- **Requirement:** Background export in a foreground service.
+- **Steps:** Export a very short part again and again, each time as soon as the one before is done.
+- **Expected:** Every export is saved.
+- **Actual:** `ForegroundServiceDidNotStartInTimeException`, and Android stops the app.
+- **Cause:** The service stopped itself without regard to a start that was still on its way. It now names the
+  start it has answered (`ExportService.watch`). The same change ends the service when "Cancel" is tapped too late.
+- **Test:** `ExportTest.theSameVideoCanBeExportedManyTimes`, `ExportTest.cancelFromTheNotification` (phone)
+
+### 5. The app crashes and loses the export when many have the same name
+
+- **Status:** fixed
+- **Requirement:** Background export. Nothing half-finished is left behind, and a finished one is saved.
+- **Steps:** Export the same video 33 times without deleting the results.
+- **Expected:** Every export is saved.
+- **Actual:** Android numbers files of the same name, but gives up after 32. The last step, making the finished
+  file visible, throws `IllegalStateException: Failed to build unique file`. The app crashes.
+- **Cause:** Nothing handled that Android refuses the name. The time is now added to it
+  (`ExportManager.withFreeName`).
+- **Test:** `ExportTest.theSameVideoCanBeExportedManyTimes` (phone)
+
+### 6. Joined H.264 videos in MP4 have the tag `avc1`, not `avc3`
+
+- **Status:** fixed, by changing the requirement and not the app
+- **Requirement:** Section 4, joins with different parameter sets: "with the correct codec tag (`avc3`/`hev1` in MP4).
+  Verify that the output decodes fully on the phone".
+- **Steps:** Join `pairs/h264_first.mp4` and `pairs/h264_sets.mp4` without re-encoding, to MP4. Read the video's tag.
+- **Expected:** `avc3`
+- **Actual:** `avc1`. HEVC has `hev1`, as required.
+- **Cause:** Commit 91d5c35 chose `avc1` on purpose. The two halves of the requirement exclude each other on the test
+  phone. Tried on 23 December 2026: with `avc3`, `JoinTest.h264WithDifferentParameterSets` fails, because Android's
+  `MediaExtractor` finds no video track. With `avc1` it passes, and only the test below fails.
+- **Decision:** The owner of the project chose `avc1` on 23 December 2026, and `BUILD_PROMPT.md` now says so.
+- **Test:** `JoinTest.setsInTheStreamHaveTheRightTag`, `JoinTest.h264WithDifferentParameterSets` (phone)
+
+## Fixed before this list began
+
+From the git history. Each has a test that would fail if the bug came back.
+
+| Bug | Fixed in | Test |
+|---|---|---|
+| Colors shifted when re-encoding, as FFmpeg ignored the encoder's stride and slice height | 1569aa7 | `ReencodeTest.exactTrimKeepsExactlyTheChosenFrames` (picture error) |
+| Exports did not start in the background, as `ServiceCompat` dropped the service type | 95aae63 | `ExportTest.exportRunsInTheForegroundServiceAndIsSaved` |
+| Hidden files stayed behind when Android killed the app during an export | 95aae63 | `ExportTest.startingAgainRemovesOnlyUnfinishedFiles` |
+| The MP4 index was written after the media data | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (`checkIndexFirst`) |
+| Frame-exact exports always converted the sound | c1ad4a8 | `ManyCutsTest.reencodingWithTheOriginalSound` |
+| Markers set in the wrong order shrank the range to one frame | c1ad4a8 | `DraftTest.markersSetInTheWrongOrderSwap` |
+| Later parts of a copy could start on a keyframe that needs earlier frames | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (open groups) |
+| Android's reader found no video in joined H.264 MP4 files (`avc3`) | 91d5c35 | `JoinTest.h264WithDifferentParameterSets` (phone's decoder) |

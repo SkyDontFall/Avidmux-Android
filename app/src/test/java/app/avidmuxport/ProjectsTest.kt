@@ -181,6 +181,25 @@ class ProjectsTest : ScreenTest() {
     }
 
     @Test
+    fun turningThePhoneDoesNotAnswerForTheUser() {
+        makeEdit()
+        sessionKept()
+        // Started again from the launcher, the app asks about the last edit.
+        screen.activityRule.scenario.onActivity {
+            it.viewModelStore.clear()
+            ViewModelProvider(it)[EditorViewModel::class.java].begin(returning = false)
+        }
+        assertTrue(state.lastSession != null)
+        screen.activityRule.scenario.recreate()
+        repeat(20) { screen.waitForIdle(); Thread.sleep(10) }
+        assertTrue("still asking", state.lastSession != null && state.opening == null)
+        assertNull("nothing opened without an answer", state.draft)
+        choose("Continue")
+        waitFor("continued") { state.draft != null && state.opening == null }
+        checkEdit()
+    }
+
+    @Test
     fun recentFilesCanBeOpenedAndCleared() {
         makeEdit()
         save("cut.avidmux")

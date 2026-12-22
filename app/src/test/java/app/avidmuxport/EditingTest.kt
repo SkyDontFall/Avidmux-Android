@@ -9,7 +9,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import app.avidmuxport.engine.Timeline
+import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.findBlack
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -148,6 +152,41 @@ class EditingTest : ScreenTest() {
             hit += draft.frame
         }
         assertEquals(listOf(1, 1, 1), hit.zipWithNext { a, b -> b - a })
+    }
+
+    /** Opening another video closes this one, even while a search still reads it. */
+    @Test
+    fun aSearchOutlivesItsVideo() {
+        val fd = screen.activity.contentResolver.openFileDescriptor(host.clip("h264_bf.mp4"), "r")!!
+        val source = fd.use { VideoSource.open(it) }
+        val found = Timeline.of(source).findBlack(0, backward = false) { source.close(); true }
+        assertNull(found)
+    }
+
+    @Test
+    fun anotherVideoDuringASearch() {
+        open("size_3840x2160.mp4")
+        repeat(5) { round ->
+            model.goTo(draft.timeline.lastFrame)
+            model.findBlack(backward = true)
+            waitFor("searching") { state.searching != null }
+            val next = if (round % 2 == 0) "insert.mp4" else "size_3840x2160.mp4"
+            model.open(listOf(host.clip(next)))
+            waitFor("opened") { state.opening == null && state.main?.name == next && state.searching == null }
+        }
+        assertEquals(1, state.videos.size)
+    }
+
+    @Test
+    fun jpegOfDeepVideoSaysWhatIsLost() {
+        open("hdr10.mp4")
+        screen.onNodeWithText("Save frame").performScrollTo().performClick()
+        choose("JPEG, smaller file")
+        screen.onNodeWithText("JPEG cannot hold this HDR video's 10-bit brightness range", substring = true).assertIsDisplayed()
+        assertEquals("nothing is saved before the answer", ExportState.Idle, model.exportState.value)
+        choose("Save JPEG")
+        waitFor("saved") { model.exportState.value is ExportState.Saved }
+        assertEquals("image/jpeg", (model.exportState.value as ExportState.Saved).mimeType)
     }
 
     private fun goTo(item: String) {

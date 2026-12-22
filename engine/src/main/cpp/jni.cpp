@@ -8,6 +8,8 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <mutex>
+#include <unordered_map>
 
 #include "black.h"
 #include "decoder.h"
@@ -79,7 +81,24 @@ Progress progressFrom(JNIEnv* env, jobject callback) {
 }
 
 using SourceRef = std::shared_ptr<Source>;
-const SourceRef& sourceAt(jlong handle) { return *reinterpret_cast<SourceRef*>(handle); }
+
+std::mutex sourcesLock;
+std::unordered_map<jlong, SourceRef> sources;
+
+/** Shared, so that work which has begun can finish even if Kotlin closes the source meanwhile. */
+SourceRef sourceAt(jlong handle) {
+    std::lock_guard lock(sourcesLock);
+    const auto found = sources.find(handle);
+    if (found == sources.end()) throw Error("The video is closed.");
+    return found->second;
+}
+
+jlong keepSource(SourceRef source) {
+    static jlong last = 0;
+    std::lock_guard lock(sourcesLock);
+    sources.emplace(++last, std::move(source));
+    return last;
+}
 
 /** Keeps its Source alive even if Kotlin closes that first. */
 struct DecoderHandle {
@@ -189,12 +208,16 @@ JNI(jstring, version)(JNIEnv* env, jobject) {
 
 JNI(jlong, openSource)(JNIEnv* env, jobject, jint fd, jobject progress) {
     return guard(env, [&] {
-        return reinterpret_cast<jlong>(
-            new SourceRef(std::make_shared<Source>(fd, progressFrom(env, progress))));
+        return keepSource(std::make_shared<Source>(fd, progressFrom(env, progress)));
     });
 }
 JNI(void, closeSource)(JNIEnv*, jobject, jlong source) {
-    delete reinterpret_cast<SourceRef*>(source);
+    SourceRef last;  // freed outside the lock, which may take a while
+    std::lock_guard lock(sourcesLock);
+    if (const auto found = sources.find(source); found != sources.end()) {
+        last = std::move(found->second);
+        sources.erase(found);
+    }
 }
 JNI(jstring, describeSource)(JNIEnv* env, jobject, jlong source) {
     return guard(env, [&] { return env->NewStringUTF(describe(*sourceAt(source)).c_str()); });
@@ -203,7 +226,8 @@ JNI(jstring, describeSource)(JNIEnv* env, jobject, jlong source) {
 /** Start of every frame in microseconds after frame 0, then the end of the last one. */
 JNI(jlongArray, frameTimes)(JNIEnv* env, jobject, jlong source) {
     return guard(env, [&] {
-        const Source& s = *sourceAt(source);
+        const SourceRef held = sourceAt(source);
+        const Source& s = *held;
         const AVRational tb = s.video()->time_base;
         const int64_t zero = s.frame(0).pts;
         std::vector<int64_t> t;
@@ -214,20 +238,22 @@ JNI(jlongArray, frameTimes)(JNIEnv* env, jobject, jlong source) {
     });
 }
 JNI(jintArray, keyframes)(JNIEnv* env, jobject, jlong source) {
-    std::vector<int> v;
-    const Source& s = *sourceAt(source);
-    for (int i = 0; i < s.frameCount(); i++)
-        if (s.frame(i).startable()) v.push_back(i);
-    return toInts(env, v);
+    return guard(env, [&] {
+        std::vector<int> v;
+        const SourceRef s = sourceAt(source);
+        for (int i = 0; i < s->frameCount(); i++)
+            if (s->frame(i).startable()) v.push_back(i);
+        return toInts(env, v);
+    });
 }
 JNI(jintArray, copyStarts)(JNIEnv* env, jobject, jlong source) {
-    return toInts(env, sourceAt(source)->copyStarts());
+    return guard(env, [&] { return toInts(env, sourceAt(source)->copyStarts()); });
 }
 JNI(jintArray, joinStarts)(JNIEnv* env, jobject, jlong source) {
-    return toInts(env, sourceAt(source)->joinStarts());
+    return guard(env, [&] { return toInts(env, sourceAt(source)->joinStarts()); });
 }
 JNI(jintArray, copyEnds)(JNIEnv* env, jobject, jlong source) {
-    return toInts(env, sourceAt(source)->copyEnds());
+    return guard(env, [&] { return toInts(env, sourceAt(source)->copyEnds()); });
 }
 
 JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source) {

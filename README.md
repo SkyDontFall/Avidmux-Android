@@ -1,13 +1,15 @@
 # AvidmuxPort
 
-A small video editor for Android with four features:
+A small video editor for Android that copies wherever it can and re-encodes only when you ask for it.
 
-1. **Lossless trim.** Cuts without re-encoding. Cuts can only fall on keyframes, and the app shows the real start and end before you export.
-2. **Frame-exact trim.** Keeps exactly the frames you chose. Re-encodes.
-3. **Insert a clip.** Puts a second video in front of any frame, or after the end. Re-encodes.
-4. **Frame grab.** Saves the current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
+- **Edit on a timeline.** Mark a range, then cut, copy, paste, delete or keep it. Append or insert other videos and move parts around. Undo, redo and reset are there, and the preview plays the edit.
+- **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos that do not fit together are refused with the reason.
+- **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is if all parts come from one video.
+- **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
+- **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
+- **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
 
-It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 Part 2, VP9 or AV1 video, and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. The app has no network access.
+It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 Part 2, VP9 or AV1 video, and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has no network access.
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
@@ -21,8 +23,15 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 
 ## Known limitations
 
+- **Phase 2 has not been tested on a phone yet.** It was tested on a desktop, with stand-ins for the phone's codecs. See [Test](#test) for the tests a phone still has to run.
+- In H.264 and HEVC, a part can follow another without re-encoding only at a keyframe after which nothing refers back to earlier frames (IDR). Files with open groups of pictures may have few or none, so that only an exact export can cut them.
+- Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it.
+- Playing an edit is close, but not exact at the cuts. The still picture shows exactly which frame it is.
+- Videos that other apps share can often be read only for a while. The app says so when you save a project; you may have to locate them when you open it again.
+- A project holds references to videos, not the videos themselves. If one was moved or changed, the app asks you to locate the original.
+- Exact cuts that re-encode only a few frames ("smart cut") are not included; see [docs/smart-cut.md](docs/smart-cut.md).
 - 10-bit and HDR video stays 10-bit only if the phone's HEVC encoder supports it. If not, the app says so and asks first. 10-bit H.264 always becomes 8-bit, 12-bit becomes 10-bit, and 4:2:2 or 4:4:4 color becomes 4:2:0. The app warns about each of these.
-- Mixing HDR and normal video gives wrong colors in the inserted clip. The app warns about it.
+- Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - Re-encoding is limited to what the phone's encoder accepts, typically up to 4K and at most 100 Mbit/s.
 - Re-encoded sound is AAC with up to 6 channels; more channels are mixed down to stereo.
@@ -46,8 +55,8 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 ## Test
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips
-    ./gradlew :engine:testDebugUnitTest                   # range and snapping rules
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test
+    ./gradlew :engine:testDebugUnitTest                   # edits, undo, snapping, project files
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
@@ -55,7 +64,9 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     adb shell am instrument -w app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
     adb shell am instrument -w app.avidmuxport.test/androidx.test.runner.AndroidJUnitRunner
 
-`ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video. On Windows, if your user folder has a space in its name, add `-Dmaven.repo.local=` with a path without spaces to the app's desktop tests.
+`SmartCutTest` is an experiment, and a failure there does not concern the app. `ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video. On Windows, if your user folder has a space in its name, add `-Dmaven.repo.local=` with a path without spaces to the app's desktop tests.
+
+A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport`, and open the app from the recent apps. The edit must be back.
 
 ## License
 

@@ -100,7 +100,8 @@ class ProjectsTest : ScreenTest() {
         save("cut.avidmux")
         model.open(listOf(host.clip("noaudio.mp4")))
         waitFor("other video") { state.main?.name == "noaudio.mp4" }
-        File(host.documents, "b.mp4").renameTo(File(host.documents, "moved.mp4"))
+        // Windows does not allow it before the app has closed the file.
+        waitFor("closed") { File(host.documents, "b.mp4").renameTo(File(host.documents, "moved.mp4")) }
         model.open(listOf(host.document("cut.avidmux")))
         waitFor("question") { state.missing != null }
         assertTrue(state.missing!!.problem, state.missing!!.problem.startsWith("b.mp4 could not be opened."))
@@ -124,6 +125,7 @@ class ProjectsTest : ScreenTest() {
         save("cut.avidmux")
         model.open(listOf(host.clip("noaudio.mp4")))
         waitFor("other video") { state.main?.name == "noaudio.mp4" }
+        waitFor("closed") { File(host.documents, "a.mp4").delete() }
         host.document("a.mp4", "h264_nobf.mp4") // as many frames, but another file
         model.open(listOf(host.document("cut.avidmux")))
         waitFor("question") { state.missing != null }

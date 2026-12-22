@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.dp
+import app.avidmuxport.engine.Engine
+
+private const val APP_SOURCE = "https://github.com/SkyDontFall/Avidmux-Android"
+
+/** [texts] are files in assets/licenses. */
+private class Component(val name: String, val about: String, val source: String, vararg val texts: String)
+
+private val components = listOf(
+    Component(
+        "AvidmuxPort",
+        "Free software under the GNU General Public License, version 3 or later. It comes with no warranty. " +
+            "You may share and change it under the terms of that license.",
+        APP_SOURCE, "GPL-3.0",
+    ),
+    Component(
+        "FFmpeg 9.1",
+        "Reads, decodes and writes the files. Used under the GNU General Public License, version 3 or later, with " +
+            "two small changes. Those and the build script are in this app's source, under engine/ffmpeg.",
+        "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "FFmpeg-notice", "GPL-3.0",
+    ),
+    Component(
+        "dav1d 1.5.5", "Decodes AV1 video. BSD 2-clause license.",
+        "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz", "dav1d-license",
+    ),
+    Component(
+        "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",
+        "https://github.com/androidx", "Apache-2.0",
+    ),
+    Component(
+        "Kotlin and kotlinx.coroutines", "Language libraries. Apache License 2.0.",
+        "https://github.com/JetBrains/kotlin", "Apache-2.0",
+    ),
+    Component("Guava", "Used by Media3. Apache License 2.0.", "https://github.com/google/guava", "Apache-2.0"),
+    Component("JSpecify", "Used by AndroidX. Apache License 2.0.", "https://github.com/jspecify/jspecify", "Apache-2.0"),
+    Component(
+        "LLVM libc++", "C++ library. Apache License 2.0 with LLVM exception.",
+        "https://github.com/llvm/llvm-project", "Apache-2.0", "LLVM-exception",
+    ),
+)
+
+/** Licenses of everything in the app, and where its source code is. */
+@Composable
+fun AboutScreen(onClose: () -> Unit) {
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler { if (shown != null) shown = null else onClose() }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.safeDrawingPadding()) {
+            TextButton({ if (shown != null) shown = null else onClose() }) { Text("Back") }
+            val file = shown
+            if (file != null) LicenseText(file) else Components { shown = it }
+        }
+    }
+}
+
+@Composable
+private fun Components(onShow: (String) -> Unit) {
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    LazyColumn(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Text("About and licenses", style = MaterialTheme.typography.titleLarge)
+            Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(components) { c ->
+            Column(Modifier.fillMaxWidth()) {
+                Text(c.name, style = MaterialTheme.typography.titleMedium)
+                Text(c.about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    buildAnnotatedString {
+                        append("Source code: ")
+                        val style = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
+                        withLink(LinkAnnotation.Url(c.source, TextLinkStyles(style))) { append(c.source) }
+                    },
+                    Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
+                )
+                c.texts.forEach { TextButton({ onShow(it) }) { Text("Read ${it.replace('-', ' ')}") } }
+                HorizontalDivider()
+            }
+        }
+        item {
+            Text("Library build", style = MaterialTheme.typography.titleMedium)
+            Text(remember { Engine.version() }, Modifier.padding(bottom = 20.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun LicenseText(file: String) {
+    val assets = LocalContext.current.assets
+    // One item per paragraph, because a whole license is slow to lay out as a single text.
+    val paragraphs = remember(file) {
+        assets.open("licenses/$file.txt").bufferedReader().use { it.readText() }.replace("\r", "").split("\n\n")
+    }
+    SelectionContainer {
+        LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(paragraphs) { p ->
+                Text(
+                    p.trim('\n').lines().joinToString("\n") { it.trim() },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport.engine
+
+import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
+import kotlin.math.roundToInt
+import org.json.JSONObject
+
+data class AudioTrack(val codec: String, val channels: Int, val sampleRate: Int, val language: String)
+
+data class VideoInfo(
+    val container: String,
+    val codec: String,
+    /** Stored size, before rotation. */
+    val width: Int,
+    val height: Int,
+    /** Clockwise turn that players apply. */
+    val rotation: Int,
+    val pixelAspect: Double,
+    val bitDepth: Int,
+    val transfer: String,
+    val videoBitrate: Long,
+    /** Subtitle, data and extra video tracks, which exports leave out. */
+    val otherTracks: Int,
+    /** Position of frame 0 on ExoPlayer's clock. */
+    val playerOffsetUs: Long,
+    val audio: List<AudioTrack>,
+) {
+    val isHdr: Boolean get() = transfer == "smpte2084" || transfer == "arib-std-b67"
+    val isMp4Family: Boolean get() = "mp4" in container
+    val displayAspect: Double
+        get() = (width * pixelAspect / height).let { if (rotation % 180 == 0) it else 1 / it }
+}
+
+/** An opened video with its frame index. Can be used from several threads until closed. */
+class VideoSource private constructor(private var pointer: Long) : AutoCloseable {
+    internal val handle: Long
+        get() = pointer.also { check(it != 0L) { "The video is closed" } }
+
+    val info: VideoInfo = JSONObject(Native.describeSource(handle)).run {
+        val tracks = getJSONArray("audio")
+        VideoInfo(
+            getString("container"), getString("codec"), getInt("width"), getInt("height"),
+            getInt("rotation"), getDouble("pixelAspect"), getInt("bitDepth"), getString("transfer"),
+            getLong("videoBitrate"), getInt("otherTracks"), getLong("playerOffsetUs"),
+            List(tracks.length()) { i ->
+                tracks.getJSONObject(i).run {
+                    AudioTrack(getString("codec"), getInt("channels"), getInt("sampleRate"), getString("language"))
+                }
+            },
+        )
+    }
+
+    val index = FrameIndex(
+        Native.frameTimes(handle), Native.keyframes(handle),
+        Native.copyStarts(handle), Native.copyEnds(handle),
+    )
+
+    override fun close() {
+        Native.closeSource(pointer)
+        pointer = 0
+    }
+
+    companion object {
+        /** Reads the whole file once to index it. The descriptor may be closed afterwards. */
+        fun open(file: ParcelFileDescriptor, progress: Progress? = null): VideoSource =
+            VideoSource(Native.openSource(file.fd, progress))
+    }
+}
+
+/** Decodes exact single frames in software. Use from one thread at a time. */
+class StillDecoder(private val source: VideoSource) : AutoCloseable {
+    private var handle = Native.openDecoder(source.handle)
+
+    /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. */
+    fun render(frame: Int, maxSide: Int): Bitmap {
+        val info = source.info
+        val aspect = info.displayAspect
+        val stored = if (info.rotation % 180 == 0) info.height else info.width
+        var height = stored.toDouble()
+        var width = height * aspect
+        val scale = minOf(1.0, maxSide / maxOf(width, height))
+        width *= scale
+        height *= scale
+        val bitmap = Bitmap.createBitmap(
+            width.roundToInt().coerceAtLeast(1), height.roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888,
+        )
+        Native.renderFrame(handle, frame, bitmap)
+        return bitmap
+    }
+
+    /**
+     * Writes this frame to an empty file as PNG at the video's own size, upright: 8 bits per channel
+     * for 8-bit video, 16 for deeper video.
+     */
+    fun savePng(frame: Int, output: ParcelFileDescriptor) = Native.grabFrame(handle, frame, output.fd)
+
+    override fun close() {
+        Native.closeDecoder(handle)
+        handle = 0
+    }
+}

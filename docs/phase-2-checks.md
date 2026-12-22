@@ -1,6 +1,6 @@
 # Phase 2: what shows that each requirement is met
 
-The requirements are those of `BUILD_PROMPT.md`. Tests marked (P) ran on a real phone, the others on the desktop. "By hand"
+The requirements are those of the Phase 2 brief (`git show c879d2a:BUILD_PROMPT.md`). Tests marked (P) ran on a real phone, the others on the desktop. "By hand"
 means it was done on the phone's screen. Results are at the end.
 
 ## What existed already

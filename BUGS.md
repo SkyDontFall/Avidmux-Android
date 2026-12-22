@@ -1,6 +1,7 @@
 # Bug list
 
-A bug is a result that does not agree with a requirement in `BUILD_PROMPT.md` or `ROADMAP.md`.
+A bug is a result that does not agree with a requirement in `BUILD_PROMPT.md` (each phase has its own, see the git
+history) or `ROADMAP.md`.
 Status is "open" or "fixed". A bug that comes back is set to "open" again.
 
 Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `engine/src/androidTest`.

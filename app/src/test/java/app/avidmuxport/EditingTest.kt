@@ -112,7 +112,7 @@ class EditingTest : ScreenTest() {
         mark(10..20)
         model.open(listOf(host.clip("insert.mp4")))
         screen.waitForIdle()
-        screen.onNodeWithText("Open the new video?").assertIsDisplayed()
+        screen.onNodeWithText("Open the new file?").assertIsDisplayed()
         choose("Cancel")
         assertEquals(10..20, draft.marked)
         model.open(listOf(host.clip("insert.mp4")))

@@ -25,6 +25,7 @@ class ReceiveTest {
     fun shareAClip() {
         val clip = File(app.getExternalFilesDir("clips"), "h264_bf.mp4")
         assertTrue("$clip is missing. Run testclips/make.py and testclips/push.sh", clip.exists())
+        File(app.filesDir, "session.json").delete() // else the app asks about it first
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "avidmux_shared.mp4")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")

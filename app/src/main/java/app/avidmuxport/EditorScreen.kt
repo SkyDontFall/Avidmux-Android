@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
@@ -88,7 +89,8 @@ fun EditorScreen(model: EditorViewModel) {
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
     val onAbout = { about = true }
-    if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, model::answerReceived)
+    if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
+    state.missing?.let { LocateQuestion(it, model::locate) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         if (wide) {
@@ -119,7 +121,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                state.main?.name ?: "AvidmuxPort", maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                state.projectFile?.name ?: state.main?.name ?: "AvidmuxPort", maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
             state.main?.source?.info?.let {
@@ -130,6 +132,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
             }
         }
         IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
+        if (state.draft != null) SaveProjectButton(state, model)
         if (state.draft != null) OpenButton({ model.open(listOf(it)) }) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
     }
 }
@@ -147,7 +150,7 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
                 menu = false
                 gallery.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly))
             })
-            DropdownMenuItem(text = { Text("From files (MKV, AVI, TS…)") }, onClick = {
+            DropdownMenuItem(text = { Text("From files (projects, MKV, AVI…)") }, onClick = {
                 menu = false
                 files.launch(arrayOf("*/*"))
             })
@@ -187,7 +190,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
         val main = state.main
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
-            draft == null || main == null -> Welcome { model.open(listOf(it)) }
+            draft == null || main == null -> Welcome(state, model)
             else -> {
                 val limit = when {
                     state.playbackProblem != null ->
@@ -221,14 +224,59 @@ private fun AskForNotifications(exporting: Boolean) {
     }
 }
 
+/** What the file name of a project ends with. */
+private const val PROJECT_ENDING = ".avidmux"
+
 @Composable
-private fun ColumnScope.Welcome(onPicked: (Uri) -> Unit) {
+private fun SaveProjectButton(state: EditorState, model: EditorViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    // A general type keeps Android from adding an ending of its own.
+    val create = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { it?.let(model::saveProject) }
+    val name = (state.projectFile?.name ?: state.main?.name)?.substringBeforeLast('.') + PROJECT_ENDING
+    Box {
+        IconButton({ if (state.projectFile == null) create.launch(name) else menu = true }) {
+            Icon(painterResource(R.drawable.ic_save), "Save project")
+        }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Save project") }, onClick = { menu = false; model.saveProject() })
+            DropdownMenuItem(text = { Text("Save project as…") }, onClick = { menu = false; create.launch(name) })
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Welcome(state: EditorState, model: EditorViewModel) {
+    state.lastSession?.let { session ->
+        Surface(Modifier.padding(top = 12.dp), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.secondaryContainer) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Your last edit was not saved", style = MaterialTheme.typography.titleMedium)
+                val segments = session.project.segments.size
+                Text(
+                    (session.file?.name ?: session.project.sources.first().name) + if (segments > 1) ", $segments segments" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(Modifier.align(Alignment.End)) {
+                    TextButton(model::discardSession) { Text("Discard") }
+                    TextButton(model::continueSession) { Text("Continue") }
+                }
+            }
+        }
+    }
     Text(
         "Open a video to cut it, join it with others, or step through it frame by frame.",
         Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally), textAlign = TextAlign.Center,
     )
     Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp)) {
-        OpenButton(onPicked) { onClick -> Button(onClick) { Text("Open video") } }
+        OpenButton({ model.open(listOf(it)) }) { onClick -> Button(onClick) { Text("Open video or project") } }
+    }
+    if (state.recents.isEmpty()) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Recent", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        TextButton(model::clearRecents) { Text("Clear list") }
+    }
+    for (recent in state.recents) TextButton({ model.open(listOf(recent.uri)) }, Modifier.fillMaxWidth()) {
+        Text(recent.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(if (recent.isProject) "Project" else "Video", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -421,6 +469,7 @@ private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, m
     }
     if (sheet) ExportSheet(
         state, draft,
+        onChoose = model::choose,
         onExport = { edit, container -> sheet = false; model.export(edit, container) },
         onPictures = { frames, format -> sheet = false; model.savePictures(frames, format) },
         onGoTo = { frame -> sheet = false; model.goTo(frame) },
@@ -481,16 +530,34 @@ private fun SaveFrameButton(info: VideoInfo, enabled: Boolean, modifier: Modifie
 
 /** New videos came in while there are changes that would be lost. */
 @Composable
-private fun ReceivedQuestion(count: Int, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
+private fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
     onDismissRequest = { onAnswer(EditorViewModel.Received.Ignore) },
-    title = { Text(if (count == 1) "Open the new video?" else "Open the $count new videos?") },
-    text = { Text("Opening replaces your current edit, which has not been saved. You can also add to it.") },
+    title = { Text(if (count == 1) "Open the new file?" else "Open the $count new files?") },
+    text = {
+        Text(
+            if (editing) "Opening replaces your current edit, which has not been saved. You can also add to it."
+            else "Your last edit was not saved. Opening something else discards it.",
+        )
+    },
     confirmButton = {
-        TextButton({ onAnswer(EditorViewModel.Received.Append) }) { Text("Add to the end") }
-        TextButton({ onAnswer(EditorViewModel.Received.Replace) }) { Text("Replace") }
+        if (editing) TextButton({ onAnswer(EditorViewModel.Received.Append) }) { Text("Add to the end") }
+        TextButton({ onAnswer(EditorViewModel.Received.Replace) }) { Text(if (editing) "Replace" else "Discard and open") }
     },
     dismissButton = { TextButton({ onAnswer(EditorViewModel.Received.Ignore) }) { Text("Cancel") } },
 )
+
+/** Never guesses: a project only opens with the very videos it was made from. */
+@Composable
+private fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
+    val files = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) onAnswer(it) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Locate ${missing.name}") },
+        text = { Text("${missing.problem}\n\nPlease choose the original file.") },
+        confirmButton = { TextButton({ files.launch(arrayOf("*/*")) }) { Text("Choose file") } },
+        dismissButton = { TextButton({ onAnswer(null) }) { Text("Do not open") } },
+    )
+}
 
 @Composable
 fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(

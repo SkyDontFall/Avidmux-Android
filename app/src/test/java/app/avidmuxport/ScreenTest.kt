@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.IdlingPolicies
 import java.io.File
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -39,11 +40,15 @@ abstract class ScreenTest {
     protected fun waitFor(what: String, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + 8_000
         while (!condition()) {
-            assertTrue("Timed out: $what, ${state.message}", System.currentTimeMillis() < end)
-            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Timed out: $what, ${describe()}", System.currentTimeMillis() < end)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
             Thread.sleep(10)
         }
         screen.waitForIdle()
+    }
+
+    private fun describe() = state.run {
+        "message $message, opening $opening, draft ${draft != null}, received ${received.size}, session ${lastSession != null}"
     }
 
     protected fun picture(name: String) {

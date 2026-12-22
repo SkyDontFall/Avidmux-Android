@@ -11,9 +11,11 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.lifecycle.ViewModelProvider
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
+import java.nio.file.Files
 import org.junit.Assume.assumeTrue
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -56,8 +58,8 @@ class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
     }
 }
 
-/** The test clips, as another app would offer them: content://clips/name. */
-class ClipProvider : ContentProvider() {
+/** The files of a folder, as another app would offer them: content://authority/name. */
+class FolderProvider(private val folder: File) : ContentProvider() {
     override fun onCreate() = true
     override fun getType(uri: Uri) = "video/*"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
@@ -68,9 +70,9 @@ class ClipProvider : ContentProvider() {
         MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(uri.lastPathSegment)) }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val file = File(clips, uri.path!!)
-        if (!file.exists()) throw FileNotFoundException("missing")
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val file = File(folder, uri.path!!)
+        if (!file.exists() && mode == "r") throw FileNotFoundException("missing")
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
     }
 }
 
@@ -113,15 +115,32 @@ class MediaProvider : ContentProvider() {
 /** Skips the test unless the desktop engine and the clips were built. Offers both content providers. */
 class HostEngine : ExternalResource() {
     val media = MediaProvider()
+    /** Files that tests may change. */
+    val documents: File = Files.createTempDirectory("documents").toFile()
 
     override fun before() {
         val library = File(System.getProperty("host")!!).listFiles().orEmpty().any { "avidmux_engine" in it.name }
         assumeTrue("Run engine/src/hostTest/run.sh library first", library)
         assumeTrue("Run testclips/make.py first", File(clips, "h264_bf.mp4").exists())
+        // AndroidX keeps the first application it sees, but every test has an application and storage of its own.
+        ReflectionHelpers.setStaticField(ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null)
         HostFiles // fails right away if the library cannot be loaded
-        register("clips", ClipProvider())
+        register("clips", FolderProvider(clips))
+        register("documents", FolderProvider(documents))
         register(MediaStore.AUTHORITY, media)
     }
+
+    override fun after() {
+        documents.deleteRecursively()
+    }
+
+    /** A copy of a clip that a test may move or change. */
+    fun document(name: String, clip: String): Uri {
+        File(clips, clip).copyTo(File(documents, name), overwrite = true)
+        return document(name)
+    }
+
+    fun document(name: String): Uri = Uri.parse("content://documents/$name")
 
     private fun register(authority: String, provider: ContentProvider) {
         provider.attachInfo(RuntimeEnvironment.getApplication(), ProviderInfo().also { it.authority = authority })

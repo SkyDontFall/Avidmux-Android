@@ -38,6 +38,7 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.CopyPlan
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.MovedCut
@@ -54,6 +55,7 @@ import kotlinx.coroutines.withContext
 fun ExportSheet(
     state: EditorState,
     draft: Draft,
+    onChoose: (ExportChoices) -> Unit,
     onExport: (Edit, Container) -> Unit,
     onPictures: (IntRange, PictureFormat) -> Unit,
     onGoTo: (Int) -> Unit,
@@ -63,8 +65,8 @@ fun ExportSheet(
     val segments = remember(draft) { draft.markedSegments }
     val main = remember(draft) { state.mainOf(segments) }
     val info = main.source.info
-    var container by remember { mutableStateOf(Container.defaultFor(info)) }
-    OptionsSheet("Export", info, container, { container = it }, onDismiss) {
+    val container = state.export.container ?: Container.defaultFor(info)
+    OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
         Text(
             (if (draft.allMarked) "The whole edit" else "The marked part, frames ${marked.first}–${marked.last}") +
                 ": ${formatTime(segments.sumOf { it.durationUs })}" +
@@ -76,6 +78,8 @@ fun ExportSheet(
             about = "Keeps exactly the frames you chose.",
             edit = remember(segments) { Edit(main.source, segments, ExportMode.Reencode) },
             container = container,
+            wanted = state.export.sound,
+            onSound = { onChoose(state.export.copy(sound = it)) },
             onExport = { onExport(it, container) },
         ) {
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
@@ -232,8 +236,8 @@ private class SoundPlan(val problem: String?)
 
 @Composable
 private fun ReencodeChoice(
-    title: String, about: String, edit: Edit, container: Container, onExport: (Edit) -> Unit,
-    details: @Composable () -> Unit,
+    title: String, about: String, edit: Edit, container: Container, wanted: Sound, onSound: (Sound) -> Unit,
+    onExport: (Edit) -> Unit, details: @Composable () -> Unit,
 ) {
     val plan by produceState<Reencoding?>(null, edit) {
         value = withContext(Dispatchers.Default) { Reencoding(Exporter.reencodedAs(edit.main), Exporter.reencodeWarnings(edit)) }
@@ -242,7 +246,6 @@ private fun ReencodeChoice(
         value = null
         value = withContext(Dispatchers.IO) { SoundPlan(Exporter.originalSoundProblem(edit, container)) }
     }
-    var wanted by remember { mutableStateOf(Sound.Original) }
     val sound = if (soundPlan?.problem == null) wanted else Sound.Aac
     val hasSound = edit.segments.any { it.source.info.audio.isNotEmpty() }
     var asking by remember { mutableStateOf(false) }
@@ -261,7 +264,7 @@ private fun ReencodeChoice(
         if (hasSound) {
             val problem = soundPlan?.problem
             if (problem == null) {
-                Chips(Sound.entries, sound, { it.label }) { wanted = it }
+                Chips(Sound.entries, sound, { it.label }, onSound)
                 if (sound == Sound.Original) Text(
                     "The original sound can only be cut between its packets, so it may start or stop up to 50 ms from the picture.",
                     style = MaterialTheme.typography.bodySmall,

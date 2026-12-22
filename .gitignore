@@ -1,0 +1,31 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+
+# Android native build
+.cxx/
+.externalNativeBuild/
+
+# Machine-specific config (SDK/NDK paths)
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+
+# Build outputs
+*.apk
+*.aab
+*.hprof
+
+# Signing keys and secrets
+*.jks
+*.keystore
+keystore.properties
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

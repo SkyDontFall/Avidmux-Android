@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Avidemux, hands on</title>
+<meta name="claude:search" content="An interactive explainer of how the Avidemux video editor works inside. Play with a toy timeline to cut, paste and undo frames, follow a video through the save pipeline, search the plugin list, and tick off the steps for porting it. Light or dark, colourful film strip at the top.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:wght@600;800&display=swap">
+<style>
+/* Layout: one narrow column of four short activities; the toy editor comes first. */
+:root{
+  --bg:#edf2f4; --panel:#fff; --ink:#15262e; --soft:#4b626d; --line:#c5d2d8;
+  --accent:#00657a; --on-accent:#fff; --tint:#d9ecf0;
+  --good:#17683c; --good-bg:#dcf1e3; --bad:#a32a17; --bad-bg:#fbe4de;
+  --display:"Bricolage Grotesque",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --mono:ui-monospace,Consolas,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;--bg:#10202a;--panel:#192d38;--ink:#e6eff2;--soft:#a4bac4;--line:#36505d;
+  --accent:#6fcfe0;--on-accent:#0b222a;--tint:#21424f;--good:#8fdcab;--good-bg:#1b4030;--bad:#ffb09f;--bad-bg:#4c2822}}
+:root[data-theme="dark"]{
+  color-scheme:dark;--bg:#10202a;--panel:#192d38;--ink:#e6eff2;--soft:#a4bac4;--line:#36505d;
+  --accent:#6fcfe0;--on-accent:#0b222a;--tint:#21424f;--good:#8fdcab;--good-bg:#1b4030;--bad:#ffb09f;--bad-bg:#4c2822}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 var(--body)}
+main{max-width:920px;margin:auto;padding:32px 16px 72px;display:grid;gap:64px}
+main>*,section>*{min-width:0}
+section,header{display:grid;gap:16px}
+h1,h2,h3,p,ul,ol{margin:0}
+h1,h2,h3{font-family:var(--display);line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(34px,6vw,52px);font-weight:800}
+h2{font-size:30px;font-weight:800}
+h3{font-size:21px;font-weight:600}
+p{max-width:62ch}
+.soft{color:var(--soft)}
+code{font:.86em var(--mono);overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1.5px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button.main,button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* editor */
+.desk{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;display:grid;gap:18px}
+.desk>*{min-width:0}
+.top{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:22px;align-items:start}
+.top>*{min-width:0}
+#screen{width:100%;display:block;border-radius:6px}
+.missions{list-style:none;padding:0;display:grid;gap:10px}
+.missions li{display:grid;grid-template-columns:26px 1fr;gap:10px}
+.missions li::before{content:"";width:22px;height:22px;margin-top:2px;border:2px solid var(--soft);border-radius:50%}
+.missions li.done::before{content:"✓";background:var(--good);border-color:var(--good);color:var(--panel);display:grid;place-items:center;font-size:14px;font-weight:700}
+.missions li.done{color:var(--soft)}
+#strip{position:relative;height:112px;display:flex;align-items:flex-end;padding-top:26px;cursor:pointer;touch-action:pan-y;border-bottom:2px solid var(--ink)}
+.f{flex:1 1 0;min-width:0;border-right:1px solid var(--panel);border-radius:2px 2px 0 0}
+.f.in{background-image:repeating-linear-gradient(45deg,#0008 0 3px,transparent 3px 6px)}
+.f.join{border-left:4px solid var(--ink)}
+.mk{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--ink);pointer-events:none}
+.mk b{position:absolute;top:0;font-size:14px;line-height:20px;padding:0 6px;background:var(--ink);color:var(--panel)}
+#mb b{right:0}
+#ph{border-color:var(--accent);border-left-width:4px;margin-left:-2px;top:22px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:16px;color:var(--soft)}
+.key i{display:inline-block;width:9px;background:var(--soft);margin-right:6px;border-radius:2px 2px 0 0}
+.segs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.seg{color:#10202a;border-radius:6px;padding:6px 12px;white-space:nowrap;font-size:16px}
+.verdict{padding:12px 16px;border-radius:8px;background:var(--good-bg);color:var(--good)}
+.verdict.bad{background:var(--bad-bg);color:var(--bad)}
+.verdict p{color:var(--ink)}
+/* pipeline */
+.pipe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.pipe button{min-height:76px;font-family:var(--display);font-weight:600;font-size:19px;padding:8px 4px}
+.pipe small{display:block;font:15px var(--body)}
+.pipe button.skip{border-style:dashed;opacity:.72}
+.pipe button.skip:not([aria-pressed="true"]) span{text-decoration:line-through}
+.detail{border-left:4px solid var(--accent);padding:4px 0 4px 18px;display:grid;gap:8px;min-height:150px;align-content:start}
+/* plugins */
+#q{width:100%;min-height:48px;padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel)}
+#parts{display:grid;gap:18px;min-height:130px;align-content:start}
+.names{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.names span{background:var(--tint);border-radius:5px;padding:3px 9px;font-size:16px}
+/* folders and steps */
+.layers{display:grid}
+.layers div{display:grid;grid-template-columns:190px 1fr;gap:4px 18px;padding:12px 0;border-top:1px solid var(--line)}
+.steps{list-style:none;padding:0;display:grid}
+.steps label{display:grid;grid-template-columns:30px 1fr;gap:10px;padding:14px 0;border-top:1px solid var(--line);cursor:pointer}
+.steps input{width:22px;height:22px;margin:2px 0;accent-color:var(--accent)}
+.steps input:checked+span b{text-decoration:line-through}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+@media(max-width:640px){
+  .top,.layers div{grid-template-columns:minmax(0,1fr)}
+  .desk{padding:14px}
+  .pipe{grid-template-columns:minmax(0,1fr);gap:6px}
+  .pipe button{min-height:48px;text-align:left;padding:6px 14px}
+  .pipe small{display:inline;margin-left:8px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Avidemux, hands on</h1>
+  <p>Avidemux trims, joins, filters and converts video on <b>one timeline</b>. Its best trick is cutting a video without losing any quality. Try it on this tiny clip.</p>
+</header>
+
+<section aria-labelledby="h-edit">
+  <h2 id="h-edit">Cut out the ad</h2>
+  <div class="desk">
+    <div class="top">
+      <div>
+        <canvas id="screen" width="600" height="338" role="img" aria-label="Preview of the current frame"></canvas>
+        <p id="now" class="soft"></p>
+      </div>
+      <ul class="missions">
+        <li id="m0"><span><b>Break it.</b> A and B are already set. Press Cut and read the verdict.</span></li>
+        <li id="m1"><span><b>Fix it.</b> Undo. Jump to the keyframe where the ad ends, press Set B, then Cut.</span></li>
+        <li id="m2"><span><b>Cheat.</b> Make a bad cut again, then switch to Re-encode.</span></li>
+      </ul>
+    </div>
+    <div id="strip" role="slider" tabindex="0" aria-label="Timeline position" aria-valuemin="0"></div>
+    <div class="key"><span><i style="height:18px"></i>I: a whole picture (keyframe)</span><span><i style="height:12px"></i>P: changes since earlier</span><span><i style="height:7px"></i>B: borrows from both sides</span></div>
+    <div class="row">
+      <button id="play">Play</button>
+      <button id="kp">Previous keyframe</button><button id="fp" aria-label="Back one frame">−1</button><button id="fn" aria-label="Forward one frame">+1</button><button id="kn">Next keyframe</button>
+    </div>
+    <div class="row">
+      <button id="sa">Set A</button><button id="sb">Set B</button>
+      <button id="cut" class="main">Cut A to B</button><button id="paste">Paste</button><button id="undo">Undo</button><button id="reset">Start over</button>
+    </div>
+    <div class="row" role="group" aria-label="Save mode"><b>Save as</b><button data-mode="copy">Copy</button><button data-mode="enc">Re-encode</button></div>
+    <div id="verdict" class="verdict" aria-live="polite"></div>
+    <div>
+      <h3>What the program remembers</h3>
+      <p class="soft">Your file never changes. Avidemux keeps an ordered list of pieces to play, called <code>_SEGMENT</code>s. Undo restores an older list.</p>
+    </div>
+    <div id="segs" class="segs"></div>
+  </div>
+  <p class="soft">This is a simplified model. The real engine also handles B-frames and open GOPs (groups of frames that lean on their neighbours) around each cut.</p>
+</section>
+
+<section aria-labelledby="h-pipe">
+  <h2 id="h-pipe">Follow the video when you save</h2>
+  <p>Switch modes and watch which stations get skipped. Click any station to look inside.</p>
+  <div class="row" role="group" aria-label="Save mode"><button data-mode="copy">Copy</button><button data-mode="enc">Re-encode</button></div>
+  <div id="pipe" class="pipe"></div>
+  <div id="detail" class="detail" aria-live="polite"></div>
+  <p><b>Audio rides alongside.</b> A save carries up to 10 audio tracks, and each one can be copied or re-encoded separately.</p>
+</section>
+
+<section aria-labelledby="h-parts">
+  <h2 id="h-parts">Find a plugin by what you want to do</h2>
+  <p>Nearly everything Avidemux can do is a plugin. Pick a goal, or search for something like “mp3”, “logo” or “shaky”.</p>
+  <input id="q" type="search" aria-label="Search plugins" placeholder="Search all plugins" autocomplete="off">
+  <div id="goals" class="row"></div>
+  <div id="parts" aria-live="polite"></div>
+</section>
+
+<section aria-labelledby="h-port">
+  <h2 id="h-port">Port it in six steps</h2>
+  <p>This is the smallest version that still works like Avidemux. Tick steps off as you go; your ticks stay in this browser.</p>
+  <div class="bar"><i id="fill"></i></div>
+  <p id="count" class="soft"></p>
+  <ol id="steps" class="steps"></ol>
+  <h3>Where to look in the code</h3>
+  <div class="layers">
+    <div><code>avidemux_core/</code><span><b>The toolbox.</b> Shared libraries for demuxing, decoding, filters, audio, subtitles and jobs, plus a bundled FFmpeg.</span></div>
+    <div><code>avidemux/common/</code><span><b>The brain.</b> Start here: editing is in <code>ADM_editor</code>, saving in <code>gui_savenew.cpp</code>, preview in <code>ADM_preview</code>.</span></div>
+    <div><code>avidemux/qt4/</code> <span><b>The face.</b> The Qt window. It builds with Qt6 by default, despite the folder name. The version with no window is in <code>avidemux/cli/</code>.</span></div>
+    <div><code>avidemux_plugins/</code><span><b>The add-ons.</b> Everything in the plugin finder above, loaded while the program runs.</span></div>
+  </div>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id), GOP=12, N=48;
+const COLORS=['#f3a35c','#62b7e6','#ef7fa8','#7cc58d'], NAMES=['Sunrise','Midday','The ad','Evening'];
+const kind=f=>f%GOP===0?'I':f%3===0?'P':'B', scene=f=>Math.floor(f/GOP);
+const fresh=()=>({segs:[{s:0,e:N}],a:20,b:31,ph:31,clip:null,hist:[],mode:'copy',done:[0,0,0],station:0,goal:0,q:'',note:''});
+let S=fresh(), timer=null;
+
+/* ---- segment maths ---- */
+const len=l=>l.reduce((n,g)=>n+g.e-g.s,0);
+function slice(l,a,b){let p=0,out=[];for(const g of l){const n=g.e-g.s,x=Math.max(a-p,0),y=Math.min(b-p,n);if(x<y)out.push({s:g.s+x,e:g.s+y});p+=n}return out}
+function join(...ls){const out=[];for(const g of ls.flat()){const z=out[out.length-1];if(z&&z.e===g.s)z.e=g.e;else out.push({...g})}return out}
+const flat=l=>l.flatMap(g=>Array.from({length:g.e-g.s},(_,i)=>g.s+i));
+const badStarts=l=>l.filter(g=>g.s%GOP!==0);
+
+function draw(){
+  const fr=flat(S.segs),n=fr.length,starts=new Set();let p=0;
+  S.segs.forEach(g=>{if(p)starts.add(p);p+=g.e-g.s});
+  $('strip').innerHTML=fr.map((f,i)=>`<div class="f${i>=S.a&&i<S.b?' in':''}${starts.has(i)?' join':''}" style="height:${{I:100,P:66,B:36}[kind(f)]}%;background-color:${COLORS[scene(f)]}"></div>`).join('')
+   +`<div class="mk" id="ma" style="left:${S.a/n*100}%"><b>A</b></div><div class="mk" id="mb" style="left:${S.b/n*100}%"><b>B</b></div><div class="mk" id="ph" style="left:${S.ph/n*100}%"></div>`;
+  const cur=fr[Math.min(S.ph,n-1)], end=S.ph>=n;
+  $('strip').setAttribute('aria-valuemax',n);$('strip').setAttribute('aria-valuenow',S.ph);
+  $('now').textContent=end?'End of the clip':`${NAMES[scene(cur)]}, source frame ${cur}, type ${kind(cur)}${kind(cur)==='I'?' (keyframe)':''}`;
+  $('strip').setAttribute('aria-valuetext',$('now').textContent);
+  paint(cur);
+  $('segs').innerHTML=S.segs.map((g,i)=>`<div class="seg" style="background:linear-gradient(90deg,${COLORS[scene(g.s)]},${COLORS[scene(g.e-1)]})"><b>Piece ${i+1}</b>: frames ${g.s} to ${g.e-1}</div>`).join('');
+  $('undo').disabled=!S.hist.length;$('paste').disabled=!S.clip;$('cut').disabled=S.a>=S.b;
+  $('play').textContent=timer?'Pause':'Play';
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===S.mode));
+  const bad=badStarts(S.segs),edited=S.segs.length>1||n!==N,v=$('verdict');
+  if(bad.length&&S.mode==='copy')S.done[0]=1;
+  if(!bad.length&&edited&&S.mode==='copy'&&!S.segs.some(g=>g.s<36&&g.e>24))S.done[1]=1;
+  if(bad.length&&S.mode==='enc')S.done[2]=1;
+  S.done.forEach((d,i)=>$('m'+i).classList.toggle('done',!!d));
+  let t,m,isBad=false;
+  if(S.note){t='Not done';m=S.note;isBad=true}
+  else if(S.mode==='enc'){t='Works, but slower and a little lossy';m='Every frame is decoded and compressed again, so you can cut anywhere and use filters.'}
+  else if(bad.length){isBad=true;t='This would glitch';m=`A piece starts on frame ${bad[0].s}, a ${kind(bad[0].s)}-frame. It describes changes to a picture you removed. In Copy mode, each piece should start on a tall keyframe.`}
+  else{t='Clean save, no quality lost';m=edited?'Every piece starts on a keyframe, so the original compressed data can be copied straight across.':'Nothing is cut yet. The compressed data would be copied as it is.'}
+  v.className='verdict'+(isBad?' bad':'');v.innerHTML=`<h3>${t}</h3><p>${m}</p>`;
+  drawPipe();
+}
+function paint(f){
+  const c=$('screen').getContext('2d'),k=scene(f),t=(f%GOP)/(GOP-1);
+  c.fillStyle=COLORS[k];c.fillRect(0,0,600,338);
+  if(k===2){c.fillStyle='#fff';c.save();c.translate(300,160);c.rotate((t-.5)*.3);c.fillRect(-170,-65,340,130);c.fillStyle='#8c1f4b';c.font='800 62px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('BUY NOW',0,4);c.restore()}
+  else{const g=(f>35?f-GOP:f)/35;c.fillStyle='#fff3c4';c.beginPath();c.arc(50+500*g,235-Math.sin(g*Math.PI)*165,36,0,7);c.fill();c.fillStyle='#24505a';c.beginPath();c.moveTo(0,338);c.lineTo(0,250);c.lineTo(150,190);c.lineTo(290,275);c.lineTo(430,205);c.lineTo(600,280);c.lineTo(600,338);c.fill()}
+}
+function change(list,at){S.hist.push({segs:S.segs,a:S.a,b:S.b,ph:S.ph});S.segs=list;S.a=0;S.b=len(list);S.ph=at}
+const act=(id,fn)=>$(id).onclick=()=>{S.note='';if(id!=='play')stop();fn();draw()};
+function stop(){clearInterval(timer);timer=null}
+const move=p=>S.ph=Math.max(0,Math.min(len(S.segs),p));
+function key(dir){const fr=flat(S.segs);let p=S.ph+dir;while(p>0&&p<fr.length&&fr[p]%GOP)p+=dir;move(p)}
+act('fp',()=>move(S.ph-1));act('fn',()=>move(S.ph+1));act('kp',()=>key(-1));act('kn',()=>key(1));
+act('sa',()=>{S.a=S.ph;if(S.b<=S.a)S.b=len(S.segs)});
+act('sb',()=>{S.b=S.ph;if(S.a>=S.b)S.a=0});
+act('cut',()=>{const n=len(S.segs);if(S.a===0&&S.b===n){S.note='A to B covers the whole clip, and something has to be left. Move A or B first.';return}
+  S.clip=slice(S.segs,S.a,S.b);change(join(slice(S.segs,0,S.a),slice(S.segs,S.b,n)),S.a)});
+act('paste',()=>{const n=len(S.segs);if(n+len(S.clip)>96){S.note='This toy timeline is full. Undo or cut something first.';return}
+  change(join(slice(S.segs,0,S.ph),S.clip,slice(S.segs,S.ph,n)),S.ph)});
+act('undo',()=>Object.assign(S,S.hist.pop()));
+act('reset',()=>{const {station,goal,q}=S;S={...fresh(),station,goal,q}});
+act('play',()=>{if(timer)return stop();if(S.ph>=len(S.segs))S.ph=0;timer=setInterval(()=>{move(S.ph+1);if(S.ph>=len(S.segs))stop();draw()},110)});
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{S.mode=b.dataset.mode;S.note='';draw()});
+let drag=false;const seek=e=>{const r=$('strip').getBoundingClientRect(),n=len(S.segs);stop();S.note='';move(Math.floor((e.clientX-r.left)/r.width*n+.15));draw()};
+$('strip').onpointerdown=e=>{drag=true;$('strip').setPointerCapture(e.pointerId);seek(e)};
+$('strip').onpointermove=e=>drag&&seek(e);
+$('strip').onpointerup=$('strip').onpointercancel=()=>drag=false;
+$('strip').onkeydown=e=>{const m={ArrowLeft:()=>move(S.ph-1),ArrowRight:()=>move(S.ph+1),ArrowUp:()=>key(1),ArrowDown:()=>key(-1),Home:()=>move(0),End:()=>move(len(S.segs))}[e.key];if(m){e.preventDefault();stop();m();draw()}};
+
+/* ---- pipeline ---- */
+const ST=[
+ ['Demux','unpack',0,'Open the box','A video file is a box holding separate video and audio streams. The demuxer pulls them apart and finds the frames.','<code>ADM_demuxers</code>'],
+ ['Decode','to pictures',1,'Turn data into pictures','FFmpeg does most of this, with help from the graphics hardware where possible. HDR tone mapping is supported too.','<code>ADM_coreVideoCodec</code>'],
+ ['Filter','change it',1,'Change the pictures','Filters run one after another in a line: crop, then resize, then sharpen. A partial filter affects only one stretch of time.','<code>ADM_videoFilters6</code>'],
+ ['Encode','compress',1,'Squeeze it small again','2-pass encoding goes through the video twice. The first pass writes notes to a <code>.stats</code> file, and the second uses them to spend data more wisely.','<code>ADM_videoEncoder</code>'],
+ ['Mux','repack',0,'Pack the new box','Video and audio go into one output file. In Copy mode, H.264 and H.265 may need their packet style converted between Annex-B and MP4. <code>dealWithH26x()</code> handles that without touching the picture.','<code>ADM_muxers</code>, driven by <code>admSaver</code> in <code>gui_savenew.cpp</code>']];
+$('pipe').innerHTML=ST.map((s,i)=>`<button data-st="${i}"><span>${s[0]}</span><small></small></button>`).join('');
+$('pipe').onclick=e=>{const b=e.target.closest('button');if(b){S.station=+b.dataset.st;drawPipe()}};
+let shown='';
+function drawPipe(){
+  [...$('pipe').children].forEach((b,i)=>{const sk=ST[i][2]&&S.mode==='copy';b.classList.toggle('skip',!!sk);b.setAttribute('aria-pressed',i===S.station);b.lastChild.textContent=sk?'skipped':ST[i][1]});
+  const s=ST[S.station],h=`<h3>${s[3]}</h3><p>${s[4]}</p>${s[2]&&S.mode==='copy'?'<p><b>Copy mode skips this step,</b> which is why it is fast and loses nothing.</p>':''}<p class="soft">In the code: ${s[5]}</p>`;
+  if(h!==shown)$('detail').innerHTML=shown=h;
+}
+
+/* ---- plugins: "name|plain-language hint" ---- */
+const G=[
+ ['Fix the look','Colour, sharpness, noise, logos and shake.','contrast hue eq2|brightness_and_colour colorBalance colorTemp|warmer_or_cooler colorYUV cubicLUT|colour_grading_table deband|smooth_out_banding blur asharp|sharpen mSharpen grain fluxSmooth|reduce_noise waveletDenoise waveletSharp mplayerDenoise3D delogoHQ|remove_a_logo mplayerDelogo|remove_a_logo imageStab|steady_shaky_video lumaStab|reduce_flicker aiEnhance'],
+ ['Reshape the frame','Crop, resize, rotate and borders.','crop resize addBorder blackenBorder rotate rotateSimple flip horizontalFlip verticalFlip quadTrans|stretch_the_corners fitToSize zoom flat360|flatten_360_video'],
+ ['Fix motion and frame rate','Remove interlacing stripes, undo film-to-TV conversion, change speed.','yadif|deinterlace kernelDeint lavDeint mcDeint dgBob admIvtc|undo_film-to-TV telecide ivtcDupeRemover decimate decimateFrame fields fieldsAlign stackField changeFps resampleFps'],
+ ['Add overlays and fades','Subtitles, logos, transitions, effects and analysis.','ass|subtitles logo|add_a_logo stillimage fadeInOut fadeTo fadeToBlack fadeFromImage fadeThrough blend analyzer printInfo avsfilter art*|artistic_effects vaapiFilters|hardware vdpauFilters|hardware ADM_videoFilters6_openGl|graphics_card'],
+ ['Open a file','Formats Avidemux can read, plus frame servers.','Asf Flv Matroska|MKV Mp4 MpegPS MpegTS Mxf OpenDml|AVI Pictures|image_sequence AvsProxy|frame_server NativeAvisynth|frame_server VapourSynth|frame_server'],
+ ['Compress video','Software and hardware video encoders.','x264|H.264 x265|H.265 av1aom|AV1 vp9 xvid4 ffMpeg2 ffMpeg4 ffMsMpeg4 ffFlv1 ffDv ffv1|lossless ffUtVideo|lossless huff|lossless jpeg png yv12|uncompressed null|discards_output nvEnc|NVIDIA ffNvEnc|NVIDIA ffVaH264|hardware ffVaHEVC|hardware ffVaAV1|hardware directVaEnc|hardware ffVTEnc|Apple_hardware'],
+ ['Save to a format','Output boxes for the finished video.','muxerMp4 muxerMp4v2 muxerMkv muxerAvi muxerFlv muxerffPS|MPEG-PS muxerffTS|MPEG-TS muxerMplex muxerRaw|no_container muxerDummy'],
+ ['Work on sound','Built-in audio processing, done per track.','time_shift resampling tempo pitch FILMCONV|film/TV_speed_change normalization|even_out_volume gain DRC|tame_loud_and_quiet 3-band_EQ channel_mixer per-channel_gain per-channel_delay channel_remap external_audio_files'],
+ ['Compress sound','Audio encoders.','faac|AAC fdk-aac|AAC aften|AC3 dcaenc|DTS lame|MP3 lavcodec opus pcm|uncompressed twolame|MP2 vorbis'],
+ ['Hear the preview','Ways to reach your speakers.','Alsa AudioCore|Mac Jack Oss PulseAudio PulseAudioSimple Sdl Win32|Windows Arts|legacy Esd|legacy'],
+ ['Automate it','Projects save as .py scripts run by TinyPy. Jobs can queue up and run one by one.','TinyPy|the_active_script_engine ADM_jobs|batch_queue_runner 720p.py dvd.py svcd.py vcd.py PSP.py check24fps.py RESTORE_SESSION|crash_recovery']
+].map(([t,d,l])=>({t,d,l:l.split(' ').map(x=>x.split('|').map(y=>y.replace(/_(?=[a-z])/g,(m,i)=>/^ADM|^RES/.test(y)?m:' ').replace('band_EQ','band EQ').replace('film/TV_','film/TV ')))}));
+$('goals').innerHTML=G.map((g,i)=>`<button data-g="${i}">${g.t}</button>`).join('');
+$('goals').onclick=e=>{const b=e.target.closest('button');if(b){S.goal=+b.dataset.g;S.q=$('q').value='';drawParts()}};
+$('q').oninput=e=>{S.q=e.target.value;drawParts()};
+function drawParts(){
+  const q=S.q.trim().toLowerCase();
+  [...$('goals').children].forEach((b,i)=>b.setAttribute('aria-pressed',!q&&i===S.goal));
+  const r=q?G.map(g=>({...g,l:g.t.toLowerCase().includes(q)?g.l:g.l.filter(x=>x.join(' ').toLowerCase().includes(q))})).filter(g=>g.l.length):[G[S.goal]];
+  $('parts').innerHTML=r.length?r.map(g=>`<div><h3>${g.t}</h3><p class="soft">${g.d}</p><div class="names">${g.l.map(x=>`<span><b>${x[0]}</b>${x[1]?': '+x[1]:''}</span>`).join('')}</div></div>`).join(''):'<p>No plugin matches that. Try a shorter word, or pick a goal above.</p>';
+}
+
+/* ---- port steps ---- */
+const P=[['Read the video','Demuxer, frame index and an FFmpeg decoder, so you can jump to any time or keyframe.'],['Build the piece list','<code>ADM_Composer</code>, <code>_SEGMENT</code> and <code>_VIDEOS</code>, with A/B markers, cut, paste, append, undo, and the keyframe check you just played with.'],['Show a preview','Play picture and sound in sync, and step one frame at a time.'],['Add filter chains','One line of video filters, one line of audio filters per track, and optional time ranges.'],['Save both ways','Copy with H.264/H.265 conversion, and re-encode with 2-pass support.'],['Save projects and queue jobs','Write projects as Python scripts, and run them with no window open.']];
+let ticks=[];try{ticks=JSON.parse(localStorage.getItem('adm-port'))||[]}catch{}
+$('steps').innerHTML=P.map((p,i)=>`<li><label><input type="checkbox" id="step${i}"${ticks[i]?' checked':''}><span><b>${i+1}. ${p[0]}</b><br><span class="soft">${p[1]}</span></span></label></li>`).join('');
+function prog(){const n=P.filter((_,i)=>$('step'+i).checked).length;$('fill').style.width=n/6*100+'%';$('count').textContent=n===6?'All 6 done. You have a working port.':n?`${n} of 6 done`:'0 of 6 done. Start with step 1.'}
+$('steps').onchange=()=>{try{localStorage.setItem('adm-port',JSON.stringify(P.map((_,i)=>$('step'+i).checked)))}catch{}prog()};
+
+function start(d){if(d&&d.segs)S={...fresh(),...d};$('q').value=S.q;draw();drawParts();prog()}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>S);
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data);
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 Goal: bring the useful parts of Avidemux's feature set to Android, as a new app rather than a code
 port. Each phase ships a working app. Start a phase only when the one before it passes on a real phone.
 
-`BUILD_PROMPT.md` covers the current phase, Phase 2. Lists of FFmpeg features and licenses below should
+`BUILD_PROMPT.md` covers the current phase, Phase 3. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
 ## Phase 1: the four basics (built)

@@ -21,6 +21,8 @@ import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.withEnd
+import app.avidmuxport.engine.withStart
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -55,6 +57,8 @@ data class EditorState(
     val message: String? = null,
     /** A second video waiting to be inserted before [frame]. */
     val clip: OpenVideo? = null,
+    /** Videos another app sent, not opened yet because that would replace the current edit. */
+    val received: List<Uri> = emptyList(),
 )
 
 @OptIn(UnstableApi::class)
@@ -101,6 +105,21 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(uri: Uri) = read(uri) { replaceVideo(it) }
+
+    /** Videos from "Open with" or Share. They wait for the user's word while there is an edit to lose. */
+    fun receive(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (hasEdits) _state.update { it.copy(received = uris) } else open(uris.first())
+    }
+
+    fun answerReceived(accept: Boolean) {
+        val uris = state.value.received
+        _state.update { it.copy(received = emptyList()) }
+        if (accept) open(uris.first())
+    }
+
+    private val hasEdits: Boolean
+        get() = state.value.run { video != null && range != 0..video.source.index.lastFrame }
 
     fun openClip(uri: Uri) = read(uri) { clip -> _state.update { it.copy(opening = null, clip = clip) } }
 
@@ -180,11 +199,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun previousKeyframe() = state.value.run { video?.source?.index?.keyframeBefore(frame) }?.let(::goTo)
     fun nextKeyframe() = state.value.run { video?.source?.index?.keyframeAfter(frame) }?.let(::goTo)
 
-    fun setStart() = _state.update { it.copy(range = it.frame..maxOf(it.frame, it.range.last)) }
-    fun setEnd() = _state.update { it.copy(range = minOf(it.frame, it.range.first)..it.frame) }
-    fun resetRange() = _state.update { s ->
-        s.video?.let { s.copy(range = 0..it.source.index.lastFrame) } ?: s
-    }
+    fun setStart() = _state.update { it.copy(range = it.range.withStart(it.frame)) }
+    fun setEnd() = _state.update { it.copy(range = it.range.withEnd(it.frame)) }
 
     private suspend fun showFrame(frame: Int) {
         try {
@@ -239,14 +255,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(clip = null) }
     }
 
-    fun savePictures(frames: IntRange) {
+    fun savePictures(frames: IntRange, format: PictureFormat) {
         val video = state.value.video ?: return
-        exports.start(ExportJob.Pictures(video.source, frames, baseName() ?: return))
-    }
-
-    fun saveCurrentFrame() {
-        pause()
-        state.value.frame.let { savePictures(it..it) }
+        exports.start(ExportJob.Pictures(video.source, frames, baseName() ?: return, format))
     }
 
     private fun baseName(): String? = state.value.video?.name?.substringBeforeLast('.')

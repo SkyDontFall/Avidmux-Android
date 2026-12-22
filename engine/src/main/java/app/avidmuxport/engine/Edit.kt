@@ -16,6 +16,9 @@ enum class Container(val label: String, val extension: String, val mimeType: Str
 
 enum class ExportMode { Copy, Reencode }
 
+/** What happens to the sound when the picture is re-encoded. */
+enum class Sound(val label: String) { Original("Keep original sound"), Aac("Convert to AAC") }
+
 /** A run of frames, first and last included. */
 data class Segment(val source: VideoSource, val frames: IntRange) {
     init {
@@ -25,8 +28,13 @@ data class Segment(val source: VideoSource, val frames: IntRange) {
     val durationUs: Long get() = source.index.endUs(frames.last) - source.index.startUs(frames.first)
 }
 
-/** What to export: segments played one after the other. [main] sets the format of the result. */
-data class Edit(val main: VideoSource, val segments: List<Segment>, val mode: ExportMode) {
+/**
+ * What to export: segments played one after the other. [main] sets the format of the result. [sound] only
+ * matters when re-encoding; a copy always keeps the sound.
+ */
+data class Edit(
+    val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Aac,
+) {
     init {
         require(segments.any { it.source == main })
     }
@@ -64,6 +72,12 @@ object Exporter {
     fun copyProblem(source: VideoSource, container: Container): String? =
         Native.copyProblem(source.handle, container.ordinal).ifEmpty { null }
 
+    /** Why re-encoding these segments cannot keep the original sound, or null if it can. Reads from the file. */
+    fun originalSoundProblem(edit: Edit, container: Container): String? = when {
+        edit.segments.any { it.source != edit.main } -> "The parts come from different videos, so their sound has to be converted to match."
+        else -> Native.soundProblem(edit.main.handle, container.ordinal).ifEmpty { null }
+    }
+
     /**
      * Writes the edit to an empty file opened for reading and writing. Blocks until finished; throws
      * [EngineException] on failure and CancellationException when [progress] returns false.
@@ -72,8 +86,9 @@ object Exporter {
         val (sources, ranges) = edit.flatten()
         when (edit.mode) {
             ExportMode.Copy -> Native.exportCopy(sources, ranges, container.ordinal, output.fd, progress)
-            ExportMode.Reencode -> 
-                Native.exportReencode(edit.main.handle, sources, ranges, container.ordinal, output.fd, progress)
+            ExportMode.Reencode -> Native.exportReencode(
+                edit.main.handle, sources, ranges, edit.sound == Sound.Original, container.ordinal, output.fd, progress,
+            )
         }
     }
 

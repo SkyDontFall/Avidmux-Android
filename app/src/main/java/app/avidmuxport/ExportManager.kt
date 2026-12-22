@@ -38,11 +38,18 @@ sealed interface ExportJob {
         override val title = "$name.${container.extension}"
     }
 
-    /** One PNG per frame. */
-    data class Pictures(val source: VideoSource, val frames: IntRange, val name: String) : ExportJob {
+    /** One picture per frame. */
+    data class Pictures(
+        val source: VideoSource, val frames: IntRange, val name: String, val format: PictureFormat = PictureFormat.Png,
+    ) : ExportJob {
         override val title =
             if (frames.count() == 1) "frame ${frames.first}" else "frames ${frames.first}–${frames.last}"
     }
+}
+
+enum class PictureFormat(val label: String, val extension: String, val mimeType: String) {
+    Png("PNG", "png", "image/png"),
+    Jpeg("JPEG", "jpg", "image/jpeg"),
 }
 
 sealed interface ExportState {
@@ -147,16 +154,19 @@ class ExportManager(private val context: Context) {
         StillDecoder(work.source).use { decoder ->
             for ((done, frame) in work.frames.withIndex()) {
                 if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
-                val name = "%s_frame%06d.png".format(Locale.ROOT, work.name, frame)
-                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, PNG)
+                val name = "%s_frame%06d.%s".format(Locale.ROOT, work.name, frame, work.format.extension)
+                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, work.format.mimeType)
                 created += uri
-                context.contentResolver.openFileDescriptor(uri, "rw")!!.use { decoder.savePng(frame, it) }
+                context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+                    if (work.format == PictureFormat.Png) decoder.savePng(frame, it) else decoder.saveJpeg(frame, it)
+                }
             }
         }
         val names = created.map { publish(it) }
-        val note = "HDR picture: it may look flat in apps that ignore its color information.".takeIf { work.source.info.isHdr }
+        val note = "HDR picture: it may look flat in apps that ignore its color information."
+            .takeIf { work.source.info.isHdr && work.format == PictureFormat.Png }
         val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
-        return ExportState.Saved(place, note, created[0], PNG)
+        return ExportState.Saved(place, note, created[0], work.format.mimeType)
     }
 
     /** Creates a file other apps cannot see until [publish]. */
@@ -181,7 +191,6 @@ class ExportManager(private val context: Context) {
 
     private companion object {
         const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        const val PNG = "image/png"
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/AvidmuxPort"
         val PICTURE_FOLDER = Environment.DIRECTORY_PICTURES + "/AvidmuxPort"
     }

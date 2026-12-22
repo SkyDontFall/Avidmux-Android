@@ -47,7 +47,10 @@ void rotatePixels(const uint8_t* src, int srcStride, int srcW, int srcH, uint8_t
 void renderRgba(const AVFrame* frame, int rotation, uint8_t* dst, int stride, int w, int h) {
     const bool side = rotation == 90 || rotation == 270;
     const int sw = side ? h : w, sh = side ? w : h;
-    SwsPtr sws = openScaler(frame, sw, sh, AV_PIX_FMT_RGBA, SWS_BILINEAR | SWS_ACCURATE_RND);
+    // At full size the picture is kept, not just looked at, so take more care with its colors.
+    const bool full = sw >= frame->width && sh >= frame->height;
+    SwsPtr sws = openScaler(frame, sw, sh, AV_PIX_FMT_RGBA,
+                            SWS_ACCURATE_RND | (full ? SWS_BICUBIC | SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP : SWS_BILINEAR));
     const int tmpStride = FFALIGN(sw * 4, 64);
     std::unique_ptr<uint8_t, decltype(&av_free)> tmp(
         static_cast<uint8_t*>(av_malloc(size_t(tmpStride) * sh + 64)), &av_free);

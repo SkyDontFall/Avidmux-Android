@@ -63,6 +63,8 @@ public:
     int decodeStart(int frame) const;
     /** Frames a stream copy may start on. */
     const std::vector<int>& copyStarts() const { return copyStarts_; }
+    /** Those of copyStarts() that can also follow another segment. */
+    const std::vector<int>& joinStarts() const { return joinStarts_; }
     /** Last kept frames for copies that stop before a keyframe or at the end of the file. */
     const std::vector<int>& copyEnds() const { return copyEnds_; }
 
@@ -83,7 +85,7 @@ private:
     ParamsPtr videoParams_;
     bool unpackBFrames_ = false, byteSeek_ = false;
     std::vector<PacketEntry> packets_;
-    std::vector<int> frames_, copyStarts_, copyEnds_;
+    std::vector<int> frames_, copyStarts_, joinStarts_, copyEnds_;
     std::unordered_map<int64_t, int> packetAt_;  // file position -> packet index
 };
 
@@ -94,6 +96,11 @@ public:
 
     /** Moves so that the next video packet is at or before the given one. */
     void seek(int packetIndex);
+    /**
+     * Leaves out video from here to the next seek where that saves reading it (MP4 and MOV). For
+     * callers that want the sound only.
+     */
+    void skipVideo();
     /** Reads one packet. index is set for video packets and -1 for others. False at the end. */
     bool next(AVPacket* pkt, int& index);
     AVFormatContext* format() const { return format_.ctx.get(); }
@@ -112,3 +119,6 @@ private:
 };
 
 BsfPtr openUnpacker(const AVStream* st);
+
+/** A packet far enough before the target that audio stored earlier in the file is not missed. */
+int readFrom(const Source& source, int targetPacket);

@@ -5,7 +5,7 @@ A small video editor for Android with four features:
 1. **Lossless trim.** Cuts without re-encoding. Cuts can only fall on keyframes, and the app shows the real start and end before you export.
 2. **Frame-exact trim.** Keeps exactly the frames you chose. Re-encodes.
 3. **Insert a clip.** Puts a second video in front of any frame, or after the end. Re-encodes.
-4. **Frame grab.** Saves the current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth.
+4. **Frame grab.** Saves the current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
 
 It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 Part 2, VP9 or AV1 video, and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. The app has no network access.
 
@@ -31,7 +31,6 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 - Some H.264 keyframes cannot start a lossless cut because later frames need earlier ones. The app then uses the previous keyframe that can.
 - If the phone cannot play a format (often MPEG-2), stepping, trimming and exporting still work with still pictures.
 - HDR previews and pictures may look flat in apps that ignore color information.
-- MP4 files have their index at the end, so they cannot play while still downloading.
 - Android 15 and newer stop background exports after 6 hours a day.
 
 ## Build
@@ -48,7 +47,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips
     ./gradlew :engine:testDebugUnitTest                   # range and snapping rules
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
     testclips/push.sh                                     # copies the clips to the phone
     adb shell am instrument -w app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner

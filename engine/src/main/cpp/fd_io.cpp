@@ -13,7 +13,13 @@ static ssize_t readAt(int fd, void* b, size_t n, int64_t at) {
 static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) {
     return fileSeek(fd, at, SEEK_SET) < 0 ? -1 : ::write(fd, b, n);
 }
+static int64_t spaceFor(int) { return -1; }
 #else
+#include <sys/statvfs.h>
+static int64_t spaceFor(int fd) {
+    struct statvfs64 s {};
+    return fstatvfs64(fd, &s) ? -1 : int64_t(s.f_bavail) * int64_t(s.f_frsize);
+}
 static int64_t fileSeek(int fd, int64_t off, int whence) { return lseek64(fd, off, whence); }
 static ssize_t readAt(int fd, void* b, size_t n, int64_t at) { return pread64(fd, b, n, at); }
 static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) {
@@ -48,8 +54,12 @@ FdIo::~FdIo() {
 
 int64_t FdIo::size() const { return fileSeek(fd_, 0, SEEK_END); }
 
+int64_t FdIo::freeSpace() const { return spaceFor(fd_); }
+
 int FdIo::read(void* self, uint8_t* buf, int size) {
     auto* io = static_cast<FdIo*>(self);
+    if (io->onRead_)
+        if (int err = io->onRead_(io->pos_)) return err;
     ssize_t n;
     do n = readAt(io->fd_, buf, size, io->pos_);
     while (n < 0 && errno == EINTR);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bitstream.h"
 
+#include <cstring>
+
 int nalLengthSize(const AVCodecParameters* par) {
     const uint8_t* e = par->extradata;
     if (par->codec_id == AV_CODEC_ID_H264 && par->extradata_size >= 7 && e[0] == 1)
@@ -46,6 +48,74 @@ void forEachNal(const uint8_t* d, int size, int lengthSize,
         while (end > start && d[end - 1] == 0) end--;
         if (end > start) f(d + start, end - start);
     }
+}
+
+bool isParameterSet(AVCodecID codec, const uint8_t* nal) {
+    const int type = codec == AV_CODEC_ID_H264 ? nal[0] & 31 : nal[0] >> 1 & 63;
+    return codec == AV_CODEC_ID_H264 ? type == 7 || type == 8 : type >= 32 && type <= 34;
+}
+
+std::vector<std::string> parameterSets(const AVCodecParameters* par) {
+    std::vector<std::string> sets;
+    auto add = [&](const uint8_t* nal, int size) {
+        if (size > 0 && isParameterSet(par->codec_id, nal))
+            sets.emplace_back(reinterpret_cast<const char*>(nal), size);
+    };
+    const uint8_t *d = par->extradata, *end = d + par->extradata_size;
+    if (!nalLengthSize(par)) {
+        forEachNal(d, par->extradata_size, 0, add);
+        return sets;
+    }
+    auto run = [&](int count) {  // NAL units with 16-bit sizes
+        for (; count > 0 && end - d >= 2; count--) {
+            const int size = d[0] << 8 | d[1];
+            d += 2;
+            if (size > end - d) return;
+            add(d, size);
+            d += size;
+        }
+    };
+    if (par->codec_id == AV_CODEC_ID_H264) {
+        d += 6;
+        run(d[-1] & 31);
+        if (d < end) d++, run(d[-1]);
+    } else {
+        d += 23;
+        for (int arrays = d[-1]; arrays > 0 && end - d >= 3; arrays--) d += 3, run(d[-2] << 8 | d[-1]);
+    }
+    return sets;
+}
+
+void rewriteNals(AVCodecID codec, AVPacket* pkt, int fromLength, int toLength, const std::vector<std::string>& sets) {
+    std::vector<uint8_t> out;
+    out.reserve(pkt->size + 1024);
+    auto put = [&](const uint8_t* nal, size_t size) {
+        if (!toLength) out.insert(out.end(), {0, 0, 0, 1});
+        else if (toLength < 4 && size >> (8 * toLength)) throw Error("This video's packets are too large for the output.");
+        for (int i = toLength - 1; i >= 0; i--) out.push_back(uint8_t(size >> (8 * i)));
+        out.insert(out.end(), nal, nal + size);
+    };
+    bool own = false, added = sets.empty();
+    forEachNal(pkt->data, pkt->size, fromLength, [&](const uint8_t* n, int) { own |= isParameterSet(codec, n); });
+    auto addSets = [&] {
+        if (!added && !own)
+            for (auto& s : sets) put(reinterpret_cast<const uint8_t*>(s.data()), s.size());
+        added = true;
+    };
+    forEachNal(pkt->data, pkt->size, fromLength, [&](const uint8_t* n, int size) {
+        // An access unit delimiter has to stay in front of everything else.
+        const int type = codec == AV_CODEC_ID_H264 ? n[0] & 31 : n[0] >> 1 & 63;
+        if (type != (codec == AV_CODEC_ID_H264 ? 9 : 35)) addSets();
+        put(n, size);
+    });
+    AVBufferRef* buffer = av_buffer_alloc(out.size() + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!buffer) throw std::bad_alloc();
+    memcpy(buffer->data, out.data(), out.size());
+    memset(buffer->data + out.size(), 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    av_buffer_unref(&pkt->buf);
+    pkt->buf = buffer;
+    pkt->data = buffer->data;
+    pkt->size = static_cast<int>(out.size());
 }
 
 /** True if this SEI NAL carries a recovery point with recovery_frame_cnt == 0. */

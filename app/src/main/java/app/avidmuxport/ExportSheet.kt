@@ -42,6 +42,7 @@ import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.MovedCut
+import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Sound
 import app.avidmuxport.engine.Timeline
@@ -66,6 +67,7 @@ fun ExportSheet(
     val main = remember(draft) { state.mainOf(segments) }
     val info = main.source.info
     val container = state.export.container ?: Container.defaultFor(info)
+    val startUs = draft.timeline.startUs(marked.first)
     OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
         Text(
             (if (draft.allMarked) "The whole edit" else "The marked part, frames ${marked.first}–${marked.last}") +
@@ -76,7 +78,8 @@ fun ExportSheet(
         ReencodeChoice(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
-            edit = remember(segments) { Edit(main.source, segments, ExportMode.Reencode) },
+            draft = draft,
+            edit = remember(draft) { Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = startUs) },
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
@@ -84,7 +87,7 @@ fun ExportSheet(
         ) {
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
-                val silent = info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
+                val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
                 Text(
                     "Parts from other videos are fitted into the frame of ${main.name} without cropping." +
                         if (silent) " Parts without sound will be silent." else "",
@@ -116,8 +119,8 @@ fun ExportSheet(
     }
 }
 
-/** [problem] says why the segments cannot be copied. */
-private class CopyCheck(val problem: String?, val risky: Boolean)
+/** [problem] says why the picture cannot be copied. */
+private class CopyCheck(val problem: String?, val risky: Boolean, val sound: List<PlannedTrack>)
 
 @Composable
 private fun CopyChoice(
@@ -125,25 +128,31 @@ private fun CopyChoice(
     onExport: (Edit) -> Unit, onGoTo: (Int) -> Unit,
 ) {
     val plan = remember(segments) { CopyPlan.of(segments) }
-    val check by produceState<CopyCheck?>(null, segments, container) {
+    val edit = remember(draft, plan) {
+        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.timeline.startUs(draft.marked.first))) }
+    }
+    val check by produceState<CopyCheck?>(null, edit, container) {
         value = null
         value = withContext(Dispatchers.IO) {
             val problem = Exporter.joinProblem(segments, container) { state.videos.getValue(it).name }
-            CopyCheck(problem, problem == null && Exporter.isRiskyJoin(segments))
+            val copied = problem == null && edit != null
+            CopyCheck(problem, copied && Exporter.isRiskyJoin(segments), if (copied) Exporter.planSound(edit, container) else emptyList())
         }
     }
     val moves = plan?.moves.orEmpty()
+    val converts = check?.sound.orEmpty().any { it.format != null }
     Choice(
         title = "Lossless",
-        description = "Does not re-encode: picture and sound are copied exactly. Can only cut at certain keyframes.",
+        description = (if (converts) "The picture is copied exactly, the sound is converted." else "Does not re-encode: picture and sound are copied exactly.") +
+            " Can only cut at certain keyframes.",
         problem = check?.problem ?: "This part has no place where the video can be cut cleanly.".takeIf { plan == null },
         ready = check != null,
         button = when (moves.size) {
-            0 -> "Export without re-encoding"
+            0 -> if (converts) "Copy picture, convert sound" else "Export without re-encoding"
             1 -> "Move 1 cut and export"
             else -> "Move ${moves.size} cuts and export"
         },
-        onClick = { plan?.let { onExport(Edit(main.source, it.segments, ExportMode.Copy)) } },
+        onClick = { edit?.let(onExport) },
     ) {
         if (plan == null) return@Choice
         if (moves.isEmpty()) Text("All cuts are clean and stay where they are.", style = MaterialTheme.typography.bodyMedium)
@@ -168,6 +177,7 @@ private fun CopyChoice(
                 if (moves.isEmpty()) "" else " instead of ${formatTime(segments.sumOf { it.durationUs })}",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
         )
+        check?.let { SoundPlanText(it.sound, draft, segments) }
         if (check?.risky == true) Warning(
             "These parts were encoded with different settings. The settings are stored inside the video, " +
                 "and some players may stop or show errors where they change.",
@@ -191,12 +201,39 @@ private fun MovedCutRow(move: MovedCut, segments: List<Segment>, timeline: Timel
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** What will happen to the sound, unless it is simply copied as it is. */
+@Composable
+private fun SoundPlanText(plan: List<PlannedTrack>, draft: Draft, segments: List<Segment>) {
+    val style = MaterialTheme.typography.bodyMedium
+    val reasons = plan.mapNotNull { it.reason }.distinct()
+    when {
+        plan.isEmpty() -> if (segments.any { it.source.info.audio.isNotEmpty() }) Warning("The result has no sound, as all audio tracks are removed.")
+        draft.sound == null && plan.all { it.format == null } -> {}
+        draft.sound == null && reasons.size == 1 && plan.all { it.reason != null } -> Text("The sound will be converted to AAC. ${reasons[0]}", style = style)
+        else -> plan.forEachIndexed { i, p -> Text(p.text(i), style = style) }
+    }
+    if (plan.any { p -> p.track.needsMeasuring(segments) }) Text("The volume of a normalized track is measured again first.", style = style)
+}
+
 @Composable
 private fun OptionsSheet(
     title: String, info: VideoInfo, container: Container, onContainer: (Container) -> Unit, onDismiss: () -> Unit,
     choices: @Composable ColumnScope.() -> Unit,
-) {
+) = Sheet(title, onDismiss) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text("File type")
+        Chips(Container.entries, container, { it.label }, onContainer)
+    }
+    if (info.otherTracks > 0) Text(
+        "Subtitles and other extra tracks in this file will not be exported.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    choices()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(onDismiss, sheetState = state) {
         Column(
@@ -205,15 +242,7 @@ private fun OptionsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Text("File type")
-                Chips(Container.entries, container, { it.label }, onContainer)
-            }
-            if (info.otherTracks > 0) Text(
-                "Subtitles and other extra tracks in this file will not be exported.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            choices()
+            content()
         }
     }
 }
@@ -231,45 +260,42 @@ private fun Warning(text: String) =
 /** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
 private class Reencoding(val codec: String, val warnings: List<String>)
 
-/** [problem] says why the original sound cannot be kept. */
-private class SoundPlan(val problem: String?)
-
 @Composable
 private fun ReencodeChoice(
-    title: String, about: String, edit: Edit, container: Container, wanted: Sound, onSound: (Sound) -> Unit,
+    title: String, about: String, draft: Draft, edit: Edit, container: Container, wanted: Sound, onSound: (Sound) -> Unit,
     onExport: (Edit) -> Unit, details: @Composable () -> Unit,
 ) {
     val plan by produceState<Reencoding?>(null, edit) {
         value = withContext(Dispatchers.Default) { Reencoding(Exporter.reencodedAs(edit.main), Exporter.reencodeWarnings(edit)) }
     }
-    val soundPlan by produceState<SoundPlan?>(null, edit, container) {
+    /** What happens to the sound if as much as possible is kept. */
+    val kept by produceState<List<PlannedTrack>?>(null, edit, container) {
         value = null
-        value = withContext(Dispatchers.IO) { SoundPlan(Exporter.originalSoundProblem(edit, container)) }
+        value = withContext(Dispatchers.IO) { Exporter.planSound(edit.copy(sound = Sound.Original), container) }
     }
-    val sound = if (soundPlan?.problem == null) wanted else Sound.Aac
-    val hasSound = edit.segments.any { it.source.info.audio.isNotEmpty() }
+    val untouched = edit.tracks == null
     var asking by remember { mutableStateOf(false) }
     val warnings = plan?.warnings.orEmpty()
-    val export = { onExport(edit.copy(sound = sound)) }
+    val export = { onExport(edit.copy(sound = wanted)) }
     Choice(
         title = title,
         description = "$about Re-encodes the picture" + plan?.let { " to ${it.codec}" }.orEmpty() +
             ", which takes longer and loses a little quality.",
         problem = null,
-        ready = plan != null && soundPlan != null,
+        ready = plan != null && kept != null,
         button = "Re-encode and export",
         onClick = { if (warnings.isEmpty()) export() else asking = true },
     ) {
         details()
-        if (hasSound) {
-            val problem = soundPlan?.problem
-            if (problem == null) {
-                Chips(Sound.entries, sound, { it.label }, onSound)
-                if (sound == Sound.Original) Text(
-                    "The original sound can only be cut between its packets, so it may start or stop up to 50 ms from the picture.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            } else Text("The sound will be converted to AAC. $problem", style = MaterialTheme.typography.bodyMedium)
+        kept?.let { sound ->
+            val copies = sound.any { it.format == null }
+            if (untouched && copies) Chips(Sound.entries, wanted, { it.label }, onSound)
+            if (!untouched || !copies || sound.any { it.format != null } && wanted == Sound.Original) SoundPlanText(sound, draft, edit.segments)
+            if (copies && (!untouched || wanted == Sound.Original)) Text(
+                (if (untouched) "The original sound" else "Copied sound") +
+                    " can only be cut between its packets, so it may start or stop up to 50 ms from the picture.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         warnings.forEach { Warning(it) }
     }

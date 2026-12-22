@@ -13,13 +13,21 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.Timeline
+import app.avidmuxport.engine.VideoSource
 
 /**
- * Plays a timeline with ExoPlayer: one playlist item per segment. Close to the edit, but not exact at the
- * cuts; still frames are the reference.
+ * Plays a timeline with ExoPlayer: one playlist item per segment. Its picture comes from the video file, its sound
+ * from the engine, as exports have it. Close to the edit, but not exact at the cuts; still frames are the reference.
  */
 @OptIn(UnstableApi::class)
 class EditPlayer(context: Context, private val listener: Listener) {
@@ -27,22 +35,27 @@ class EditPlayer(context: Context, private val listener: Listener) {
         fun uriOf(source: Footage): Uri
         fun onEnded()
         fun onUnplayable(source: Footage)
-        /** The phone cannot decode the sound of what is playing. */
-        fun onSilent(silent: Boolean)
+        /** Why playing has no sound although the edit has, or null. */
+        fun onSoundProblem(problem: String?)
     }
 
     private var timeline: Timeline? = null
+    private var sound: PlayedSound? = null
+    private val pictures = DefaultMediaSourceFactory(context)
 
     val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
         setSeekParameters(SeekParameters.EXACT)
         addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) = reportUnplayable()
+            override fun onPlayerError(error: PlaybackException) {
+                val problem = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is SoundException }
+                if (problem != null) goOnWithoutSound(problem.message!!) else reportUnplayable()
+            }
 
             override fun onTracksChanged(tracks: Tracks) {
                 // Without a decoder for the picture, ExoPlayer would play the sound alone.
                 fun missing(type: Int) = tracks.containsType(type) && !tracks.isTypeSelected(type)
                 if (missing(C.TRACK_TYPE_VIDEO)) reportUnplayable()
-                listener.onSilent(missing(C.TRACK_TYPE_AUDIO))
+                if (missing(C.TRACK_TYPE_AUDIO)) listener.onSoundProblem("This phone cannot play sound with these channels or this sample rate.")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -56,31 +69,56 @@ class EditPlayer(context: Context, private val listener: Listener) {
         listener.onUnplayable(segments[player.currentMediaItemIndex.coerceIn(segments.indices)].source)
     }
 
-    /** Gets ready to play this. Finds out early whether the phone can. */
-    fun show(timeline: Timeline) {
-        if (timeline == this.timeline) return
+    /** The picture still helps when the sound cannot be made. */
+    private fun goOnWithoutSound(problem: String) {
+        val at = frame()
+        val playing = player.playWhenReady
+        sound = null
+        load()
+        listener.onSoundProblem(problem)
+        if (playing) playFrom(at)
+    }
+
+    /** Gets ready to play this with the sound of [track], if any. Finds out early whether the phone can. */
+    fun show(timeline: Timeline, main: VideoSource, track: SoundTrack?) {
+        // The current sound may have failed; then only another edit is worth a try.
+        val wanted = track?.let { PlayedSound(Edit(main, timeline.segments, ExportMode.Reencode, tracks = listOf(it)), it) }
         this.timeline = timeline
-        player.setMediaItems(timeline.segments.map(::item))
+        sound = wanted
+        listener.onSoundProblem(null)
+        load()
+    }
+
+    private fun load() {
+        val t = timeline ?: return
+        player.setMediaSources(t.segments.indices.map { source(t, it) })
         player.prepare()
     }
 
     private fun Segment.isWhole() = frames.first == 0 && frames.last == source.index.lastFrame
 
-    private fun item(s: Segment): MediaItem {
+    /** When the first frame of this segment is due by the clock of its file, as the player counts. */
+    private fun Segment.firstFrameUs() = source.info.playerOffsetUs + source.index.startUs(frames.first)
+
+    /** Where the player's clock for this segment starts by the clock of its file. */
+    private fun Segment.clockUs() = if (isWhole()) 0 else firstFrameUs().coerceAtLeast(0)
+
+    private fun source(t: Timeline, i: Int): MediaSource {
+        val s = t.segments[i]
         val item = MediaItem.Builder().setUri(listener.uriOf(s.source))
         // A whole file needs no clipping, which not every file type supports.
         if (!s.isWhole()) {
-            val zero = s.source.info.playerOffsetUs
-            val clip = ClippingConfiguration.Builder()
-                .setStartPositionUs((zero + s.source.index.startUs(s.frames.first)).coerceAtLeast(0))
-            if (s.frames.last < s.source.index.lastFrame) clip.setEndPositionUs(zero + s.source.index.endUs(s.frames.last))
+            val clip = ClippingConfiguration.Builder().setStartPositionUs(s.clockUs())
+            if (s.frames.last < s.source.index.lastFrame) clip.setEndPositionUs(s.source.info.playerOffsetUs + s.source.index.endUs(s.frames.last))
             item.setClippingConfiguration(clip.build())
         }
-        return item.build()
+        val picture = FilteringMediaSource(pictures.createMediaSource(item.build()), C.TRACK_TYPE_VIDEO)
+        val sound = sound ?: return picture
+        return MergingMediaSource(
+            /* adjustPeriodTimeOffsets = */ true, /* clipDurations = */ false,
+            picture, sound.part(t.startUsOf(i), s.durationUs, delayUs = s.firstFrameUs() - s.clockUs()),
+        )
     }
-
-    /** What the player calls the start of this segment. */
-    private fun startOf(s: Segment): Long = if (s.isWhole()) s.source.info.playerOffsetUs else 0
 
     fun playFrom(frame: Int) {
         val t = timeline ?: return
@@ -91,6 +129,9 @@ class EditPlayer(context: Context, private val listener: Listener) {
         player.prepare()
         player.play()
     }
+
+    /** What the player calls the start of this segment. */
+    private fun startOf(s: Segment): Long = if (s.isWhole()) s.source.info.playerOffsetUs else 0
 
     fun pause() = player.pause()
 

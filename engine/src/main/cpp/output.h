@@ -5,9 +5,21 @@
 
 #include "source.h"
 
-enum class Container { Mp4, Mkv };
+/** The first two hold videos, the others sound only. */
+enum class Container { Mp4, Mkv, M4a, Mp3, Ac3, Eac3, Flac, Ogg, Wav, Mka };
 
-inline const char* muxerName(Container c) { return c == Container::Mp4 ? "mp4" : "matroska"; }
+inline const char* muxerName(Container c) {
+    constexpr const char* NAMES[] = {"mp4", "matroska", "ipod", "mp3", "ac3", "eac3", "flac", "ogg", "wav", "matroska"};
+    return NAMES[static_cast<int>(c)];
+}
+/** What users call it. */
+inline const char* label(Container c) {
+    constexpr const char* NAMES[] = {"MP4", "MKV", "M4A", "MP3", "AC3", "E-AC3", "FLAC", "OGG", "WAV", "MKA"};
+    return NAMES[static_cast<int>(c)];
+}
+inline bool isMp4(Container c) { return c == Container::Mp4 || c == Container::M4a; }
+/** Whether packets have times in the file. Without them, sound that starts late would start at once. */
+inline bool hasTimes(Container c) { return isMp4(c) || c == Container::Mkv || c == Container::Mka; }
 
 /**
  * A file being written. MP4 files get their index (the moov atom) in front of the media data, so they can

@@ -20,7 +20,8 @@ if [[ "$1" == library ]]; then
     g++ $FLAGS -fPIC -Dav_jni_set_java_vm=hostSetJavaVm -Ijni -I"$JDK/include" -I"$JDK/include/win32" -I"$JDK/include/linux" -c "$f" -o "$o" & pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done
-  g++ -shared -o "$LIBRARY/$LIB" "$OUT"/library/*.o $LIBS
+  # Not everything in the folder: a source file may be gone or have another name now.
+  g++ -shared -o "$LIBRARY/$LIB" $(ls $CPP/*.cpp jni/host_jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/library/&.o|") $LIBS
   # Where Windows finds FFmpeg's libraries.
   cygpath -w "${MINGW_PREFIX:-/usr}/bin" > $LIBRARY/path.txt 2>/dev/null || true
   exit
@@ -33,6 +34,10 @@ for f in $(ls $CPP/*.cpp | grep -v jni.cpp) "cpp/$1.cpp"; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 g++ -o "$OUT/$1" $(ls $CPP/*.cpp | grep -v jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/&.o|") "$OUT/$1.cpp.o" $LIBS
+if [[ "$1" == sound_test ]]; then
+  "$OUT/$1" | grep -- "${2:-}" | xargs -P 6 -n 1 "$OUT/$1" | sort
+  exit
+fi
 CLIPS=../../../testclips/out
 [[ "$1" == black_test ]] && CLIPS+=/black
 [[ "$1" == pair_test ]] && CLIPS+=/pairs

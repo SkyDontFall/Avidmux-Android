@@ -12,6 +12,7 @@
 
 #include "barcode.h"
 #include "decoder.h"
+#include "remux.h"
 #include "sync.h"
 #ifndef O_BINARY
 #define O_BINARY 0
@@ -34,11 +35,34 @@ inline std::vector<int> codes(const Source& s) {
     return v;
 }
 
-inline int audioTracks(const Source& s) {
-    int n = 0;
-    for (unsigned i = 0; i < s.format().ctx->nb_streams; i++)
-        n += s.format().ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;
-    return n;
+inline int audioTracks(const Source& s) { return s.soundTracks(); }
+
+/** The tracks of a video as they are, copied or converted to AAC as an edit nobody changed would do it. */
+inline std::vector<SoundTrack> tracksOf(const Source& s, bool copy = true) {
+    std::vector<SoundTrack> v;
+    for (int t = 0; const AVStream* st = s.soundStream(t); t++) {
+        SoundTrack track;
+        track.track = t;
+        track.isDefault = st->disposition & AV_DISPOSITION_DEFAULT;
+        if (!copy) {
+            const int n = st->codecpar->ch_layout.nb_channels;
+            track.codec = SoundCodec::Aac;
+            track.rate = st->codecpar->sample_rate;
+            track.channels = n <= 6 ? n : 2;
+            track.bitrate = std::clamp<int64_t>(st->codecpar->bit_rate, 96000 * track.channels, 160000 * track.channels);
+        }
+        v.push_back(track);
+    }
+    return v;
+}
+
+/** Why a video cannot be copied as it is, picture and sound. */
+inline std::string problemOf(const Source& s, const std::vector<Segment>& segments, Container c, bool exact) {
+    if (!exact)
+        if (auto p = pictureProblem(s, c); !p.empty()) return p;
+    for (auto& t : tracksOf(s))
+        if (auto p = copyProblem(t, Layout::of(segments, s.video()->time_base), c, exact); !p.empty()) return p;
+    return "";
 }
 
 /** Whether the index comes before the media data in an MP4 file. */

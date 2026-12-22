@@ -11,17 +11,27 @@ static const char* expected(const std::string& name) {
         {"size", "the resolution is 640×352 instead of 640×360"}, {"format", "the video format is HEVC instead of H264"},
         {"color", "the color matrix is bt709 instead of unknown"}, {"range", "the brightness range is full instead of limited"},
         {"depth", "the bit depth is 10 instead of 8"}, {"profile", "the video profile is Main instead of High"},
-        {"shape", "the pixel shape is"}, {"rate", "the sound's sample rate is 44100 Hz instead of 48000 Hz"},
-        {"layout", "the sound's channel layout is mono instead of stereo"}, {"sound", "the sound format is AC3 instead of AAC"},
-        {"number", "the number of audio tracks is 0 instead of 1"}, {"rotation", "the rotation is 270° instead of 0°"}};
+        {"shape", "the pixel shape is"}, {"rotation", "the rotation is 270° instead of 0°"}};
     for (auto& [key, text] : all)
         if (name.starts_with(std::string("other_") + key)) return text;
     return nullptr;
 }
 
-static std::string checkJoin(const std::string& tmp, const std::vector<Segment>& segments, Container c, bool sets, double& worst) {
+/** Why the sound cannot be copied, for the clips where only the sound does not fit. */
+static const char* expectedSound(const std::string& name) {
+    static const std::pair<const char*, const char*> all[] = {
+        {"rate", "The parts have different sound: the sound's sample rate is 44100 Hz instead of 48000 Hz."},
+        {"layout", "The parts have different sound: the sound's channel layout is mono instead of stereo."},
+        {"sound", "The parts have different sound: the sound format is AC3 instead of AAC."},
+        {"number", "Some parts have no sound and need silence."}};
+    for (auto& [key, text] : all)
+        if (name.starts_with(std::string("other_") + key)) return text;
+    return "";
+}
+
+static std::string checkJoin(const std::string& tmp, const std::vector<Segment>& segments, Container c, bool sets, bool copy, double& worst) {
     int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-    copySegments(segments, c, fd, nullptr);
+    copySegments(segments, tracksOf(*(segments[0].source->soundTracks() ? segments[0] : segments[1]).source, copy), 0, c, fd, nullptr);
     Source r(fd, nullptr);
     close(fd);
     std::vector<int> want, starts;
@@ -71,6 +81,7 @@ static bool test(const std::string& path) {
     std::string why = problem;
     const bool sets = name.find("_sets") != std::string::npos;
     if (why.empty() && needsSetsInStream(*first, *other) != sets) why = "parameter sets compared wrongly";
+    const std::string sound = expectedSound(name);
     double worst = 0;
     const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/pair_" + name;
     const std::vector<Segment> there{{first, 30, 89}, {other, 0, 99}, {first, 0, 29}, {other, 60, 99}, {first, 60, 99}};
@@ -78,13 +89,18 @@ static bool test(const std::string& path) {
     for (Container c : {Container::Mp4, Container::Mkv}) {
         for (auto* segments : {&there, &back}) {
             if (!why.empty()) break;
+            if (segments == &there) {
+                const std::string is = problemOf(*first, *segments, c, false);
+                if (is != sound) why = "wrong reason for the sound: " + is;
+                if (!why.empty()) break;
+            }
             const std::string file = tmp + (segments == &there ? "_1" : "_2") + (c == Container::Mp4 ? ".mp4" : ".mkv");
             try {
-                why = checkJoin(file, *segments, c, sets, worst);
+                why = checkJoin(file, *segments, c, sets, sound.empty(), worst);
                 // A result that changes its parameter sets on the way can be edited again.
                 if (why.empty() && sets && segments == &there) {
                     const auto again = load(file);
-                    why = checkJoin(file + ".again.mp4", {{again, 60, 159}, {first, 30, 59}, {again, 0, 89}}, Container::Mp4, true, worst);
+                    why = checkJoin(file + ".again.mp4", {{again, 60, 159}, {first, 30, 59}, {again, 0, 89}}, Container::Mp4, true, true, worst);
                     if (!why.empty()) why = "again: " + why;
                     else remove((file + ".again.mp4").c_str());
                 }
@@ -95,7 +111,8 @@ static bool test(const std::string& path) {
             else why = file.substr(file.rfind('/')) + " " + why;
         }
     }
-    printf("%s %-22s sound off by %.0f ms %s\n", why.empty() ? "ok  " : "FAIL", name.c_str(), worst * 1000, why.c_str());
+    printf("%s %-22s sound off by %.0f ms %s%s\n", why.empty() ? "ok  " : "FAIL", name.c_str(), worst * 1000,
+           sound.empty() ? "" : "converted ", why.c_str());
     return why.empty();
 }
 

@@ -13,9 +13,11 @@ import android.provider.MediaStore
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoSource
@@ -43,6 +45,12 @@ sealed interface ExportJob {
     data class Video(val edit: Edit, val container: Container, val name: String) : ExportJob {
         override val title = "$name.${container.extension}"
         override val summary = "${edit.mode} of ${edit.segments.size} segments from ${edit.segments.distinctBy { it.source }.size} videos to $container"
+    }
+
+    /** Only the audio track number [track] of the edit. */
+    data class Audio(val edit: Edit, val track: Int, val container: SoundContainer, val name: String) : ExportJob {
+        override val title = "$name.${container.extension}"
+        override val summary = "sound of ${edit.segments.size} segments to $container"
     }
 
     /** One picture per frame, numbered from [first] on. */
@@ -88,7 +96,9 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.IS_PENDING} = 1")
         }
-        for (collection in listOf(MediaStore.Video.Media.getContentUri(VOLUME), MediaStore.Images.Media.getContentUri(VOLUME))) {
+        for (collection in listOf(
+            MediaStore.Video.Media.getContentUri(VOLUME), MediaStore.Images.Media.getContentUri(VOLUME), MediaStore.Audio.Media.getContentUri(VOLUME),
+        )) {
             // Without storage permission this lists only files this app made.
             val ids = context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), pending, null)
                 ?.use { rows -> buildList { while (rows.moveToNext()) add(rows.getLong(0)) } }.orEmpty()
@@ -114,6 +124,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 cleanUp.join()
                 when (work) {
                     is ExportJob.Video -> saveVideo(work, created, progress)
+                    is ExportJob.Audio -> saveAudio(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
                 }.also { log.add("Export finished") }
             } catch (e: Exception) {
@@ -139,8 +150,8 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         cancel()
     }
 
-    /** Closes a video once no export can need it any more. */
-    fun closeWhenIdle(source: VideoSource) {
+    /** Closes a file once no export can need it any more. */
+    fun closeWhenIdle(source: AutoCloseable) {
         job?.invokeOnCompletion { source.close() } ?: source.close()
     }
 
@@ -152,11 +163,29 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         val type = work.container.mimeType
         val uri = create(MediaStore.Video.Media.getContentUri(VOLUME), VIDEO_FOLDER, work.title, type)
         created += uri
-        context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+        val report = context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
             Exporter.export(work.edit, work.container, it, progress)
         }
-        return ExportState.Saved("$VIDEO_FOLDER/${publish(uri, work.title) ?: work.title}", null, uri, type)
+        return ExportState.Saved("$VIDEO_FOLDER/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
     }
+
+    private fun saveAudio(work: ExportJob.Audio, created: MutableList<Uri>, progress: Progress): ExportState {
+        val type = work.container.mimeType
+        val uri = create(MediaStore.Audio.Media.getContentUri(VOLUME), AUDIO_FOLDER, work.title, type)
+        created += uri
+        val report = context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+            Exporter.exportSound(work.edit, work.track, it, progress)
+        }
+        return ExportState.Saved("$AUDIO_FOLDER/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
+    }
+
+    private fun ExportReport.note(): String? = buildList {
+        for ((i, level) in measured) add(
+            "Track ${i + 1} had changed and was measured again: " +
+                (level.measured?.db?.let { "its peak was ${decibels(it)}, so it got ${decibels(level.gainDb)}." } ?: "it is silent and was left alone."),
+        )
+        if (clipped > 0) add("$clipped audio samples were too loud and were cut off (clipping). Lower the volume to avoid distortion.")
+    }.joinToString("\n").ifEmpty { null }
 
     private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState {
         val count = work.frames.size
@@ -229,6 +258,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     private companion object {
         const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/AvidmuxPort"
+        val AUDIO_FOLDER = Environment.DIRECTORY_MUSIC + "/AvidmuxPort"
         val PICTURE_FOLDER = Environment.DIRECTORY_PICTURES + "/AvidmuxPort"
     }
 }

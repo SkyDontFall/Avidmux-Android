@@ -7,7 +7,6 @@
 #include <map>
 #include <mutex>
 
-#include "audio.h"
 #include "decoder.h"
 #include "render.h"
 
@@ -16,22 +15,6 @@ extern "C" {
 }
 
 namespace {
-
-int audioTracks(const Source& s) {
-    int n = 0;
-    const AVFormatContext* ctx = s.format().ctx.get();
-    for (unsigned i = 0; i < ctx->nb_streams; i++)
-        n += ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;
-    return n;
-}
-
-const AVStream* audioStream(const Source& s, int track) {
-    const AVFormatContext* ctx = s.format().ctx.get();
-    for (unsigned i = 0; i < ctx->nb_streams; i++)
-        if (ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && track-- == 0)
-            return ctx->streams[i];
-    return nullptr;
-}
 
 double seconds(const Source& s, int first, int last) {
     return (s.frameEnd(last) - s.frame(first).pts) * av_q2d(s.video()->time_base);
@@ -225,19 +208,16 @@ Target targetFor(const Source& main) {
 
 class Job {
 public:
-    Job(const Source& main, const std::vector<Segment>& segments, bool keepSound, Container container, int fd,
-        const Progress& progress)
-        : segments_(segments), main_(main), out_(fd, container, 0.05, progress), keepSound_(keepSound) {
+    Job(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
+        Container container, int fd, const Progress& progress)
+        : segments_(segments), main_(main), tracks_(tracks), start_(start), out_(fd, container, 0.05, progress) {
         for (auto& s : segments)
             if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount())
                 throw Error("The range is not valid.");
-        if (!keepSound) return;
-        for (auto& s : segments)
-            if (s.source.get() != &main) throw Error("The original sound can only be kept when all parts come from one video.");
-        if (auto problem = soundProblem(main, container); !problem.empty()) throw Error(problem);
     }
 
-    void run() {
+    /** Returns the number of clipped samples. */
+    int64_t run() {
         {
             const Segment& s = firstOf(main_, segments_);
             FrameDecoder decoder(main_, 1);
@@ -245,31 +225,21 @@ public:
         }
         for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last);
         out_.requireSpace(static_cast<int64_t>(video_->bit_rate / 8. * total_));
-        if (keepSound_) sound_ = std::make_unique<SoundCopy>(out_, std::vector{segments_[0].source}, segments_.size());
-        else openAudio();
+        sound_ = std::make_unique<SoundTracks>(out_, tracks_, Layout::of(segments_, timeBase_, start_));
         copyMetadata(mux(), main_.format().ctx.get());
         out_.start();
 
         for (auto& s : segments_) segment(s);
-        send(video_.get(), nullptr, videoStream_);
+        send(nullptr);
         if (written_ != sent_)
             throw Error("The phone's video encoder returned " + std::to_string(written_) + " of " +
                         std::to_string(sent_) + " frames, so the result would not be exact.");
-        writeAudio(clock_, true);
+        sound_->finish();
         out_.finish();
+        return sound_->clipped();
     }
 
 private:
-    struct Track {
-        AudioFormat format;
-        CodecPtr encoder;
-        AVStream* stream = nullptr;
-        std::unique_ptr<AudioReader> reader;
-        FramePtr frame;       // being filled
-        int filled = 0;
-        int64_t samples = 0;  // produced so far
-    };
-
     AVFormatContext* mux() { return out_.mux(); }
 
     /** s is a part of the main video and first its first frame. */
@@ -376,61 +346,13 @@ private:
         check(av_bsf_init(bsf), "Color information");
     }
 
-    void openAudio() {
-        // The main video's tracks; if it has none, one track in the format of the first clip that has.
-        const Source* model = &main_;
-        int count = audioTracks(main_);
-        for (size_t i = 0; !count && i < segments_.size(); i++)
-            if (audioTracks(*segments_[i].source)) model = segments_[i].source.get(), count = 1;
-        const AVCodec* codec = avcodec_find_encoder_by_name("aac");
-        if (count && !codec) throw Error("This build has no AAC encoder.");
-        for (int t = 0; t < count; t++) {
-            const AVStream* from = audioStream(*model, t);
-            Track track;
-            track.format.rate = from->codecpar->sample_rate;
-            const int* rates = nullptr;
-            int rateCount = 0;
-            avcodec_get_supported_config(nullptr, codec, AV_CODEC_CONFIG_SAMPLE_RATE, 0,
-                                         reinterpret_cast<const void**>(&rates), &rateCount);
-            if (rates && std::find(rates, rates + rateCount, track.format.rate) == rates + rateCount)
-                track.format.rate = 48000;
-            const int channels = from->codecpar->ch_layout.nb_channels;
-            av_channel_layout_default(&track.format.layout, channels >= 1 && channels <= 6 ? channels : 2);
-
-            track.encoder.reset(avcodec_alloc_context3(codec));
-            AVCodecContext* c = track.encoder.get();
-            c->sample_rate = track.format.rate;
-            c->sample_fmt = AV_SAMPLE_FMT_FLTP;
-            check(av_channel_layout_copy(&c->ch_layout, &track.format.layout), "Audio");
-            const int n = c->ch_layout.nb_channels;
-            c->bit_rate = std::clamp<int64_t>(from->codecpar->bit_rate, 96000 * n, 160000 * n);
-            c->time_base = {1, c->sample_rate};
-            if (mux()->oformat->flags & AVFMT_GLOBALHEADER) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-            check(avcodec_open2(c, codec, nullptr), "Audio encoder");
-            track.stream = avformat_new_stream(mux(), nullptr);
-            if (!track.stream) throw std::bad_alloc();
-            check(avcodec_parameters_from_context(track.stream->codecpar, c), "Audio track");
-            track.stream->time_base = c->time_base;
-            track.stream->disposition = from->disposition;
-            if (auto* lang = av_dict_get(from->metadata, "language", nullptr, 0))
-                av_dict_set(&track.stream->metadata, "language", lang->value, 0);
-            tracks_.push_back(std::move(track));
-        }
-    }
-
     void segment(const Segment& s) {
         const Source& src = *s.source;
         FrameDecoder decoder(src, 1);
         const AVRational tb = src.video()->time_base;
         const int64_t start = src.frame(s.first).pts;
-        const int have = audioTracks(src);
-        for (size_t t = 0; t < tracks_.size(); t++) {
-            const int use = have ? std::min(int(t), have - 1) : -1;
-            tracks_[t].reader = std::make_unique<AudioReader>(s, use, tracks_[t].format);
-        }
         Fitter fitter(main_, src, width_, height_, tenBit_);
         const int64_t begin = clock_;
-        if (sound_) sound_->begin(s, av_rescale_q(begin, timeBase_, {1, 1000000000}));
         for (int n = s.first; n <= s.last; n++) {
             FramePtr f = fitter.fit(decoder.get(n), matrix_, fullRange_);
 #ifndef __ANDROID__
@@ -446,74 +368,34 @@ private:
             f->sample_aspect_ratio = video_->sample_aspect_ratio;
             durations_[f->pts] = f->duration;
             sent_++;
-            send(video_.get(), f.get(), videoStream_);
-            writeAudio(clock_, false);
-            if (sound_) sound_->writeUntil(av_rescale_q(clock_, timeBase_, {1, 1000000000}));
+            send(f.get());
+            sound_->writeUntil(av_rescale_q(clock_, timeBase_, NANO));
             out_.report(clock_ * av_q2d(timeBase_) / total_);
         }
-        if (sound_) sound_->end();
     }
 
-    /** Produces audio up to a video time. */
-    void writeAudio(int64_t until, bool finish) {
-        for (auto& t : tracks_) {
-            const int64_t goal = av_rescale_q(until, timeBase_, {1, t.format.rate});
-            while (t.samples < goal) {
-                const int size = t.encoder->frame_size;
-                if (!t.frame) {
-                    t.frame = newFrame();
-                    t.frame->format = AV_SAMPLE_FMT_FLTP;
-                    t.frame->nb_samples = size;
-                    t.frame->sample_rate = t.format.rate;
-                    check(av_channel_layout_copy(&t.frame->ch_layout, &t.format.layout), "Audio");
-                    check(av_frame_get_buffer(t.frame.get(), 0), "Audio");
-                    t.frame->pts = t.samples;
-                    t.filled = 0;
-                }
-                const int n = static_cast<int>(std::min<int64_t>(size - t.filled, goal - t.samples));
-                t.reader->read(reinterpret_cast<float**>(t.frame->extended_data), t.filled, n);
-                t.filled += n;
-                t.samples += n;
-                if (t.filled == size) flushFrame(t);
-            }
-            if (finish) {
-                if (t.frame && t.filled) flushFrame(t);
-                send(t.encoder.get(), nullptr, t.stream);
-            }
-        }
-    }
-
-    void flushFrame(Track& t) {
-        t.frame->nb_samples = t.filled;
-        send(t.encoder.get(), t.frame.get(), t.stream);
-        t.frame.reset();
-    }
-
-    void send(AVCodecContext* encoder, AVFrame* frame, AVStream* stream) {
-        const bool isVideo = encoder == video_.get();
-        const char* what = isVideo ? "The video encoder stopped" : "The audio encoder stopped";
+    void send(const AVFrame* frame) {
+        const char* what = "The video encoder stopped";
         for (int err = AVERROR(EAGAIN); err == AVERROR(EAGAIN);) {
-            err = avcodec_send_frame(encoder, frame);
+            err = avcodec_send_frame(video_.get(), frame);
             if (err != AVERROR(EAGAIN)) check(err, what);
             for (;;) {
-                const int got = avcodec_receive_packet(encoder, packet_.get());
+                const int got = avcodec_receive_packet(video_.get(), packet_.get());
                 if (got == AVERROR(EAGAIN) || got == AVERROR_EOF) break;
                 check(got, what);
-                if (isVideo) {
-                    if (packet_->pts <= lastVideo_) throw Error("The phone's video encoder returned frames out of order.");
-                    lastVideo_ = packet_->pts;
-                    packet_->dts = packet_->pts;
-                    // Encoders do not pass frame lengths on, and the last one matters.
-                    if (auto it = durations_.find(packet_->pts); it != durations_.end()) {
-                        packet_->duration = it->second;
-                        durations_.erase(durations_.begin(), std::next(it));
-                    }
-                    written_++;
-                    check(av_bsf_send_packet(tagger_.get(), packet_.get()), "Color information");
-                    check(av_bsf_receive_packet(tagger_.get(), packet_.get()), "Color information");
+                if (packet_->pts <= lastVideo_) throw Error("The phone's video encoder returned frames out of order.");
+                lastVideo_ = packet_->pts;
+                packet_->dts = packet_->pts;
+                // Encoders do not pass frame lengths on, and the last one matters.
+                if (auto it = durations_.find(packet_->pts); it != durations_.end()) {
+                    packet_->duration = it->second;
+                    durations_.erase(durations_.begin(), std::next(it));
                 }
-                av_packet_rescale_ts(packet_.get(), encoder->time_base, stream->time_base);
-                packet_->stream_index = stream->index;
+                written_++;
+                check(av_bsf_send_packet(tagger_.get(), packet_.get()), "Color information");
+                check(av_bsf_receive_packet(tagger_.get(), packet_.get()), "Color information");
+                av_packet_rescale_ts(packet_.get(), video_->time_base, videoStream_->time_base);
+                packet_->stream_index = videoStream_->index;
                 out_.write(packet_.get());
             }
         }
@@ -521,14 +403,14 @@ private:
 
     const std::vector<Segment>& segments_;
     const Source& main_;
+    const std::vector<SoundTrack>& tracks_;
+    const int64_t start_;
     Output out_;
-    const bool keepSound_;
-    std::unique_ptr<SoundCopy> sound_;
+    std::unique_ptr<SoundTracks> sound_;
     CodecPtr video_;
     BsfPtr tagger_;
     bool tenBit_ = false;
     AVStream* videoStream_ = nullptr;
-    std::vector<Track> tracks_;
     PacketPtr packet_ = newPacket();
     std::map<int64_t, int64_t> durations_;
     AVRational timeBase_{};
@@ -578,7 +460,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
     return v;
 }
 
-void reencodeSegments(const Source& main, const std::vector<Segment>& segments, bool keepSound, Container container,
-                      int outFd, const Progress& progress) {
-    Job(main, segments, keepSound, container, outFd, progress).run();
+int64_t reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
+                         int64_t start, Container container, int outFd, const Progress& progress) {
+    return Job(main, segments, tracks, start, container, outFd, progress).run();
 }

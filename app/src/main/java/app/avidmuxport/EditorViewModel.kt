@@ -7,21 +7,30 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import app.avidmuxport.engine.AddedSound
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportChoices
+import app.avidmuxport.engine.ExportMode
+import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.History
+import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.Project
+import app.avidmuxport.engine.ProjectSound
 import app.avidmuxport.engine.ProjectSource
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SoundContainer
+import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.changed
 import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.whole
+import app.avidmuxport.engine.withAdded
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -50,9 +59,15 @@ data class EditorState(
     val saved: Draft? = null,
     /** Every open video that the edit, its undo steps or the clipboard use. */
     val videos: Map<Footage, OpenVideo> = emptyMap(),
+    /** Every open added audio file that the edit or its undo steps use. */
+    val sounds: Map<AddedSound, OpenSound> = emptyMap(),
+    /** The number of the audio track that playing lets the user hear. */
+    val heard: Int = 0,
     val clipboard: List<Segment> = emptyList(),
     /** 0..1 while looking for a black frame, else null. */
     val searching: Float? = null,
+    /** 0..1 while looking for the highest peak of an audio track, else null. */
+    val measuring: Float? = null,
     /** 0..1 while files are being read, else null. */
     val opening: Float? = null,
     val picture: Bitmap? = null,
@@ -61,8 +76,8 @@ data class EditorState(
     val playing: Boolean = false,
     /** Videos this phone cannot play. */
     val unplayable: Set<Footage> = emptySet(),
-    /** The phone cannot decode the sound, so playing is silent. */
-    val silentPlayback: Boolean = false,
+    /** Why playing is silent although the edit has sound, or null. */
+    val soundProblem: String? = null,
     val message: String? = null,
     val export: ExportChoices = ExportChoices(),
     /** Where the edit is saved as a project, if it is. */
@@ -70,7 +85,7 @@ data class EditorState(
     /** The edit from before the app was stopped, which the user has neither continued nor discarded yet. */
     val lastSession: Session? = null,
     val recents: List<Recent> = emptyList(),
-    /** A video of the project being opened that the user has to locate. */
+    /** A file of the project being opened that the user has to locate. */
     val missing: MissingVideo? = null,
     /** Videos waiting for the user to say whether they may replace the current edit. */
     val received: List<Uri> = emptyList(),
@@ -86,7 +101,13 @@ data class EditorState(
     }
 
     val hasUnsavedEdits: Boolean
-        get() = draft?.timeline != saved?.timeline || draft?.marked != saved?.marked
+        get() = draft?.sameEdit(saved) == false || draft?.marked != saved?.marked
+
+    /** The audio tracks of the result. */
+    val soundTracks: List<SoundTrack> get() = draft?.soundTracks(main!!.source).orEmpty()
+    val heardTrack: SoundTrack? get() = soundTracks.getOrNull(heardNumber)
+    /** [heard], or the first track if that one is gone. */
+    val heardNumber: Int get() = if (heard < soundTracks.size) heard else 0
 
     val playbackProblem: OpenVideo?
         get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable }?.let { videos[it.source] }
@@ -108,6 +129,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
     private var openJob: Job? = null
     private var searchJob: Job? = null
+    private var measureJob: Job? = null
     private var begun = false
 
     /** The picture is still the one from before playing. */
@@ -124,7 +146,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (source !in state.value.unplayable) log.add("This phone cannot play: ${source.info.summary}")
             _state.update { it.copy(unplayable = it.unplayable + source) }
         }
-        override fun onSilent(silent: Boolean) = _state.update { it.copy(silentPlayback = silent) }
+        override fun onSoundProblem(problem: String?) {
+            if (problem != null) log.add("Playing without sound: $problem")
+            _state.update { it.copy(soundProblem = problem) }
+        }
     })
     val player: Player get() = editPlayer.player
 
@@ -181,7 +206,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         _state.update {
             it.copy(
-                history = null, origin = origin, saved = saved, projectFile = file, export = export, picture = null, pictureFrame = null,
+                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, picture = null, pictureFrame = null,
             )
         }
         show(History(draft))
@@ -205,6 +230,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun whileOpening(work: suspend () -> Unit) {
         pause()
         cancelSearch()
+        cancelMeasuring()
         val before = openJob
         openJob = viewModelScope.launch {
             // It closes what it opened when it ends.
@@ -221,16 +247,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens files one after the other. Says which ones failed and returns the others. */
-    private suspend fun loadAll(uris: List<Uri>): List<Segment> {
-        val parts = mutableListOf<Segment>()
+    private suspend fun loadAll(uris: List<Uri>): List<Segment> = loadEach("a video", uris) { uri, progress -> video(uri, progress).source.whole() }
+
+    private suspend fun <T> loadEach(kind: String, uris: List<Uri>, load: suspend (Uri, (Float) -> Unit) -> T): List<T> {
+        val parts = mutableListOf<T>()
         val problems = mutableListOf<String>()
         for ((i, uri) in uris.withIndex()) {
             try {
-                parts += video(uri) { p -> _state.update { it.copy(opening = (i + p) / uris.size) } }.source.whole()
+                parts += load(uri) { p -> _state.update { it.copy(opening = (i + p) / uris.size) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log.error("Opening a video", e)
+                log.error("Opening $kind", e)
                 problems += if (uris.size == 1) explain(e) else "${loader.displayName(uri)}: ${explain(e)}"
             }
         }
@@ -246,6 +274,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 if (!it.temporary) remember(Recent(uri, it.name, isProject = false))
             }
 
+    private suspend fun sound(uri: Uri, progress: (Float) -> Unit): OpenSound =
+        state.value.sounds.values.find { it.uri == uri }
+            ?: loader.loadSound(uri, progress) { s -> _state.update { it.copy(sounds = it.sounds + (s.source to s)) } }.also {
+                log.add("Opened sound: ${it.source.tracks.joinToString { t -> t.summary }}, ${it.source.durationUs / 1000} ms")
+            }
+
     private fun remember(recent: Recent) = _state.update { it.copy(recents = store.addRecent(recent)) }
 
     fun clearRecents() {
@@ -257,56 +291,87 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         openJob?.cancel()
     }
 
-    /** Closes videos that neither the edit, nor undo and redo, nor the clipboard need. */
+    /** Closes files that neither the edit, nor undo and redo, nor the clipboard need. */
     private fun closeUnused() {
         val s = state.value
         val needed = s.history?.sources.orEmpty() + s.clipboard.map { it.source } +
             s.origin?.timeline?.segments.orEmpty().map { it.source }
         val unused = s.videos.values.filter { it.source !in needed }
-        if (unused.isEmpty()) return
-        _state.update { it.copy(videos = it.videos - unused.map { v -> v.source }.toSet()) }
+        val sounds = s.history?.sounds.orEmpty() + s.origin?.addedSounds.orEmpty()
+        val unusedSounds = s.sounds.values.filter { it.source !in sounds }
+        if (unused.isEmpty() && unusedSounds.isEmpty()) return
+        _state.update {
+            it.copy(videos = it.videos - unused.map { v -> v.source }.toSet(), sounds = it.sounds - unusedSounds.map { v -> v.source }.toSet())
+        }
         unused.forEach { close(it.source) }
+        unusedSounds.forEach { exports.closeWhenIdle(it.source) }
     }
 
     private fun close(source: VideoSource) = stills.release(source) { exports.closeWhenIdle(source) }
 
     // Projects
 
-    /** Opens every video of the project, asking for the ones that are gone or no longer the same. */
+    /** Opens every file of the project, asking for the ones that are gone or no longer the same. */
     private suspend fun openProject(project: Project, file: ProjectFile?, unsaved: Boolean) {
-        val videos = mutableListOf<OpenVideo>()
-        for ((i, wanted) in project.sources.withIndex()) {
-            var uri = Uri.parse(wanted.uri)
-            var located = false
-            while (true) {
-                var problem: String? = null
-                try {
-                    val found = video(uri) { p -> _state.update { it.copy(opening = (i + p) / project.sources.size) } }
-                    if (found.size == wanted.size && found.source.index.count == wanted.frames) {
-                        videos += found
-                        break
-                    }
-                    problem = if (!located) "${wanted.name} has changed since the project was saved."
-                    else "${found.name} is not the same video: it has " +
-                        if (found.source.index.count != wanted.frames) "${found.source.index.count} frames instead of ${wanted.frames}."
-                        else "another file size."
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    log.error("Opening a video of a project", e)
-                    problem = "${if (located) "That file" else wanted.name} could not be opened. ${explain(e)}"
+        val count = project.sources.size + project.sounds.size
+        fun progress(done: Int) = { p: Float -> _state.update { it.copy(opening = (done + p) / count) } }
+        val videos = project.sources.mapIndexed { i, wanted ->
+            find(wanted.uri, wanted.name, "video", { video(it, progress(i)) }) { found ->
+                val frames = found.source.index.count
+                when {
+                    frames != wanted.frames -> "it has $frames frames instead of ${wanted.frames}"
+                    found.size != wanted.size -> "another file size"
+                    else -> null
                 }
-                val question = MissingVideo(wanted.name, problem)
-                _state.update { it.copy(missing = question) }
-                uri = question.answer.await() ?: return
-                located = true
-                _state.update { it.copy(missing = null) }
-            }
+            } ?: return
+        }
+        val sounds = project.sounds.mapIndexed { i, wanted ->
+            find(wanted.uri, wanted.name, "audio file", { sound(it, progress(project.sources.size + i)) }) { found ->
+                when {
+                    found.source.durationUs != wanted.durationUs ->
+                        "it is ${formatTime(found.source.durationUs)} long instead of ${formatTime(wanted.durationUs)}"
+                    found.size != wanted.size -> "another file size"
+                    else -> null
+                }
+            } ?: return
         }
         val sources = videos.map { it.source }
-        val draft = project.toDraft(sources)
+        val draft = try {
+            project.toDraft(sources, sounds.map { it.source })
+        } catch (e: IllegalArgumentException) {
+            log.error("Opening a project", e)
+            return say("This project file is damaged.")
+        }
         startWith(draft, Draft(Timeline.of(sources.map { it.whole() })), draft.takeIf { !unsaved }, file, project.export)
         if (file != null) remember(Recent(file.uri, file.name, isProject = true))
+    }
+
+    /**
+     * Opens a file of a project. Asks for another one until the user chooses the right one, or gives up: then null.
+     * [difference] says what is not as it was when the project was saved.
+     */
+    private suspend fun <T> find(
+        uri: String, name: String, kind: String, open: suspend (Uri) -> Opened<T>, difference: (Opened<T>) -> String?,
+    ): Opened<T>? {
+        var place = Uri.parse(uri)
+        var located = false
+        while (true) {
+            val problem = try {
+                val found = open(place)
+                val other = difference(found) ?: return found
+                if (located) "${found.name} is not the same $kind: $other." else "$name has changed since the project was saved."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("Opening a file of a project", e)
+                "${if (located) "That file" else name} could not be opened. ${explain(e)}"
+            }
+            val question = MissingVideo(name, problem)
+            _state.update { it.copy(missing = question) }
+            place = question.answer.await() ?: return null
+            located = true
+            _state.update { it.copy(missing = null) }
+        }
     }
 
     /** Null means the user gives up on opening the project. */
@@ -316,7 +381,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun currentProject(): Project? = state.value.run {
         val draft = draft ?: return null
-        Project.of(draft, main!!.source, export) { source ->
+        val describeSound = { sound: AddedSound -> sounds.getValue(sound).run { ProjectSound(uri.toString(), name, size, source.durationUs) } }
+        Project.of(draft, main!!.source, export, describeSound) { source ->
             videos.getValue(source).run { ProjectSource(uri.toString(), name, size, source.index.count) }
         }
     }
@@ -334,11 +400,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _state.update { it.copy(projectFile = ProjectFile(target, name), saved = draft) }
                 remember(Recent(target, name, isProject = true))
-                val temporary = state.value.run { project.sources.mapNotNull { s -> videos.values.find { it.uri.toString() == s.uri && it.temporary } } }
+                val temporary = state.value.run {
+                    val uris = project.sources.map { it.uri } + project.sounds.map { it.uri }
+                    (videos.values + sounds.values).filter { it.temporary && it.uri.toString() in uris }.map { it.name }.distinct()
+                }
                 say(
                     "Saved as $name." + if (temporary.isEmpty()) "" else " Android lets this app read " +
-                        temporary.joinToString { it.name } + " only for now, because another app shared it. When you open the project " +
-                        "later, you may have to locate it. To avoid that, open the video from your files instead.",
+                        temporary.joinToString() + " only for now, because another app shared it. When you open the project " +
+                        "later, you may have to locate it. To avoid that, open the file from your files instead.",
                 )
             } catch (e: Exception) {
                 log.error("Saving a project", e)
@@ -403,22 +472,102 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun show(history: History) {
         val before = state.value.draft
+        val heard = state.value.heardTrack
         _state.update { it.copy(history = history) }
         val now = history.present
-        if (now.timeline != before?.timeline) editPlayer.show(now.timeline)
+        if (now.timeline != before?.timeline || state.value.heardTrack != heard) playNew()
         if (now.timeline != before?.timeline || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
             wantedFrame.trySend(now.timeline.sourceFrame(now.frame))
         }
     }
 
-    /** Changes the timeline. [operation] returns null if it is not possible. */
+    /** Hands the edit to the player as it is now. */
+    private fun playNew() = state.value.run { editPlayer.show(draft!!.timeline, main!!.source, heardTrack) }
+
+    /** Changes the timeline or the sound. [operation] returns null if it is not possible. */
     private fun edit(operation: (Draft) -> Draft?): Boolean {
         pause()
         val history = state.value.history ?: return false
         show(history.edit(operation(history.present) ?: return false))
         closeUnused()
         return true
+    }
+
+    // Sound
+
+    fun changeSound(change: (List<SoundTrack>) -> List<SoundTrack>) {
+        cancelMeasuring()
+        val main = state.value.main ?: return
+        val heard = state.value.heardTrack
+        pause()
+        val history = state.value.history ?: return
+        val draft = history.present.withSound(main.source, change)
+        // The track the user hears may be at another place now.
+        draft.soundTracks(main.source).indexOf(heard).let { at -> if (at >= 0) _state.update { it.copy(heard = at) } }
+        edit { draft }
+    }
+
+    /** Makes the audio tracks follow the main video again. */
+    fun resetSound() {
+        cancelMeasuring()
+        edit { it.copy(sound = null) }
+    }
+
+    /** Lets the user hear this track when playing. */
+    fun hear(track: Int) {
+        val before = state.value.heardTrack
+        _state.update { it.copy(heard = track) }
+        if (state.value.heardTrack == before) return
+        pause()
+        playNew()
+    }
+
+    /** Adds the audio tracks of these files, which start with the edited video. */
+    fun addSounds(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        whileOpening {
+            val files = loadEach("an audio file", uris) { uri, progress -> sound(uri, progress) }
+            if (files.isEmpty()) return@whileOpening
+            changeSound { tracks -> files.fold(tracks) { all, f -> all.withAdded(f.source) } }
+            val temporary = files.filter { it.temporary }
+            if (temporary.isNotEmpty() && state.value.message == null) say(
+                "Android lets this app read ${temporary.joinToString { it.name }} only for now. A saved project may ask you to locate it.",
+            )
+        }
+    }
+
+    /** Raises or lowers this track so that its highest peak in the marked part is just below the limit. */
+    fun normalize(track: Int) {
+        pause()
+        val s = state.value
+        val draft = s.draft ?: return
+        val wanted = s.soundTracks.getOrNull(track) ?: return
+        if (measureJob?.isActive == true) return
+        measureJob = viewModelScope.launch {
+            _state.update { it.copy(measuring = 0f, message = null) }
+            try {
+                val edit = draft.markedSegments.let { part ->
+                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(wanted), startUs = draft.timeline.startUs(draft.marked.first))
+                }
+                val peak = withContext(Dispatchers.Default) {
+                    Exporter.measure(edit, wanted) { value ->
+                        _state.update { it.copy(measuring = value.toFloat()) }
+                        isActive
+                    }
+                }
+                edit { it.withSound(s.main!!.source) { all -> all.changed(track) { t -> t.copy(level = Level.Normalized(peak)) } } }
+            } catch (e: EngineException) {
+                log.error("Measuring", e)
+                say(e.message!!)
+            } finally {
+                _state.update { it.copy(measuring = null) }
+            }
+        }
+    }
+
+    fun cancelMeasuring() {
+        measureJob?.cancel()
     }
 
     private fun look(operation: (Draft) -> Draft) {
@@ -572,6 +721,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_edit"))
     }
 
+    /** Saves only the audio track number [track] of this edit. */
+    fun exportSound(edit: Edit, track: Int, container: SoundContainer) {
+        exports.start(ExportJob.Audio(edit, track, container, "${baseName() ?: return}_audio"))
+    }
+
     /** Saves these frames of the edited video as pictures. */
     fun savePictures(frames: IntRange, format: PictureFormat) {
         val timeline = state.value.draft?.timeline ?: return
@@ -590,6 +744,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         editPlayer.release()
         state.value.videos.values.forEach { close(it.source) }
+        state.value.sounds.values.forEach { exports.closeWhenIdle(it.source) }
         stills.close()
     }
 }

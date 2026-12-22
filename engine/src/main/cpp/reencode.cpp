@@ -6,7 +6,6 @@
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <numeric>
 
 #include "audio.h"
 #include "decoder.h"
@@ -64,21 +63,6 @@ double unevenness(const Source& s, int first, int last) {
 AVRational pixelAspect(const Source& s) {
     AVRational a = av_guess_sample_aspect_ratio(s.format().ctx.get(), const_cast<AVStream*>(s.video()), nullptr);
     return a.num > 0 && a.den > 0 ? a : AVRational{1, 1};
-}
-
-/** The time base that expresses every source's timestamps exactly, if a reasonable one exists. */
-AVRational commonTimeBase(const std::vector<Segment>& segments) {
-    int64_t den = 1;
-    for (auto& s : segments) {
-        const AVRational tb = s.source->video()->time_base;
-        if (tb.num != 1) {
-            if (segments.size() == 1) return tb;
-            return {1, 90000};
-        }
-        den = std::lcm(den, int64_t(tb.den));
-        if (den > 1000000) return {1, 90000};
-    }
-    return {1, static_cast<int>(den)};
 }
 
 FramePtr allocate(AVPixelFormat format, int w, int h) {
@@ -241,11 +225,16 @@ Target targetFor(const Source& main) {
 
 class Job {
 public:
-    Job(const Source& main, const std::vector<Segment>& segments, Container container, int fd, const Progress& progress)
-        : segments_(segments), main_(main), out_(openOutput(fd, container)), progress_(progress) {
+    Job(const Source& main, const std::vector<Segment>& segments, bool keepSound, Container container, int fd,
+        const Progress& progress)
+        : segments_(segments), main_(main), out_(fd, container, 0.05, progress), keepSound_(keepSound) {
         for (auto& s : segments)
             if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount())
                 throw Error("The range is not valid.");
+        if (!keepSound) return;
+        for (auto& s : segments)
+            if (s.source.get() != &main) throw Error("The original sound can only be kept when all parts come from one video.");
+        if (auto problem = soundProblem(main, container); !problem.empty()) throw Error(problem);
     }
 
     void run() {
@@ -254,20 +243,20 @@ public:
             FrameDecoder decoder(main_, 1);
             openVideo(s, decoder.get(s.first));
         }
-        openAudio();
-        copyMetadata(mux(), main_.format().ctx.get());
-        check(avformat_write_header(mux(), nullptr), "Starting the output file");
-
         for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last);
+        out_.requireSpace(static_cast<int64_t>(video_->bit_rate / 8. * total_));
+        if (keepSound_) sound_ = std::make_unique<SoundCopy>(out_, std::vector{segments_[0].source}, segments_.size());
+        else openAudio();
+        copyMetadata(mux(), main_.format().ctx.get());
+        out_.start();
+
         for (auto& s : segments_) segment(s);
         send(video_.get(), nullptr, videoStream_);
         if (written_ != sent_)
             throw Error("The phone's video encoder returned " + std::to_string(written_) + " of " +
                         std::to_string(sent_) + " frames, so the result would not be exact.");
         writeAudio(clock_, true);
-        check(av_write_trailer(mux()), "Finishing the output file");
-        check(mux()->pb->error, "Writing the output file");
-        report(progress_, 1);
+        out_.finish();
     }
 
 private:
@@ -281,7 +270,7 @@ private:
         int64_t samples = 0;  // produced so far
     };
 
-    AVFormatContext* mux() { return out_.ctx.get(); }
+    AVFormatContext* mux() { return out_.mux(); }
 
     /** s is a part of the main video and first its first frame. */
     void openVideo(const Segment& s, const AVFrame* first) {
@@ -294,7 +283,9 @@ private:
         height_ = FFALIGN(par->height, 2);
         matrix_ = matrixOf(first);
         fullRange_ = isFullRange(first);
-        timeBase_ = commonTimeBase(segments_);
+        std::vector<AVRational> bases;
+        for (auto& part : segments_) bases.push_back(part.source->video()->time_base);
+        timeBase_ = commonTimeBase(bases);
         double rate = sourceBitrate(main_, s.first, s.last);
         // Older codecs need more bits than newer ones for the same quality, and phone encoders tend to
         // stay below the rate they are given, even at a constant bitrate.
@@ -331,7 +322,7 @@ private:
 #ifdef __ANDROID__
             av_dict_set(&options, "bitrate_mode", "cbr", 0);
 #else
-            av_dict_set(&options, "preset", "ultrafast", 0);
+            av_dict_set(&options, "preset", getenv("PRESET") ? getenv("PRESET") : "ultrafast", 0);
             av_dict_set(&options, "x265-params", "log-level=error", 0);
 #endif
             const int err = avcodec_open2(c.get(), codec, &options);
@@ -439,6 +430,7 @@ private:
         }
         Fitter fitter(main_, src, width_, height_, tenBit_);
         const int64_t begin = clock_;
+        if (sound_) sound_->begin(s, av_rescale_q(begin, timeBase_, {1, 1000000000}));
         for (int n = s.first; n <= s.last; n++) {
             FramePtr f = fitter.fit(decoder.get(n), matrix_, fullRange_);
 #ifndef __ANDROID__
@@ -456,8 +448,10 @@ private:
             sent_++;
             send(video_.get(), f.get(), videoStream_);
             writeAudio(clock_, false);
-            report(progress_, clock_ * av_q2d(timeBase_) / total_);
+            if (sound_) sound_->writeUntil(av_rescale_q(clock_, timeBase_, {1, 1000000000}));
+            out_.report(clock_ * av_q2d(timeBase_) / total_);
         }
+        if (sound_) sound_->end();
     }
 
     /** Produces audio up to a video time. */
@@ -520,15 +514,16 @@ private:
                 }
                 av_packet_rescale_ts(packet_.get(), encoder->time_base, stream->time_base);
                 packet_->stream_index = stream->index;
-                check(av_interleaved_write_frame(mux(), packet_.get()), "Writing the output file");
+                out_.write(packet_.get());
             }
         }
     }
 
     const std::vector<Segment>& segments_;
     const Source& main_;
-    Format out_;
-    const Progress& progress_;
+    Output out_;
+    const bool keepSound_;
+    std::unique_ptr<SoundCopy> sound_;
     CodecPtr video_;
     BsfPtr tagger_;
     bool tenBit_ = false;
@@ -583,7 +578,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
     return v;
 }
 
-void reencodeSegments(const Source& main, const std::vector<Segment>& segments, Container container, int outFd,
-                      const Progress& progress) {
-    Job(main, segments, container, outFd, progress).run();
+void reencodeSegments(const Source& main, const std::vector<Segment>& segments, bool keepSound, Container container,
+                      int outFd, const Progress& progress) {
+    Job(main, segments, keepSound, container, outFd, progress).run();
 }

@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport.engine
+
+import kotlin.math.abs
+
+/** A cut that a copy without re-encoding cannot make where it was chosen. */
+data class MovedCut(
+    /** Which of the chosen segments, and whether it is the end that moves rather than the start. */
+    val segment: Int, val isEnd: Boolean,
+    /** Source frames: the first or last one of the segment, as chosen and as possible. */
+    val chosen: Int, val possible: Int,
+) {
+    /** In frames; negative means earlier. */
+    val shift: Int get() = possible - chosen
+}
+
+/** How segments can be copied without re-encoding: [segments] is what the copy will hold. */
+data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val moves: List<MovedCut>) {
+    /** Cuts that would no longer cut anything, because the frames between them all stay. */
+    val vanished: Int get() = chosen.size - segments.size
+
+    companion object {
+        /**
+         * Moves each cut that is not clean to the nearest place that is. A single segment instead grows, so
+         * that no chosen frame is lost. Null when some segment has no clean place to start and end.
+         */
+        fun of(segments: List<Segment>): CopyPlan? {
+            val chosen = Timeline.of(segments).segments
+            val possible = chosen.mapIndexed { i, s ->
+                val index = s.source.index
+                s.copy(frames = (if (chosen.size == 1) index.snapForCopy(s.frames) else index.nearestForCopy(s.frames, after = i > 0)) ?: return null)
+            }
+            val moves = chosen.indices.flatMap { i ->
+                val from = chosen[i].frames
+                val to = possible[i].frames
+                listOf(MovedCut(i, false, from.first, to.first), MovedCut(i, true, from.last, to.last)).filter { it.shift != 0 }
+            }
+            return CopyPlan(chosen, Timeline.of(possible).segments, moves)
+        }
+
+        /** The range with the least change that can be copied and still shows some of [range]. */
+        private fun FrameIndex.nearestForCopy(range: IntRange, after: Boolean): IntRange? =
+            copyStartsAround(range.first, after).flatMap { a -> copyEndsAround(range.last).map { b -> a..b } }
+                .filter { it.first <= it.last && it.first <= range.last && it.last >= range.first }
+                // Between two equally near places, keep more.
+                .minWithOrNull(compareBy({ abs(it.first - range.first) + abs(it.last - range.last) }, { it.first - it.last }))
+    }
+}

@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,6 +38,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Engine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val APP_SOURCE = "https://github.com/SkyDontFall/Avidmux-Android"
 
@@ -81,7 +88,11 @@ fun AboutScreen(onClose: () -> Unit) {
         Column(Modifier.safeDrawingPadding()) {
             TextButton({ if (shown != null) shown = null else onClose() }) { Text("Back") }
             val file = shown
-            if (file != null) LicenseText(file) else Components { shown = it }
+            when (file) {
+                null -> Components { shown = it }
+                LOG -> LogText()
+                else -> LicenseText(file)
+            }
         }
     }
 }
@@ -94,6 +105,7 @@ private fun Components(onShow: (String) -> Unit) {
         item {
             Text("About and licenses", style = MaterialTheme.typography.titleLarge)
             Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ onShow(LOG) }) { Text("Show diagnostic log") }
         }
         items(components) { c ->
             Column(Modifier.fillMaxWidth()) {
@@ -114,6 +126,39 @@ private fun Components(onShow: (String) -> Unit) {
         item {
             Text("Library build", style = MaterialTheme.typography.titleMedium)
             Text(remember { Engine.version() }, Modifier.padding(bottom = 20.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Stands for the log where the name of a license could be. */
+private const val LOG = "log"
+
+/** Shows exactly what would be shared, so the user can decide. */
+@Composable
+private fun LogText() {
+    val context = LocalContext.current
+    val log = (context.applicationContext as App).log
+    var cleared by remember { mutableStateOf(0) }
+    val text by produceState("", cleared) { value = withContext(Dispatchers.IO) { log.text() } }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text("Diagnostic log", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Describes the phone, the kinds of video you opened and any errors. It contains no file names, places or " +
+                "pictures, and stays on this phone unless you share it.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row {
+            TextButton({
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                context.startActivity(Intent.createChooser(send, "Share log"))
+            }, enabled = text.isNotEmpty()) { Text("Share") }
+            TextButton({ log.clear(); cleared++ }) { Text("Clear") }
+        }
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(
+                text, Modifier.verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            )
         }
     }
 }

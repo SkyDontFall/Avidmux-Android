@@ -14,7 +14,9 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.Exporter
+import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoSource
 import java.io.IOException
@@ -33,16 +35,26 @@ import kotlinx.coroutines.launch
 /** Something to write to the phone's shared storage. */
 sealed interface ExportJob {
     val title: String
+    /** For the log, so without names. */
+    val summary: String
 
     data class Video(val edit: Edit, val container: Container, val name: String) : ExportJob {
         override val title = "$name.${container.extension}"
+        override val summary = "${edit.mode} of ${edit.segments.size} segments from ${edit.segments.distinctBy { it.source }.size} videos to $container"
     }
 
-    /** One PNG per frame. */
-    data class Pictures(val source: VideoSource, val frames: IntRange, val name: String) : ExportJob {
-        override val title =
-            if (frames.count() == 1) "frame ${frames.first}" else "frames ${frames.first}–${frames.last}"
+    /** One picture per frame, numbered from [first] on. */
+    data class Pictures(
+        val frames: List<SourceFrame>, val first: Int, val name: String, val format: PictureFormat = PictureFormat.Png,
+    ) : ExportJob {
+        override val title = if (frames.size == 1) "frame $first" else "frames $first–${first + frames.size - 1}"
+        override val summary = "${frames.size} pictures as $format"
     }
+}
+
+enum class PictureFormat(val label: String, val extension: String, val mimeType: String) {
+    Png("PNG", "png", "image/png"),
+    Jpeg("JPEG", "jpg", "image/jpeg"),
 }
 
 sealed interface ExportState {
@@ -54,7 +66,7 @@ sealed interface ExportState {
 }
 
 /** Runs one export at a time, independent of any screen. [ExportService] keeps the app alive meanwhile. */
-class ExportManager(private val context: Context) {
+class ExportManager(private val context: Context, private val log: DiagnosticLog) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
     val state: StateFlow<ExportState> = _state.asStateFlow()
@@ -88,6 +100,7 @@ class ExportManager(private val context: Context) {
         if (isRunning) return
         _state.value = ExportState.Running(work.title, 0f)
         stopReason = null
+        log.add("Export: ${work.summary}")
         ExportService.start(context)
         job = scope.launch {
             val created = mutableListOf<Uri>()
@@ -100,10 +113,11 @@ class ExportManager(private val context: Context) {
                 when (work) {
                     is ExportJob.Video -> saveVideo(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
-                }
+                }.also { log.add("Export finished") }
             } catch (e: Exception) {
                 // Nothing half-finished stays behind.
                 created.forEach { context.contentResolver.delete(it, null, null) }
+                log.error("Export stopped", e)
                 when (e) {
                     is CancellationException -> stopReason?.let(ExportState::Failed) ?: ExportState.Idle
                     is EngineException -> ExportState.Failed(e.message!!)
@@ -143,20 +157,33 @@ class ExportManager(private val context: Context) {
     }
 
     private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState {
-        val count = work.frames.count()
-        StillDecoder(work.source).use { decoder ->
+        val count = work.frames.size
+        var decoder: StillDecoder? = null
+        var source: Footage? = null
+        try {
             for ((done, frame) in work.frames.withIndex()) {
+                if (frame.source != source) {
+                    decoder?.close()
+                    decoder = null
+                    source = frame.source
+                    decoder = StillDecoder(frame.source as VideoSource)
+                }
                 if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
-                val name = "%s_frame%06d.png".format(Locale.ROOT, work.name, frame)
-                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, PNG)
+                val name = "%s_frame%06d.%s".format(Locale.ROOT, work.name, work.first + done, work.format.extension)
+                val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, name, work.format.mimeType)
                 created += uri
-                context.contentResolver.openFileDescriptor(uri, "rw")!!.use { decoder.savePng(frame, it) }
+                context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+                    if (work.format == PictureFormat.Png) decoder!!.savePng(frame.frame, it) else decoder!!.saveJpeg(frame.frame, it)
+                }
             }
+        } finally {
+            decoder?.close()
         }
         val names = created.map { publish(it) }
-        val note = "HDR picture: it may look flat in apps that ignore its color information.".takeIf { work.source.info.isHdr }
+        val note = "HDR picture: it may look flat in apps that ignore its color information."
+            .takeIf { work.frames.any { it.source.info.isHdr } && work.format == PictureFormat.Png }
         val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
-        return ExportState.Saved(place, note, created[0], PNG)
+        return ExportState.Saved(place, note, created[0], work.format.mimeType)
     }
 
     /** Creates a file other apps cannot see until [publish]. */
@@ -181,7 +208,6 @@ class ExportManager(private val context: Context) {
 
     private companion object {
         const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        const val PNG = "image/png"
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/AvidmuxPort"
         val PICTURE_FOLDER = Environment.DIRECTORY_PICTURES + "/AvidmuxPort"
     }

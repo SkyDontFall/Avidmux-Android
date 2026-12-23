@@ -101,8 +101,10 @@ rule below. Gain, normalize, resample and channel changes require decoding; the 
 
 | | AAC | AC3 | MP3 | Opus | FLAC | PCM |
 |---|---|---|---|---|---|---|
-| MP4 | yes | yes | yes | test | test | test |
-| MKV | yes | yes | yes | yes | yes | yes |
+| MP4 | yes | yes | yes | yes | yes | no |
+| MKV | yes | no | yes | yes | yes | yes |
+
+  Corrected after the first phone test (bug 8).
 
 - Many phones cannot decode AC3. If this one cannot, warn, but allow it.
 
@@ -199,7 +201,8 @@ from it.
   write-ups move to `BUGS_FIXED.md`.
 - Deliver a debug APK as version 0.3.0, its path, and an updated README with known limitations.
 
-**Phase 3 is done when** audio stays in sync through a multi-segment export with a shifted track.
+**Phase 3 is done when** audio stays in sync through a multi-segment export with a shifted track, and the phase check
+(milestone 11) has shown every other requirement of this file.
 
 ## Milestones (finish, verify and commit each before the next)
 

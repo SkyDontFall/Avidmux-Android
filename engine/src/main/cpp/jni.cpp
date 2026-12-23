@@ -460,12 +460,12 @@ JNI(void, readStream)(JNIEnv* env, jobject, jlong stream, jlong first, jshortArr
     });
 }
 
-/** Whether a container can hold sound of this codec, by FFmpeg's name for it. */
-JNI(jboolean, canHold)(JNIEnv* env, jobject, jint container, jstring codec) {
+/** The number of the container for sound of this codec on its own, by FFmpeg's name for it. */
+JNI(jint, soundFileFor)(JNIEnv* env, jobject, jstring codec) {
     const char* name = env->GetStringUTFChars(codec, nullptr);
     const AVCodecDescriptor* d = name ? avcodec_descriptor_get_by_name(name) : nullptr;
     if (name) env->ReleaseStringUTFChars(codec, name);
-    return d && canHold(static_cast<Container>(container), d->id);
+    return static_cast<jint>(soundFileFor(d ? d->id : AV_CODEC_ID_NONE));
 }
 
 JNI(jstring, joinProblem)(JNIEnv* env, jobject, jlong first, jlong other) {

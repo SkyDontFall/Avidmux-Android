@@ -27,6 +27,7 @@ import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.SoundCodec
+import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundFrom
 import app.avidmuxport.engine.SoundReader
 import app.avidmuxport.engine.SoundSource
@@ -327,6 +328,15 @@ class SoundScreenTest : ScreenTest() {
         assertEquals("audio/mp4", saved.mimeType)
         assertEquals("0", host.media.entries.values.single().values.getAsString(MediaStore.MediaColumns.IS_PENDING))
         read(saved, SoundSource::open).use { assertEquals(3_000_000.0, it.durationUs.toDouble(), 50_000.0) }
+    }
+
+    @Test
+    fun eachKindOfSoundHasItsFileType() {
+        val expected = mapOf(
+            "aac" to "M4A", "mp3" to "MP3", "ac3" to "AC3", "eac3" to "E-AC3", "flac" to "FLAC", "opus" to "OGG", "vorbis" to "OGG",
+            "pcm_s16le" to "WAV", "pcm_s24le" to "WAV", "pcm_s16be" to "MKA", "mp2" to "MKA", "dts" to "MKA", "unknown" to "MKA", "" to "MKA",
+        )
+        assertEquals(expected, expected.mapValues { SoundContainer.forCopyOf(it.key).label })
     }
 
     @Test

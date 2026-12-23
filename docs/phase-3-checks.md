@@ -73,7 +73,7 @@ that the check of this phase is complete, the phase check stops before its first
 
 | Requirement | Shown by |
 |---|---|
-| Copied where a file type fits, else converted; correct FLAC header | `sound_test copied_files`, `converted_files`, `SoundTracksTest.soundFiles` (P) |
+| Copied where a file type fits, else converted; correct FLAC header | `sound_test copied_files`, `converted_files`, `SoundScreenTest.eachKindOfSoundHasItsFileType`, `SoundTracksTest.soundFiles` (P) |
 | Background export into `Music/AvidmuxPort` | `SoundScreenTest.onlyTheSoundIsSaved`, `ExportTest.onlyTheSoundIsSaved` (P) |
 | Nothing left after a cancel or a killed app | `SoundScreenTest.aCancelledAudioExportLeavesNothing`, `ExportTest.cancellingASoundLeavesNothingBehind`, `startingAgainRemovesOnlyUnfinishedFiles` (P) |
 
@@ -223,7 +223,7 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | `run.sh black_test` | 3 clips | Open | Open | Open | Open |
 | `run.sh sound_test` | 14 tests | Open | Open | Open | Open |
 | `:engine:testDebugUnitTest` | 52 | Open | Open | Open | Open |
-| `:app:testDebugUnitTest` | 55 | Open | Open | Open | Open |
+| `:app:testDebugUnitTest` | 56 | Open | Open | Open | Open |
 | Engine on the phone, without `SmartCutTest`: `BlackFramesTest` 1, `CopyTest` 3, `GrabTest` 4, `IndexTest` 4, `JoinTest` 7, `ManyCutsTest` 5, `ReencodeTest` 7, `SoundTracksTest` 14, `VersionTest` 1 | 46 | Open | Open | Open | Open |
 | App on the phone: `ExportTest` 10, `PlayTest` 4, `ReceiveTest` 3, `ReopenTest` 2 | 19 | Open | Open | Open | Open |
 

@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Builds the app and both test apps, installs them, and proves that every test ran once on the phone and passed.
 
-    python testclips/phone_tests.py            ends with "ALL PASSED" and exit code 0, or with what is wrong
+    python testclips/phone_tests.py            see the exit codes below
     python testclips/phone_tests.py --list     only the tests found in the code, desktop tests too; needs no phone
+
+Exit code 0, "ALL PASSED": every test passed, with the committed code. Only this counts for a phase check.
+Exit code 2, "TESTS PASSED, COMMIT NOT PROVEN": every test passed, but some code is not committed. Useful while fixing a bug.
+Any other exit code: the last lines say what is wrong.
 
 Copy the clips first, see "Test" in README.md. $ADB can name the adb to use.
 Three lists of tests must agree: those in the code, those that Android's test runner finds without a filter, and those that ran.
@@ -115,12 +119,33 @@ def adb(*args):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8").stdout.rstrip()
+    run = subprocess.run(["git", *args], cwd=PROJECT, capture_output=True, text=True, encoding="utf-8")
+    if run.returncode:  # Its empty output would look like "nothing uncommitted".
+        sys.exit(f"git {args[0]} failed: {run.stderr.strip()}")
+    return run.stdout.rstrip()
 
 
 def state():
-    """The commit, and what is not committed. Documents do not change the tests."""
-    return git("rev-parse", "HEAD"), git("status", "--short", "--", ".", ":!*.md")
+    """The commit, what is not committed, and when each file was last written. Documents do not change the tests.
+
+    The times also show an edit that was undone again, and a second edit of a file that was already changed. Git shows neither.
+    """
+    code = ["--", ".", ":!*.md"]
+    written = {}
+    names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", *code).split("\0")
+    # The engine library goes into the apps too, but git ignores it.
+    names += [f.relative_to(PROJECT).as_posix() for f in (PROJECT / "engine/src/main/jniLibs").rglob("*.so")]
+    for name in names:
+        file = PROJECT / name
+        written[name] = file.stat().st_mtime_ns if file.exists() else None
+    return git("rev-parse", "HEAD"), git("status", "--short", *code), written
+
+
+def stop_if_changed(before, when):
+    now = state()
+    if now != before:
+        files = sorted(f for f in {**before[2], **now[2]} if before[2].get(f) != now[2].get(f))
+        sys.exit(f"\nNOT PROVEN: THE CODE CHANGED {when}: {', '.join(files) or 'other commit or git status'}")
 
 
 def build():
@@ -144,7 +169,7 @@ def install():
         built = hashlib.sha256((PROJECT / apk).read_bytes()).hexdigest()
         said = "" if hash_on_phone(package) == built else adb("install", "-r", "-t", str(PROJECT / apk))
         on_phone = hash_on_phone(package)
-        print(f"{package}: {built[:16]} {'on the phone' if on_phone == built else 'NOT on the phone'}")
+        print(f"{package}: {built} {'on the phone' if on_phone == built else 'NOT on the phone'}")
         if on_phone != built:
             found.append(f"OLD APP {package}: {said[-300:]}")
     return found
@@ -165,6 +190,7 @@ def main():
     print(f"Commit {before[0]}, uncommitted except documents: {before[1] or 'nothing'}")
     print(f"Phone {adb('shell', 'getprop', 'ro.product.model')}, Android {adb('shell', 'getprop', 'ro.build.version.release')}")
     build()
+    stop_if_changed(before, "during the build. No test was run")
     print("Built from this code:")
     wrong = install()
     print(*wrong, sep="\n")
@@ -172,6 +198,7 @@ def main():
         sys.exit("No test was run.")
     logs = Path(tempfile.mkdtemp(prefix="avidmux-phone-"))
     for app, folder, experiment in SUITES:
+        stop_if_changed(before, f"before the tests of {app}")
         in_code = tests_in_folder(folder)
         left_out = [t for t in in_code if experiment and t.startswith(experiment + "#")]
         expected = [t for t in in_code if t not in left_out]
@@ -195,15 +222,16 @@ def main():
         for t in left_out:
             print(f"  left out: {t}")
         wrong += here
-    if state() != before:
-        wrong.append("THE CODE CHANGED during the tests")
-        print(wrong[-1])
     print(f"\nThe three lists in full: {logs}")
+    stop_if_changed(before, "during the tests")
     if wrong:
         print(f"NOT PROVEN: {len(wrong)} problems")
-    else:
-        print("ALL PASSED" + (", but this proves no commit: some code is not committed" if before[1] else ""))
-    return 1 if wrong else 0
+        return 1
+    if before[1]:
+        print("TESTS PASSED, COMMIT NOT PROVEN: some code is not committed")
+        return 2
+    print("ALL PASSED")
+    return 0
 
 
 if __name__ == "__main__":

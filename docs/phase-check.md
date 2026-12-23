@@ -125,10 +125,12 @@ stops with a message. Then extend the script or write the test in the usual form
   gives two results, or one that was not asked for, counts as failed. "Not applicable" is not a skipped test: that clip has
   nothing which the test could check. But it can hide a gap. For each such clip, the check report names the requirement that is not
   checked with it, and the other test that covers it. If none does, add a manual check.
-- **Phone tests:** run `python testclips/phone_tests.py`. The last line must be `ALL PASSED` and nothing more. `adb shell am instrument` alone proves
+- **Phone tests:** run `python testclips/phone_tests.py`. It must end with `ALL PASSED` and exit code 0. `TESTS PASSED, COMMIT NOT PROVEN`
+  (exit code 2) means that code is not committed. It helps while fixing a bug, but never counts for the END CONDITIONS. `adb shell am instrument` alone proves
   little: it ends with exit code 0 even if tests fail, and its `OK (n tests)` does not say which tests ran. The script first
   builds the app and both test apps, installs those that the phone does not have, and compares their hashes with the files on the phone.
-  It stops if they differ. If code is not committed or changes during the tests, it says so, and the result proves no commit. Then, for
+  It stops if they differ. It also stops if a file of the code was written after the start, even if the edit was undone: it checks this
+  after the build, before each test app and at the end. So do not edit code while it runs. Documents can be edited. Then, for
   each of the two test apps:
   - the tests in the code are exactly those that Android's test runner finds without a filter. The two lists are made independently, so
     a test that only one of them misses is reported. A test that both miss is one that the runner cannot run at all. That is a mistake in
@@ -137,7 +139,7 @@ stops with a message. Then extend the script or write the test in the usual form
     (`assume`). Tests that did not run, did not finish, ran twice or belong to another app are reported one by one;
   - the output has `OK (n tests)` with the expected number.
 
-  Copy all that it prints into the check report: the commit, the hashes, the phone, the number of tests in each of the three lists, and
+  Copy all that it prints into the check report: the commit, the full hashes, the phone, the number of tests in each of the three lists, and
   the tests that it left out. It names the folder with the lists in full. Keep that folder until the phase is done.
 - **Experiments,** such as `SmartCutTest` and `smart_test`, run in a command of their own, as `README.md` shows. Name each test
   that was filtered out in the check report, in a row of its own. An experiment's result is recorded, but it does not decide anything.

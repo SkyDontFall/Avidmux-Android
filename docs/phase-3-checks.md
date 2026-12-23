@@ -204,7 +204,7 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | Phone, Android version | Open |
 | Desktop FFmpeg (`libavcodec`) | Open |
 | `git status --short` before the loop | Open |
-| Clips: `make.py --check` | Open |
+| Clips: `make.py --check`, and those on the phone the same, both from `phone_tests.py` | Open |
 | Engine library for the desktop: when built, from which commit | Open |
 | FFmpeg for the phone not older than its build script and patches | Open |
 | Commit and hashes of the app and test apps that `phone_tests.py` built and found on the phone | Open |
@@ -237,6 +237,26 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | Landscape list: 16 rows | Open |
 | Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Open |
 | Conflicts between documents | Open |
+
+### What is known about the phone's FFmpeg
+
+`phone_tests.py` compares file times: the libraries are newer than `build.sh` and its patch. **Limit:** this does not prove which
+script and patch made them. A script or patch whose time was set back would not be noticed. Other evidence, read from the six
+libraries on 23 December 2026, for `build.sh` and the patch as in commit `1a25454`:
+
+- each has the configure line of FFmpeg inside, with the same options and lists of formats, codecs, parsers and filters as `build.sh`;
+- `libavcodec.so` has the messages about "stride" and "slice height" that only the patch adds.
+
+This holds only for these files:
+
+| Library | SHA-256 |
+|---|---|
+| `libavcodec.so` | `bfac0100f8a430c0d19a65a77f981e2783e8ab6f9f582701f4d984a7b15994b3` |
+| `libavfilter.so` | `029fcda48f0e4655e67585bd35e19fa9d27356990b5114add2df1d827c57d789` |
+| `libavformat.so` | `0737f4e55b190bb2d292c8c6d6262fa35342c4eed02a2eba220e9ed15f501380` |
+| `libavutil.so` | `db0ee6717de156d76c042838220596494700ee8d3e4d3d831b55db832fb74326` |
+| `libswresample.so` | `68b022039e117797385f77d128d9f141ac2c74fba85bf321612f3a98ca626781` |
+| `libswscale.so` | `74cae312410a75149cdd71c0902db8f2b3e0d0f5b1aaf7cc6b4be5f869a03c3f` |
 
 ## What "Not applicable" leaves out
 

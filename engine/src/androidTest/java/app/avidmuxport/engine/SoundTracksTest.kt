@@ -57,26 +57,29 @@ class SoundTracksTest {
     private fun manySegments(mode: ExportMode) {
         Clips.open("pairs/h264_first.mp4").use { a ->
             Clips.open("pairs/h264_same.mp4").use { b ->
-                for (shift in listOf(0, 300, -450)) for (container in Container.entries) {
-                    val name = "$mode, ${container.label}, $shift ms"
-                    val segments = many(a, b, mode == ExportMode.Copy, shift != 0)
+                // Re-encoding converts the sound if it comes from several videos, so copied sound needs a run with one.
+                val runs = if (mode == ExportMode.Copy) listOf(b) else listOf(b, a)
+                for (second in runs) for (shift in listOf(0, 300, -450)) for (container in Container.entries) {
+                    val name = "$mode, ${if (second === a) "one video" else "two videos"}, ${container.label}, $shift ms"
+                    val copies = mode == ExportMode.Copy || second === a
+                    val segments = many(a, second, mode == ExportMode.Copy, shift != 0)
                     val moved = own.copy(shiftMs = shift)
                     val edit = Edit(a, segments, mode, tracks = listOf(moved, moved.copy(encoding = aac), own))
-                    assertEquals(name, listOf(true, false, true), edit.isCopied(container))
+                    assertEquals(name, listOf(copies, false, copies), edit.isCopied(container))
                     exported(edit, container) { out, file ->
                         assertEquals("$name frames", segments.flatMap { s -> s.frames.map { if (s.source == b) it + 1000 else it } }, out.codes(0..out.index.lastFrame))
                         if (mode == ExportMode.Copy) assertArrayEquals("$name packets", packets(segments), Native.videoPacketHashes(out.handle, 0, out.index.lastFrame))
                         val known = listOf(a, b).flatMap { Native.audioPacketHashes(it.handle, 0).asList() }.toSet()
-                        assertTrue("$name: copied sound was changed", Native.audioPacketHashes(out.handle, 0).all { it in known })
+                        if (copies) assertTrue("$name: copied sound was changed", Native.audioPacketHashes(out.handle, 0).all { it in known })
                         val by = shift / 1e3
-                        val copied = checkBeeps("$name copied", segments, beepsIn(out.sound(0), RATE), 0.05, by)
+                        val copied = checkBeeps("$name copied", segments, beepsIn(out.sound(0), RATE), if (copies) 0.05 else 0.005, by)
                         val converted = checkBeeps("$name converted", segments, beepsIn(out.sound(1), RATE), 0.005, by)
-                        checkBeeps("$name not shifted", segments, beepsIn(out.sound(2), RATE), 0.05)
+                        checkBeeps("$name not shifted", segments, beepsIn(out.sound(2), RATE), if (copies) 0.05 else 0.005)
                         val phone = (0..1).map { checkBeeps("$name, phone's decoder, track $it", segments, phoneSound(file, it).beeps, 0.05, by) }
                         val times = phoneDecodes(file)
                         assertEquals("$name: frames from the phone's decoder", out.index.count, times.size)
                         assertEquals("$name: order", times.sorted(), times)
-                        println("$name: copied ${ms(copied)}, converted ${ms(converted)}; by the phone's decoder ${ms(phone[0])}, ${ms(phone[1])}")
+                        println("$name: ${if (copies) "copied" else "converted too"} ${ms(copied)}, converted ${ms(converted)}; by the phone's decoder ${ms(phone[0])}, ${ms(phone[1])}")
                     }
                 }
             }
@@ -156,24 +159,24 @@ class SoundTracksTest {
         }
     }
 
-    /** Not a requirement, but what decides whether the app may offer them: other kinds of sound in MP4. */
+    /** Not a requirement, but what decides whether the app may offer them: the other kinds of sound. */
     @Test
-    fun whatThisPhoneReadsFromMp4() {
+    fun whatThisPhoneReadsOfTheOthers() {
         Clips.open("h264_bf.mp4").use { source ->
             val edit = Edit(source, listOf(source.whole()), ExportMode.Copy, tracks = listOf(own))
-            for (codec in SoundCodec.entries - Exporter.codecsFor(Container.Mp4).toSet()) {
+            for (container in Container.entries) for (codec in SoundCodec.entries - Exporter.codecsFor(container).toSet()) {
                 val track = own.copy(encoding = Encoding(codec))
                 val plan = PlannedTrack(track, source.info.audio[0], track.formatFor(source.info.audio[0]))
-                val file = File.createTempFile("out", ".mp4", cache)
+                val file = File.createTempFile("out", "." + container.extension, cache)
                 val result = runCatching {
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { fd ->
-                        edit.flat(listOf(plan)).run { Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, Container.Mp4.ordinal, fd.fd, null) }
+                        edit.flat(listOf(plan)).run { Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, container.ordinal, fd.fd, null) }
                     }
                     val phone = phoneSound(file)
                     "${phone.mime}, " + (phone.samples?.let { "worst error " + ms(checkBeeps(codec.label, edit.segments, phone.beeps, 0.05)) } ?: "no decoder")
                 }
                 file.delete()
-                println("${codec.label} in MP4: ${result.getOrElse { "FAILS: $it" }}")
+                println("${codec.label} in ${container.label}: ${result.getOrElse { "FAILS: $it" }}")
             }
         }
     }
@@ -382,7 +385,7 @@ class SoundTracksTest {
 
     // Sound alone
 
-    /** Every kind of file opens in Android's reader and has the right length. */
+    /** Every kind of file has the right length and opens in Android's reader, except those the app warns about. */
     @Test
     fun soundFiles() {
         Clips.open("h264_bf.mp4").use { source ->
@@ -390,6 +393,10 @@ class SoundTracksTest {
             fun check(name: String, edit: Edit) = soundFile(edit, 0) { file ->
                 val length = edit.durationUs / 1e6
                 Clips.openSound(file).use { assertEquals("$name length", length, it.durationUs / 1e6, 0.06) }
+                if (!Exporter.planSoundFile(edit, 0).second.opensInAndroid) {
+                    println("$name: not for Android's reader, which says ${runCatching { phoneSound(file) }.exceptionOrNull()}")
+                    return@soundFile
+                }
                 val phone = phoneSound(file)
                 if (phone.durationUs > 0) assertEquals("$name length for Android", length, phone.durationUs / 1e6, 0.1)
                 val samples = phone.samples

@@ -647,7 +647,7 @@ std::string copiedFiles() {
             require(c == types.at(name), std::string("would become ") + label(c));
             SoundTrack t = copied();
             t.file = file;
-            for (double start : {0., 1.62}) {
+            for (double start : {0., 1.32, 1.62}) {
                 const auto layout = Layout::of({{s, 0, 99}}, NANO, std::llrint(start * 1e9));
                 if (auto p = copyProblem(t, layout, c, false); !p.empty()) throw Error(p);
                 std::string path;
@@ -658,7 +658,7 @@ std::string copiedFiles() {
                 for (double k = std::ceil(start); k < start + 4; k++) e.beeps.push_back(k - start + hiddenDelay(name));
                 // The headers of these say exactly where the sound starts.
                 const double worst = compare(e, beepsOf(d), c == Container::Mp3 || name == std::string("beep.ogg") ? 0.002 : 0.05, 3000);
-                checkEnd(d, 4, 0.1);
+                checkEnd(d, 4, c == Container::Wav ? 0.05 : 0.1);
                 if (c == Container::Flac) checkFlac(path, int64_t(d.ch[0].size()));
                 notes += std::string(" ") + name + " " + ms(worst);
                 f.reset();

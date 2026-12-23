@@ -165,9 +165,13 @@ class SoundScreenTest : ScreenTest() {
         tap("Automatic (AAC)")
         tap("FLAC")
         shows("Converted to FLAC, stereo, 48 kHz, 16-bit.")
-        shows("FLAC is only offered in MKV and audio files.")
+        screen.onNodeWithText("is only offered in", substring = true).assertDoesNotExist()
         picture("audio_settings")
+        // What Android finds in each kind of file, see SoundTracksTest.
+        model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Pcm)) } }
+        shows("PCM is only offered in MKV and audio files.")
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Ac3), channels = Channels.Mix(1)) } }
+        shows("AC3 is only offered in MP4 and audio files.")
         screen.waitForIdle()
         screen.activity.onBackPressedDispatcher.onBackPressed()
         val edit = Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound)
@@ -293,6 +297,22 @@ class SoundScreenTest : ScreenTest() {
         assertEquals("audio/mp4", saved.mimeType)
         assertEquals("0", host.media.entries.values.single().values.getAsString(MediaStore.MediaColumns.IS_PENDING))
         read(saved, SoundSource::open).use { assertEquals(3_000_000.0, it.durationUs.toDouble(), 50_000.0) }
+    }
+
+    @Test
+    fun filesThatAndroidCannotOpenAreAnnounced() {
+        open("h264_bf.mp4")
+        openAudio()
+        press("More for track 1")
+        tap("Save as audio file…")
+        waitFor("planned") { screen.onAllNodesWithText("M4A file", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithText("Android itself", substring = true).assertDoesNotExist()
+        screen.onNodeWithText("Cancel").performClick()
+        model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Ac3)) } }
+        press("More for track 1")
+        tap("Save as audio file…")
+        waitFor("planned") { screen.onAllNodesWithText("AC3 file", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shows("Android itself may not open AC3 files.")
     }
 
     @Test

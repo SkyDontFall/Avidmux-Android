@@ -22,6 +22,9 @@ None.
 - [5](BUGS_FIXED.md#5-the-app-crashes-and-loses-the-export-when-many-have-the-same-name). The app crashes and loses the export when many have the same name
 - [6](BUGS_FIXED.md#6-joined-h264-videos-in-mp4-have-the-tag-avc1-not-avc3). Joined H.264 videos in MP4 have the tag `avc1`, not `avc3`
 - [7](BUGS_FIXED.md#7-in-landscape-some-channels-cannot-be-reached-when-choosing-each-one). In landscape, some channels cannot be reached when choosing each one
+- [8](BUGS_FIXED.md#8-the-app-offers-ac3-in-mkv-which-android-cannot-read-and-leaves-out-opus-and-flac-in-mp4-which-it-can). The app offers AC3 in MKV, which Android cannot read, and leaves out Opus and FLAC in MP4, which it can
+- [9](BUGS_FIXED.md#9-the-app-does-not-say-that-android-cannot-open-ac3-and-e-ac3-files). The app does not say that Android cannot open AC3 and E-AC3 files
+- [10](BUGS_FIXED.md#10-a-wav-file-saved-without-conversion-can-be-over-01-s-too-long). A WAV file saved without conversion can be over 0.1 s too long
 
 Before this list began, without a number (see the
 [table](BUGS_FIXED.md#fixed-before-this-list-began)):

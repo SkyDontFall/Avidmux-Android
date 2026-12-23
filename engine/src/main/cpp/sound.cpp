@@ -6,6 +6,11 @@
 
 #include "output.h"
 
+extern "C" {
+#include <libavutil/avstring.h>
+#include <libavutil/opt.h>
+}
+
 int64_t packetLength(const AVStream* st, const AVPacket* pkt) {
     // Containers round durations and shorten the one of a padded last packet, so the codec's own length counts
     // unless the file states a longer one (HE-AAC).
@@ -177,6 +182,10 @@ Format SoundFile::open() const {
     if (err == AVERROR_INVALIDDATA) throw Error("This is not an audio file this app can read, or it is damaged.");
     check(err, "Opening the file");
     f.ctx.reset(ctx);
+    // PCM can be cut anywhere, but FFmpeg reads up to 0.1 s of a WAV file at a time, and copies consist of whole packets.
+    if (const AVCodecParameters* par = ctx->nb_streams ? ctx->streams[0]->codecpar : nullptr;
+        par && av_match_name("wav", ctx->iformat->name) && av_get_exact_bits_per_sample(par->codec_id) > 0 && par->block_align > 0)
+        av_opt_set_int(ctx->priv_data, "max_size", std::max<int64_t>(1024, int64_t(par->sample_rate) / 50 * par->block_align), 0);
     check(avformat_find_stream_info(ctx, nullptr), "Reading the file");
     int found = 0;
     for (unsigned i = 0; i < ctx->nb_streams; i++) {

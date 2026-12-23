@@ -279,7 +279,8 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
         }
     }
     if (codec != null) {
-        if (codec !in Exporter.codecsFor(Container.Mp4)) Small("${codec.label} is only offered in MKV and audio files.")
+        val videos = Container.entries.filter { codec in Exporter.codecsFor(it) }
+        if (videos.size < Container.entries.size) Small("${codec.label} is only offered in ${videos.joinToString { it.label }} and audio files.")
         val playable by produceState(true, codec) { value = withContext(Dispatchers.Default) { canPlay(codec) } }
         if (!playable) Text(
             "This phone cannot decode ${codec.label}. Many other phones cannot either, so the result may be silent there.",
@@ -432,6 +433,10 @@ private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave:
                 Text((if (draft.allMarked) "The whole edit" else "The marked part") + ", ${formatTime(edit.durationUs)}, to Music/AvidmuxPort.")
                 plan?.exceptionOrNull()?.let { Text(it.message!!, color = MaterialTheme.colorScheme.error) }
                 if (planned != null) Text("${file!!.label} file, ${planned.text(null)}")
+                if (file?.opensInAndroid == false) Text(
+                    "Android itself may not open ${file.label} files. Players with a reader of their own can.",
+                    color = MaterialTheme.colorScheme.error,
+                )
                 Small("To save it in another format, choose that in the settings of the track.")
             }
         },

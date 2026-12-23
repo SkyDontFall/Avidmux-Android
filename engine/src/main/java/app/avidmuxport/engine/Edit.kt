@@ -89,6 +89,9 @@ enum class SoundContainer(val label: String, val extension: String, val mimeType
 
     internal val number get() = Container.entries.size + ordinal
 
+    /** Android has no reader for these, whoever made them. Some players bring their own. */
+    val opensInAndroid get() = this != Ac3 && this != Eac3
+
     companion object {
         /** The usual file for sound of this kind, by FFmpeg's name for it. */
         fun forCopyOf(codec: String): SoundContainer = when {
@@ -146,10 +149,10 @@ object Exporter {
         return sources.any { Native.needsSetsInStream(sources[0].handle, it.handle) }
     }
 
-    /** Which kinds of sound to offer in this container. */
-    fun codecsFor(container: Container): List<SoundCodec> = when (container) {
-        Container.Mp4 -> listOf(SoundCodec.Aac, SoundCodec.Ac3, SoundCodec.Mp3)
-        Container.Mkv -> SoundCodec.entries
+    /** Which kinds of sound to offer in this container: those that Android's own reader finds there. */
+    fun codecsFor(container: Container): List<SoundCodec> = SoundCodec.entries - when (container) {
+        Container.Mp4 -> SoundCodec.Pcm
+        Container.Mkv -> SoundCodec.Ac3
     }
 
     /** What [export] will do to the sound. Show it before. Reads a little of the files. */

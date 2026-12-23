@@ -93,6 +93,39 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** The dialog's content was a plain column. It scrolls now, as does that of "Save as audio file".
 - **Test:** `SoundScreenTest.landscape`
 
+## Found in the phase check of Phase 3
+
+### 8. The app offers AC3 in MKV, which Android cannot read, and leaves out Opus and FLAC in MP4, which it can
+
+- **Status:** fixed
+- **Requirement:** "Offer a codec only in containers where it passes the test": Android's reader finds the track, and the
+  phone's decoder reads it if it has one. The brief's table is to be corrected by the result.
+- **Steps:** Set a track to AC3 and export as MKV. Open the file with Android's `MediaExtractor`.
+- **Expected:** Android finds the audio track.
+- **Actual:** It finds none, with 1, 2 and 6 channels. In MP4, Opus and FLAC pass but were not offered; PCM fails and was not.
+- **Cause:** The offer followed the brief's first table. Android's reader for Matroska does not know AC3, and its MP4 reader does not know PCM. `Exporter.codecsFor` now follows the test, and the audio sheet says where a format is offered.
+- **Test:** `SoundTracksTest.everyOfferedKindOfSound`, `whatThisPhoneReadsOfTheOthers` (phone), `SoundScreenTest.soundIsConvertedWhileThePictureIsCopied`
+
+### 9. The app does not say that Android cannot open AC3 and E-AC3 files
+
+- **Status:** fixed
+- **Requirement:** Files with only the sound open in Android's reader. AC3 and E-AC3 are saved to files of their own.
+- **Steps:** Save a track as an AC3 file. Open it with Android's `MediaExtractor`.
+- **Expected:** It opens, or the app says beforehand that it may not.
+- **Actual:** "Failed to instantiate extractor", as with any file of this kind, also those made by FFmpeg. The app says nothing.
+- **Cause:** Android has no reader for these files. The user decided to keep them and have the app warn. It does so before saving (`SoundContainer.opensInAndroid`). The phone test checks these files with FFmpeg only.
+- **Test:** `SoundScreenTest.filesThatAndroidCannotOpenAreAnnounced`, `SoundTracksTest.soundFiles` (phone)
+
+### 10. A WAV file saved without conversion can be over 0.1 s too long
+
+- **Status:** fixed
+- **Requirement:** Copied sound: every track ends with the picture, within one packet. Files with only the sound have the right length.
+- **Steps:** Add a WAV file, mark a part of 3.56 s that begins at 1.32 s, and save the added track as an audio file.
+- **Expected:** About 3.56 s.
+- **Actual:** 3.67 s.
+- **Cause:** FFmpeg reads WAV files in pieces of 85 ms here, and copies consist of whole pieces. WAV files are now read in pieces of 20 ms (`SoundFile::open`).
+- **Test:** `SoundTracksTest.soundFiles` (phone), `sound_test copied_files`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

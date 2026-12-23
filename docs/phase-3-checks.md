@@ -3,7 +3,9 @@
 The requirements are those of the Phase 3 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the
 others run on the desktop. `sound_test` is the engine's desktop test, with the part of it that applies. Results are at the end.
 
-**Status: none of the tests marked (P) has run yet, as no phone was connected.** They compile. The phase is not done until they pass.
+**Status: built, phone check open.** The phone check has begun. It found bugs 8 to 13 ([BUGS_FIXED.md](../BUGS_FIXED.md)), which are
+fixed. Which tests marked (P) passed in that run was not written down, so all of them count as open here. The phase is not done until one full round
+on the phone passes without new bugs, and until then Phase 4 does not start.
 
 ## What existed already
 
@@ -59,7 +61,7 @@ others run on the desktop. `sound_test` is the engine's desktop test, with the p
 |---|---|
 | Picture copied, sound converted | `sound_test codecs` and `many_copied` (packet hashes), `SoundScreenTest.soundIsConvertedWhileThePictureIsCopied`, `SoundTracksTest` (P) |
 | Every offered codec and container | `sound_test codecs`, `SoundTracksTest.everyOfferedKindOfSound` (P) |
-| Opus, FLAC and PCM in MP4 | Pass on the desktop. Not offered until `SoundTracksTest.whatThisPhoneReadsFromMp4` (P) says whether Android reads them |
+| Offered only where Android's reader finds it: no PCM in MP4, no AC3 in MKV (bug 8) | `SoundTracksTest.everyOfferedKindOfSound`, `whatThisPhoneReadsOfTheOthers` (P) |
 | Conversions are shown with the reason before the export | `SoundScreenTest.theExportSheetSaysWhatHappensToEachTrack`, `ExportingTest.theSoundIsKeptUnlessThereIsAReason` |
 | Joins where only the sound differs | `pair_test`, `ExportingTest.whenOnlyTheSoundDiffersThePictureIsStillCopied`, `JoinTest.ifOnlyTheSoundDiffersItIsConverted` (P) |
 
@@ -87,23 +89,34 @@ others run on the desktop. `sound_test` is the engine's desktop test, with the p
 
 ## By hand, on the phone
 
-| Check | Result |
-|---|---|
-| Sound and picture together while playing, after seeking and across cuts | Not done yet |
-| Choosing a language in the dialog, with the keyboard open | Not done yet |
-| The audio sheet, its dialogs and the export sheet in portrait and landscape | Not done yet |
-| Saving a project with an added file, and opening it after the file was moved | Not done yet |
-| An export with AC3, played by another app | Not done yet |
+The clips are in `testclips/out`. Copy the ones named here to the phone's `Download` folder. They show their frame number and beep
+at the start of every second, which is at frames 0, 25, 50 and so on. Write the date, the commit and, if another app is used, its
+name and version beside each result.
+
+| Check | Steps | Passes if | Result |
+|---|---|---|---|
+| Sound and picture together | Open `h264_bf.mp4`. Delete frames 40 to 59, so that there is a cut. Play from the start; then seek to three places, one just before the cut, and play from each. Do it again with the track moved by +300 ms. | Each beep starts when the number reaches a multiple of 25, with the shift 300 ms (7 to 8 frames) later. No difference can be noticed. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Not done yet |
+| Language dialog with the keyboard | Audio sheet, "Language". Type `ger`, choose German. Do it in portrait and in landscape. | The search field, "Cancel" and at least one language are visible above the keyboard, the list scrolls to its end, and the track then shows German. | Not done yet |
+| Sheets in portrait and landscape | Open `sounds/languages.mkv`. In each direction, open the audio sheet, the language dialog, "Choose each channel", "Save track … as audio file" and the export sheet. Turn the phone while each one is open. | Every control can be reached, by scrolling if needed. No text or button is cut off or covered. Turning closes nothing and loses no setting. | Not done yet |
+| Project with a moved file | Open `h264_bf.mp4`, add `sounds/beep.mp3`, save the project, close the app. Move `beep.mp3` to another folder with a file manager. Open the project. | The app names `beep.mp3` and asks to locate it. After that, the track is back with its settings, and its 3000 Hz beeps can be heard. | Not done yet |
+| AC3 in another app | Open `h264_bf.mp4`, set the track's format to AC3, export as MP4. Play the file in an app with an AC3 decoder of its own, such as VLC. | The app shows picture and sound from start to end without an error, and each beep starts at a multiple of 25. If this phone cannot decode AC3, AvidmuxPort warned before the export. | Not done yet |
 
 ## Results on the desktop (23 December 2026, version 0.3.0)
 
-| Tests | Passed | Failed |
-|---|---|---|
-| Engine: index 55, copy 55, grab 55, reencode 55, join 47, pair 24, black 3 | 294 clip checks | 0 |
-| Engine: `sound_test` | 13 | 0 |
-| `:engine:testDebugUnitTest` | 52 | 0 |
-| `:app:testDebugUnitTest` | 50 | 0 |
-| On the phone, both test apps and by hand | not run | |
+Run after bugs 8 to 13 were fixed, on commit `bba9a04` with uncommitted changes to the test tools, two desktop tests, `ReencodeTest`
+and documents. The app and the engine were as in that commit. All clips were made again first. Desktop FFmpeg 9.1
+(libavcodec 63.24.100). The commands are those of "Test" in [README.md](../README.md).
+
+| Tests | Passed | Failed | Skipped |
+|---|---|---|---|
+| Engine: index 55, copy 55, grab 55, reencode 55, join 47, pair 24, black 3 | 294 clip checks | 0 | 0 |
+| Engine: `sound_test` | 13 | 0 | 0 |
+| `:engine:testDebugUnitTest` | 52 | 0 | 0 |
+| `:app:testDebugUnitTest` | 53 | 0 | 0 |
+| On the phone, both test apps and by hand | no full round recorded | | |
+
+Not applicable: 8 clips in `join_test` and 2 in `pair_test`. `ReencodeTest` now also expects the right result from phones without
+10-bit encoding. It compiles, but has not run on a phone since that change.
 
 The worst distance between picture and sound over 24 parts from two videos, with shifts of 0, +300 and -450 ms, was 11 ms for
 copied sound. Converted sound was exact to 0.1 ms. These numbers are from the desktop, where x264 re-encodes the picture and

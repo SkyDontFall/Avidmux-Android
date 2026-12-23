@@ -34,11 +34,35 @@ for f in $(ls $CPP/*.cpp | grep -v jni.cpp) "cpp/$1.cpp"; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 g++ -o "$OUT/$1" $(ls $CPP/*.cpp | grep -v jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/&.o|") "$OUT/$1.cpp.o" $LIBS
-if [[ "$1" == sound_test ]]; then
-  "$OUT/$1" | grep -- "${2:-}" | xargs -P 6 -n 1 "$OUT/$1" | sort
-  exit
-fi
 CLIPS=../../../testclips/out
+OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
+(( OLD == 0 )) || echo "WARNING: $OLD clips are older than testclips/make.py. Make them again."
 [[ "$1" == black_test ]] && CLIPS+=/black
 [[ "$1" == pair_test ]] && CLIPS+=/pairs
-ls $CLIPS/*.* | grep -- "${2:-}" | xargs -P 6 -n 4 "$OUT/$1" | sort
+if [[ "$1" == sound_test ]]; then
+  "$OUT/$1"
+else
+  ls $CLIPS/*.*
+fi | tr -d '\r' | grep -- "${2:-}" > "$OUT/$1.expected" || { echo "Nothing to test."; exit 1; }
+[[ "$1" == sound_test ]] && AT_ONCE=1 || AT_ONCE=4
+STATUS=0
+xargs -P 6 -n $AT_ONCE "$OUT/$1" < "$OUT/$1.expected" | sort | tee "$OUT/$1.results" || STATUS=1
+# Each clip or test must have said ok, FAIL or n/a (nothing to test in it). One that crashed or stopped early may not have.
+awk -v test="$1" '
+  { name = FNR == NR ? $1 : $2; sub(/.*\//, "", name); sub(/\r$/, "", name) }
+  FNR == NR { expected[name]; next }
+  !(name in expected) { next }
+  $1 == "FAIL" { failed[name] }
+  $1 == "ok" { ok[name] }
+  $1 == "n/a" { none[name] }
+  END {
+    for (n in expected) {
+      if (n in failed) f++
+      else if (n in ok) o++
+      else if (n in none) s++
+      else { m++; print "NO RESULT " n }
+    }
+    printf "%s: %d expected, %d ok, %d not applicable, %d failed, %d without a result\n", test, length(expected), o, s, f, m
+    exit f + m > 0
+  }' "$OUT/$1.expected" "$OUT/$1.results" || STATUS=1
+exit $STATUS

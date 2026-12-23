@@ -9,7 +9,7 @@ Exit code 0, "ALL PASSED": every test passed, with the committed code. Only this
 Exit code 2, "TESTS PASSED, COMMIT NOT PROVEN": every test passed, but some code is not committed. Useful while fixing a bug.
 Any other exit code: the last lines say what is wrong.
 
-Copy the clips first, see "Test" in README.md. $ADB can name the adb to use.
+Copy the clips first with push.sh, see "Test" in README.md. $ADB can name the adb to use.
 Three lists of tests must agree: those in the code, those that Android's test runner finds without a filter, and those that ran.
 
 The code is read with simple patterns, not a Kotlin compiler. It understands @Test on functions of ordinary classes that are not inside
@@ -42,6 +42,10 @@ SUITES = [
 # What engine/ffmpeg/build.sh makes. It goes into the apps, but git ignores it. BUILD_INFO.txt is written last.
 FFMPEG = [f"engine/src/main/jniLibs/arm64-v8a/lib{n}.so" for n in ("avutil", "swresample", "swscale", "avcodec", "avformat", "avfilter")]
 FFMPEG += ["engine/ffmpeg/out/BUILD_INFO.txt"]
+
+# Where push.sh puts the clips: all of them for the engine, some for the app.
+CLIPS = "/sdcard/Android/data/app.avidmuxport.engine.test/files/clips"
+APP_CLIPS = "/sdcard/Android/data/app.avidmuxport/files/clips"
 
 COMMENT_OR_STRING = re.compile(r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|/\*.*?\*/|//[^\n]*', re.S)
 TEST = re.compile(r"@(?:org\.junit\.)?Test\b")
@@ -168,6 +172,32 @@ def check_ffmpeg():
     print("FFmpeg is newer than its build script and patches:", *(PROJECT / FFMPEG[-1]).read_text("utf-8").splitlines()[:5], sep="\n  ")
 
 
+def check_clips():
+    """Stops if a clip on this computer is missing, unknown or older than make.py."""
+    run = subprocess.run([sys.executable, str(PROJECT / "testclips/make.py"), "--check"], capture_output=True, text=True)
+    if run.returncode:
+        sys.exit(f"{run.stdout}{run.stderr}Run testclips/make.py and testclips/push.sh. No test was run.")
+    print(f"Clips on this computer: {run.stdout.strip()}")
+
+
+def clips_on_phone():
+    """Returns each clip on the phone that is not the one on this computer. The tests use the copies on the phone."""
+    out = PROJECT / "testclips/out"
+    made = {f.relative_to(out).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in out.rglob("*") if f.is_file()}
+    found = []
+    for folder in (CLIPS, APP_CLIPS):
+        listing = adb("shell", f"cd {folder} && find . -type f -exec sha256sum {{}} +")
+        there = {name: digest for digest, name in re.findall(r"^([0-9a-f]{64})  \./(.+)$", listing, re.M)}
+        # A clip that the app's tests need and do not find makes them fail, so only the engine's list must be complete.
+        names = {*there, *made} if folder == CLIPS else there
+        wrong = [n for n in sorted(names) if there.get(n) != made.get(n)]
+        found += [f"CLIP {folder}/{n}: {'missing' if n not in there else 'unknown' if n not in made else 'old'}" for n in wrong]
+        if not there:
+            found.append(f"NO CLIPS in {folder}: {listing[-300:]}")
+        print(f"{folder}: {len(there)} clips, {len(wrong)} not as on this computer")
+    return found
+
+
 def build():
     """Makes the APKs from the code as it is now. Gradle compares contents, so it makes again exactly what changed."""
     gradle = PROJECT / ("gradlew.bat" if os.name == "nt" else "gradlew")
@@ -205,6 +235,7 @@ def main():
         sys.exit(__doc__)
     before = state()
     check_ffmpeg()
+    check_clips()
     if adb("get-state") != "device":
         sys.exit("No phone, or more than one. See: adb devices")
 
@@ -214,6 +245,8 @@ def main():
     stop_if_changed(before, "during the build. No test was run")
     print("Built from this code:")
     wrong = install()
+    if not wrong and (wrong := clips_on_phone()):
+        wrong.append("Run testclips/push.sh. It does not remove unknown clips.")
     print(*wrong, sep="\n")
     if wrong:
         sys.exit("No test was run.")

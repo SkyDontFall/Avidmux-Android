@@ -12,6 +12,10 @@ Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): c
 everything the phase asks for, note and fix bugs, and repeat until a full round finds none. Only then is the
 phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its last milestone.
 
+**The design check comes just before it:** [docs/design-check.md](docs/design-check.md) questions why things were done
+the way they were and whether there is a better way: faster, lighter on memory and battery, simpler or cleaner. The
+phase check then tests what it changed. Every new `BUILD_PROMPT.md` must list it as the milestone before the last.
+
 **Landscape too:** in every phase, everything must work properly in landscape mode as well as portrait. The
 phase check ends by testing this.
 
@@ -60,7 +64,7 @@ Known limits (`README.md` has all of them):
 
 **Done when:** audio stays in sync through a multi-segment export with a shifted track.
 
-**Last step:** the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
 
 ## Phase 4: formats and encoder settings
 
@@ -111,7 +115,7 @@ Known limits (`README.md` has all of them):
 **Done when:** each offered format and codec pair passes an automated export-and-decode test, with both
 decoder choices where the phone supports them.
 
-**Last step:** the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
 
 ## Phase 5: video filters
 
@@ -129,7 +133,7 @@ Any filter forces a video re-encode. The app must say so.
 
 **Done when:** a filter chain previews and exports with matching results.
 
-**Last step:** the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
 
 ## Phase 6: batch work
 
@@ -142,7 +146,7 @@ continue when the user opens the app again.
 
 **Done when:** a queue survives the app being closed and reports each job's result.
 
-**Last step:** the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
 
 ## Not planned
 

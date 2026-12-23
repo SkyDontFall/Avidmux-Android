@@ -7,9 +7,7 @@ others run on the desktop. `sound_test` is the engine's desktop test, with the p
 fixed. [What that run showed](#the-first-run-on-the-phone-23-december-2026) is written down below. It was stopped before one full run on the fixed code, so all tests marked (P) count as open here. The phase is not done until one full round
 on the phone passes without new bugs, and until then Phase 4 does not start.
 
-**The design check is open too.** [design-check.md](design-check.md) comes first, and [design-decisions.md](design-decisions.md) has its results. Until that says
-that the check of this phase is complete, the phase check stops before its first loop.
-
+**The design check is complete.** [design-decisions.md](design-decisions.md) has its results. It comes before the phase check, which can go on now.
 The design check changed the engine and the app (`2a1414d` and later, 24 December 2026): files that can no longer be read, one rule for the
 file type of copied sound, and optimized C++ code in the APK. All phone results from before that count no longer, and all desktop suites run again.
 

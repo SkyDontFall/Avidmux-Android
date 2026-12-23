@@ -9,9 +9,9 @@ Written by the [design check](design-check.md).
 - **Last commit examined:** `e5ecc87`
 - **Start of the improvement:** `d957354`
 - **Review:** complete. It was the first one, so it read every file.
-- **Whole check:** not complete. On 24 December 2026 the user chose decisions 8 and 17, and to measure decision 4 on the phone. Decisions 8 and 17 are done. Open: the measurement of decision 4, and the final tests.
+- **Whole check:** complete on 24 December 2026. The user chose decisions 4, 8 and 17, and all three are done. No question is open. Decisions 20 and 31 stay `measure first`: each needs a trial version of its own on a phone, and none was built in this phase.
 
-The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `removed`.
+The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `removed`. After the measurement on the phone it is 37 `keep`, 3 `change`, 2 `measure first`.
 
 ## 2. Decisions
 
@@ -20,7 +20,7 @@ The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `remo
 | 1 | The engine is C++ over the FFmpeg libraries, behind JNI | `jni.cpp`, `common.h` and others | `keep` |  |  |
 | 2 | FFmpeg, dav1d, Opus and LAME come from one pinned script, with one patch | `build.sh`, `0001-mediacodecenc-input-layout.patch` | `keep` |  | `docs/phase-check.md` asks for hashes in `BUILD_INFO.txt` when `build.sh` next changes. It did not change. |
 | 3 | libavfilter is built and shipped, but nothing uses it | `build.sh`, `CMakeLists.txt` and others | `keep` |  |  |
-| 4 | The C++ code in the APK is compiled without optimization | `engine/build.gradle.kts`, `CMakeLists.txt` and others | `measure first` |  | Needs a phone. The desktop shows 23 to 30% less time. |
+| 4 | The C++ code in the APK is compiled without optimization | `engine/build.gradle.kts`, `CMakeLists.txt` and others | `change` | done | Commit `6e63d37`. Was `measure first`. The phone showed 28 to 72% less time for four of six jobs. |
 | 5 | Kotlin holds a number for each open file, and work in progress shares ownership of it | `jni.cpp`, `source.h` and others | `keep` |  |  |
 | 6 | An edit crosses JNI as flat arrays, and file information comes back as JSON | `jni.cpp`, `Edit.kt` and others | `keep` |  |  |
 | 7 | Opening reads the whole file and inspects every video packet | `source.cpp`, `source.h` and others | `keep` |  |  |
@@ -94,8 +94,42 @@ The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `remo
 - **Files:** `engine/build.gradle.kts`, `engine/src/main/cpp/CMakeLists.txt`, `engine/src/hostTest/run.sh`
 - **Reason, and whether it holds:** Reason unknown. No build type is set for CMake, so the debug build gets none of the `-O` options. The desktop tests use `-O2`.
 - **Strongest alternative:** Set `-DCMAKE_BUILD_TYPE=RelWithDebInfo` in `engine/build.gradle.kts`. Gain: less waiting where our own C++ does the work. Cost: native debugging is less exact, and all phone tests have to run on the new library (they are open anyway).
-- **Verdict:** `measure first`
-- **What happened:** Nothing changed. Needs a phone. The desktop shows 23 to 30% less time.
+- **Verdict:** `change` (it was `measure first` in the review)
+- **Gain:** speed, see the measurement on the phone.
+- **Risk:** low. The desktop tests already used `-O2`. All phone tests have to run on the new library.
+- **Behavior affected:** none but the time that jobs take.
+- **Files to change:** `engine/build.gradle.kts`.
+- **What happened:** The user agreed to measure on 24 December 2026, and after that to use it. Done in `6e63d37`, for debug and release builds.
+- **Measurement on the phone:** Xiaomi 23049PCD8I, Android 17, not charging, screen on, thermal status 0 before every run. Both libraries were
+  built from `02e1986` with the same settings but for the build type, and were in one APK (the test app of the engine). A temporary test ran the six jobs with one
+  of them, alternated, in a new process each time. One warm-up and 7 counted runs each way, chosen gain 10%. An earlier attempt stopped when the
+  Wi-Fi connection was lost; it is not counted. Median (lowest to highest), in ms:
+
+| Job | `-O0` | `-O2` | Gain |
+|---|---|---|---|
+| Open a video of 10 minutes | 93 (80–94) | 67 (58–71) | 28% |
+| Search 25 frames of a 4K video for black | 799 (718–839) | 498 (430–527) | 38% |
+| Save one 10-bit picture as PNG, 1080p | 256 (243–363) | 171 (169–179) | 33% |
+| Decode and draw 25 still pictures, 1080p | 730 (723–774) | 734 (712–740) | not proven |
+| Highest peak of 10 minutes of sound | 1359 (1338–1360) | 386 (380–386) | 72% |
+| Frame-exact export of a 1080p clip | 1166 (903–1328) | 1166 (883–1269) | not proven |
+
+For the four proven jobs, the ranges are apart when the worst new and the best old result are left out. FFmpeg does the work of the other two, and it
+was optimized before. All runs:
+
+- Open a video of 10 minutes, `-O0`: warm-up 99; 94, 93, 93, 93, 80, 94, 93
+- Open a video of 10 minutes, `-O2`: warm-up 68; 67, 71, 68, 67, 67, 67, 58
+- Search 25 frames of a 4K video for black, `-O0`: warm-up 846; 796, 814, 718, 799, 764, 819, 839
+- Search 25 frames of a 4K video for black, `-O2`: warm-up 501; 470, 430, 498, 500, 527, 501, 483
+- Save one 10-bit picture as PNG, 1080p, `-O0`: warm-up 253; 243, 270, 256, 256, 363, 252, 269
+- Save one 10-bit picture as PNG, 1080p, `-O2`: warm-up 171; 171, 179, 170, 169, 171, 177, 171
+- Decode and draw 25 still pictures, 1080p, `-O0`: warm-up 736; 723, 725, 730, 733, 723, 774, 730
+- Decode and draw 25 still pictures, 1080p, `-O2`: warm-up 705; 731, 735, 712, 734, 736, 740, 725
+- Highest peak of 10 minutes of sound, `-O0`: warm-up 1357; 1360, 1338, 1357, 1359, 1360, 1360, 1358
+- Highest peak of 10 minutes of sound, `-O2`: warm-up 385; 386, 380, 385, 386, 386, 386, 386
+- Frame-exact export of a 1080p clip, `-O0`: warm-up 1171; 1166, 903, 1328, 1165, 1219, 1199, 1122
+- Frame-exact export of a 1080p clip, `-O2`: warm-up 1195; 1092, 883, 1201, 1166, 1110, 1269, 1213
+
 - **Evidence:** The debug flags in `build.ninja` have no `-O`; those of a release build have `-O2`. Desktop only, `-O0` against `-O2`, same machine and clips, alternated, one warm-up and 7 counted runs each way, chosen gain 10%. Median (lowest to highest), in ms:
 
 | Job | `-O0` | `-O2` | Gain |
@@ -507,6 +541,28 @@ The review changed no code and ran none of the project's tests. Its trials ran o
 | Exports with reads that fail, 6 clips, temporary test | Decision 8 |
 | `./gradlew :app:assembleDebug :app:assembleRelease`, then the release build with R8 | All built; sizes in decision 38 |
 | Three jobs with `-O0` and `-O2`, 7 counted runs each way | Decision 4 |
+
+### Final results (step 8)
+
+On commit `6e63d37`, the last one that changed code, on 24 December 2026. No file in the scope had uncommitted edits; `ROADMAP.md` had some that are not
+from this check. Desktop: Windows 11, MSYS2 UCRT64, libavcodec 63.24.100. The `run.sh` suites ran side by side, each with an `OUT` of its own.
+
+| Command | Expected | Passed | Failed | Skipped or blocked | Not applicable |
+|---|---|---|---|---|---|
+| `./gradlew :app:assembleDebug` | | built | 0 | 0 | |
+| `python testclips/make.py --check` | 103 clips | 103 | 0 | 0 | |
+| `run.sh index_test` | 55 | 55 | 0 | 0 | 0 |
+| `run.sh copy_test` | 55 | 55 | 0 | 0 | 0 |
+| `run.sh grab_test` | 55 | 55 | 0 | 0 | 0 |
+| `run.sh reencode_test` | 55 | 55 | 0 | 0 | 0 |
+| `run.sh join_test` | 55 | 47 | 0 | 0 | 8 |
+| `run.sh pair_test` | 26 | 24 | 0 | 0 | 2 |
+| `run.sh black_test` | 3 | 3 | 0 | 0 | 0 |
+| `run.sh sound_test` | 14 | 14 | 0 | 0 | 0 |
+| `run.sh library`, then `./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests` | 56 | 56 | 0 | 0 | |
+| `./gradlew :engine:testDebugUnitTest --rerun` | 52 | 52 | 0 | 0 | |
+
+Earlier phone results count no longer, as the C++ and Kotlin code and a build setting changed. The phase check runs every phone test again.
 
 ## 6. Files read
 

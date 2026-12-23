@@ -47,6 +47,8 @@ Known limits (`README.md` has all of them):
 
 **Done when:** a multi-cut edit exports losslessly and reopens from a saved project.
 
+**Last step:** the [phase check](docs/phase-check.md).
+
 ## Phase 3: audio
 
 - Pick, keep or remove audio tracks; track language labels.
@@ -57,6 +59,8 @@ Known limits (`README.md` has all of them):
 - Later: compression (DRC), 3-band EQ, tempo and pitch change.
 
 **Done when:** audio stays in sync through a multi-segment export with a shifted track.
+
+**Last step:** the [phase check](docs/phase-check.md).
 
 ## Phase 4: formats and encoder settings
 
@@ -77,6 +81,8 @@ Known limits (`README.md` has all of them):
     them yet. Test that both choices give the same frames, order, timing, colors and 10-bit depth.
 - Encoder controls: codec, bitrate or quality, keyframe interval, resolution.
 - Saved defaults for export settings.
+- **Choose the name of the exported file.** The export settings show a name field, already filled in with the
+  original file's name, so the user can change it or export right away. Never overwrite an existing file.
 - x264 and x265 software encoding as a slower, more controllable choice, including two-pass.
 - AV1 and VP9 encoding (hardware where the phone has it, software otherwise).
 - Media information screen (codec, color, HDR metadata).
@@ -97,9 +103,15 @@ Known limits (`README.md` has all of them):
   - Make the full-screen bar movable by a small handle. It remembers its place. Full screen only.
   - Pinching the timeline zooms it, as the zoom buttons do. This already works on the normal screen; keep it
     and make it work in full screen too.
+- **The "Saved to" message goes away by itself.** Today it stays after an export until the user dismisses it,
+  and it shrinks the video the whole time. It should close on its own and never make the video smaller.
+- **Mention the original Avidemux in the app,** on the "About and licenses" screen, with a link to
+  https://avidemux.org. Say that it inspired this app, and that none of its code is used (if still true).
 
 **Done when:** each offered format and codec pair passes an automated export-and-decode test, with both
 decoder choices where the phone supports them.
+
+**Last step:** the [phase check](docs/phase-check.md).
 
 ## Phase 5: video filters
 
@@ -117,6 +129,8 @@ Any filter forces a video re-encode. The app must say so.
 
 **Done when:** a filter chain previews and exports with matching results.
 
+**Last step:** the [phase check](docs/phase-check.md).
+
 ## Phase 6: batch work
 
 - Job queue that runs in the background.
@@ -127,6 +141,8 @@ Android 15 and newer limit background exports to about 6 hours a day. The queue 
 continue when the user opens the app again.
 
 **Done when:** a queue survives the app being closed and reports each job's result.
+
+**Last step:** the [phase check](docs/phase-check.md).
 
 ## Not planned
 

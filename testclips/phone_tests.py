@@ -188,10 +188,14 @@ def clips_on_phone():
     for folder in (CLIPS, APP_CLIPS):
         listing = adb("shell", f"cd {folder} && find . -type f -exec sha256sum {{}} +")
         there = {name: digest for digest, name in re.findall(r"^([0-9a-f]{64})  \./(.+)$", listing, re.M)}
+        # push.sh puts the app's clips into one folder, without "sounds/". No two clips may have the same name then.
+        here = made if folder == CLIPS else {n.rsplit("/", 1)[-1]: digest for n, digest in made.items()}
+        if len(here) < len(made):
+            sys.exit("Two clips in different folders have the same name. No test was run.")
         # A clip that the app's tests need and do not find makes them fail, so only the engine's list must be complete.
-        names = {*there, *made} if folder == CLIPS else there
-        wrong = [n for n in sorted(names) if there.get(n) != made.get(n)]
-        found += [f"CLIP {folder}/{n}: {'missing' if n not in there else 'unknown' if n not in made else 'old'}" for n in wrong]
+        names = {*there, *here} if folder == CLIPS else there
+        wrong = [n for n in sorted(names) if there.get(n) != here.get(n)]
+        found += [f"CLIP {folder}/{n}: {'missing' if n not in there else 'unknown' if n not in here else 'old'}" for n in wrong]
         if not there:
             found.append(f"NO CLIPS in {folder}: {listing[-300:]}")
         print(f"{folder}: {len(there)} clips, {len(wrong)} not as on this computer")

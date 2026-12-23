@@ -117,7 +117,7 @@ only adds to it. Use `h264_bf.mp4` unless another clip is named. Write the date 
 
 ### Which row shows which part of the screen
 
-Every composable in `app/src/main` is in the first column. Compared with the code of commit `a115f79` on 23 December 2026:
+Every composable in `app/src/main` is in the first column. Compared with the code of commit `7d9ee57` on 24 December 2026:
 
 ```bash
 REPORT=docs/phase-3-checks.md    # the report of the current phase
@@ -167,7 +167,7 @@ name and version beside each result.
 
 | Check | Steps | Passes if | Result |
 |---|---|---|---|
-| Sound and picture together | Open `h264_bf.mp4`. Delete frames 40 to 59, so that there is a cut. Play from the start; then seek to three places, one just before the cut, and play from each. Do it again with the track moved by +300 ms, then by -450 ms. Then set the shift to 0, add `sounds/beep.mp3`, choose "Hear this" on it, and do it once more. | Each beep starts when the number reaches a multiple of 25; with +300 ms, 7 to 8 frames later; with -450 ms, 11 to 12 frames earlier. The added file is not cut with the video: its higher beeps come at every full second of the edit, also after the cut, where the numbers are 20 higher (70, 95, ...). No difference can be noticed. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Not done yet |
+| Sound and picture together | Make `flash.mp4` and `flash.mp3` with the commands below and open `flash.mp4`. Delete 4.4 s to 6.4 s (frames 110 to 159). Then do this four times: play from the start over the cut; go to three places, one just before the cut, and play from each. 1. Track 1. 2. Track 2, "Move by" -300 ms. 3. Track 3, "Move by" +450 ms. 4. Add `flash.mp3` and choose "Hear this" on it. | All four times, each beep starts together with its white flash, and no difference can be noticed, also after the cut. To know what a difference looks like, play tracks 2 and 3 once without "Move by": there, flash and beep are clearly apart. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Not done yet |
 | Language dialog with the keyboard | Audio sheet, "Language". Type `ger`, choose German. Do it in portrait and in landscape. | The search field, "Cancel" and at least one language are visible above the keyboard, the list scrolls to its end, and the track then shows German. | Not done yet |
 | Sheets in portrait and landscape | Open `sounds/languages.mkv`. In each direction, open the audio sheet, the language dialog, "Choose each channel", "Save track … as audio file" and the export sheet. Turn the phone while each one is open. | Every control can be reached, by scrolling if needed. No text or button is cut off or covered. Turning closes nothing and loses no setting. | Not done yet |
 | Project with a moved file | Open `h264_bf.mp4`, add `sounds/beep.mp3`, save the project, close the app. Move `beep.mp3` to another folder with a file manager. Open the project. | The app names `beep.mp3` and asks to locate it. After that, the track is back with its settings, and its 3000 Hz beeps can be heard. | Not done yet |
@@ -176,6 +176,18 @@ name and version beside each result.
 | Edit kept when Android stops the app (Phase 2) | Open `h264_bf.mp4`, delete frames 40 to 59, press Home. Run `adb shell am kill app.avidmuxport`, and make sure that `adb shell pidof app.avidmuxport` prints nothing. Open the app from the recent apps. | The edit is back without a question, with the same length and frame number. | Not done yet |
 | Shared video in a project (Phase 2) | Share `h264_bf.mp4` to AvidmuxPort from an app that lends files only for a while, such as a mail or chat app. Write down which. Save the project. | The app says when saving that the video may have to be located again. | Not done yet |
 | Log without names (Phase 2) | Open and export `h264_bf.mp4`. Information button, diagnostic log, "Share", and read the text. | The export is in the log. No name of a file or folder is. | Not done yet |
+
+The clips for "Sound and picture together", 20 seconds long. The picture flashes white for 4 frames at each full second. The beeps of track 1
+and of `flash.mp3` start with the flash, those of track 2 are 300 ms late, and those of track 3 are 450 ms early. The frame number of the other
+clips changes too fast to judge this by eye.
+
+```bash
+beep() { echo "aevalsrc='0.5*sin(2*PI*$1*t)*lt(mod(t+1-$2,1),0.15)':s=48000:d=20"; }   # pitch, seconds after each flash
+ffmpeg -y -f lavfi -i "color=0x202020:s=1280x720:r=25:d=20" -f lavfi -i "$(beep 1000 0)" -f lavfi -i "$(beep 1000 0.3)" \
+    -f lavfi -i "$(beep 1000 0.55)" -map 0 -map 1 -map 2 -map 3 -c:v libx264 -pix_fmt yuv420p -g 25 -c:a aac -b:a 128k \
+    -vf "drawbox=c=white:t=fill:enable='lt(mod(n,25),4)',drawtext=fontsize=300:x=(w-tw)/2:y=(h-th)/2:fontcolor=red:text='%{eif\:floor(n/25)\:d}'" flash.mp4
+ffmpeg -y -f lavfi -i "$(beep 2000 0)" -c:a libmp3lame flash.mp3
+```
 
 ### The checks by hand of Phase 2
 
@@ -211,7 +223,7 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | FFmpeg for the phone not older than its build script and patches | Open |
 | Commit and hashes of the app and test apps that `phone_tests.py` built and found on the phone | Open |
 
-"Expected" is the number of tests in the code on 23 December 2026. Count again if tests were added.
+"Expected" is the number of tests in the code on 24 December 2026, commit `7d9ee57`. Count again if tests were added.
 
 | Suite, with the command in [README.md](../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
 |---|---|---|---|---|---|

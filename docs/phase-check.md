@@ -101,51 +101,44 @@ An old input can hide a new bug. Before the tests of each loop:
   nothing, and that library must exist. If not, the phone's FFmpeg is old: run `engine/ffmpeg/build.sh`, as
   [its README](../engine/ffmpeg/README.md) says.
 - Run `testclips/push.sh`. It copies only clips that changed.
-- Install the app and both test apps from the commit that is tested.
+- The app and both test apps must come from the commit that is tested. `phone_tests.py` builds and installs them itself, so commit
+  the code first, and do the manual checks with the app that it installed.
+
+For every run, the check report has the commit, the output of `git status --short`, the result of the clip check, when the engine library
+was built, and which apps were installed. "Only documents changed since" is a claim about these inputs too: show `git diff --stat` from the
+commit of the run, and check the clips and the library again. If one of them was made again, the tests that use it run again.
 
 ## What counts as a pass
 
 Exit code 0 is not enough, and neither is a total. The check report has one row for each suite: every `*_test.cpp`, the
 two Gradle commands and the two test apps. Compare these rows with the test files in the project (`app/src/test`, `engine/src/test`,
 `engine/src/hostTest/cpp`, `app/src/androidTest` and `engine/src/androidTest`), so that no file is left out, also if `README.md`
-does not name it. This lists the tests that a folder should run:
-
-```bash
-expected() { find "$1" -name '*.kt' -exec awk '
-  { sub(/\r$/, "") }  /^package / { p = $2 }  /^class / { c = $2; sub(/[^A-Za-z0-9_].*/, "", c) }  /^ *@Test/ { t = 1 }
-  t && match($0, /fun [A-Za-z0-9_]+/) { print p "." c "#" substr($0, RSTART + 4, RLENGTH - 4); t = 0 }' {} + | sort; }
-expected app/src/test | wc -l
-```
+does not name it. `python testclips/phone_tests.py --list` lists the tests in the code of all four Gradle folders. It does not
+know all of Kotlin: the top of the script says what it can read. At nested, inherited and parameterized tests, and some rarer forms, it
+stops with a message. Then extend the script or write the test in the usual form.
 
 - **Gradle tests:** run them with `--rerun`, and those of `app/` also with `-PrequireHostTests`. They then fail instead of
   being skipped if the engine library or the clips are missing or old. Take the counts from the `.xml` files in
-  `build/test-results/testDebugUnitTest/` of `app/` and `engine/`. `skipped` must be 0, and `tests` the number that `expected`
+  `build/test-results/testDebugUnitTest/` of `app/` and `engine/`. `skipped` must be 0, and `tests` the number that `--list`
   gives for `app/src/test` or `engine/src/test`.
-- **`run.sh` tests:** the last line gives the counts. 0 failed and 0 without a result, and no line starts with `WARNING`. "Not
-  applicable" is not a skipped test: that clip has nothing which the test could check. But it can hide a gap. For each such
-  clip, the check report names the requirement that is not checked with it, and the other test that covers it. If none does,
-  add a manual check.
-- **Phone tests:** `adb shell am instrument` ends with exit code 0 even if tests fail. The output must end with
-  `OK (n tests)`, for both test apps. That line alone does not show which tests ran, and a test that gave up on a condition
-  (`assume`) can be counted as OK. So add `-r` to the commands in `README.md`, keep the output, and compare the names:
+- **`run.sh` tests:** the last line gives the counts. 0 failed and 0 without a result, and no line starts with `WARNING`. A clip that
+  gives two results, or one that was not asked for, counts as failed. "Not applicable" is not a skipped test: that clip has
+  nothing which the test could check. But it can hide a gap. For each such clip, the check report names the requirement that is not
+  checked with it, and the other test that covers it. If none does, add a manual check.
+- **Phone tests:** run `python testclips/phone_tests.py`. The last line must be `ALL PASSED` and nothing more. `adb shell am instrument` alone proves
+  little: it ends with exit code 0 even if tests fail, and its `OK (n tests)` does not say which tests ran. The script first
+  builds the app and both test apps, installs those that the phone does not have, and compares their hashes with the files on the phone.
+  It stops if they differ. If code is not committed or changes during the tests, it says so, and the result proves no commit. Then, for
+  each of the two test apps:
+  - the tests in the code are exactly those that Android's test runner finds without a filter. The two lists are made independently, so
+    a test that only one of them misses is reported. A test that both miss is one that the runner cannot run at all. That is a mistake in
+    the test, and neither list can show it;
+  - each of them, without the experiment, ran once and ended with status 0. Any other status is a failure, also an unmet condition
+    (`assume`). Tests that did not run, did not finish, ran twice or belong to another app are reported one by one;
+  - the output has `OK (n tests)` with the expected number.
 
-  ```bash
-  ran() { awk '{ sub(/\r$/, "") }  sub(/^INSTRUMENTATION_STATUS: class=/, "") { c = $0 }  sub(/^INSTRUMENTATION_STATUS: test=/, "") { t = $0 }
-    /^INSTRUMENTATION_STATUS_CODE:/ && $2 != 1 { print c "#" t, $2 }' "$1" | sort; }
-  RUNNER=androidx.test.runner.AndroidJUnitRunner
-  adb shell am instrument -w -r app.avidmuxport.test/$RUNNER > app.txt
-  adb shell am instrument -w -r -e notClass app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/$RUNNER > engine.txt
-  diff <(expected app/src/androidTest | sed 's/$/ 0/') <(ran app.txt) && echo "app: all ran and passed"
-  diff <(expected engine/src/androidTest | grep -v '\.SmartCutTest#' | sed 's/$/ 0/') <(ran engine.txt) && echo "engine: all ran and passed"
-  expected engine/src/androidTest | grep '\.SmartCutTest#'    # the only tests that may be filtered out
-  ```
-
-  Each test app has its own output file, which is compared with the tests in its own folder, so a test that ran in the wrong app, twice, or
-  not at all shows up as a difference. The list on the left comes from the code and not from the phone, so a filter cannot hide a test:
-  only what the `grep -v` names is left out. Show these commands, both results and the list of the last line in the check report.
-
-  0 is a pass, -1 and -2 are failures, -3 is an ignored test and -4 an unmet condition. A line with `<` alone did not run.
-  Keep the output files outside the project.
+  Copy all that it prints into the check report: the commit, the hashes, the phone, the number of tests in each of the three lists, and
+  the tests that it left out. It names the folder with the lists in full. Keep that folder until the phase is done.
 - **Experiments,** such as `SmartCutTest` and `smart_test`, run in a command of their own, as `README.md` shows. Name each test
   that was filtered out in the check report, in a row of its own. An experiment's result is recorded, but it does not decide anything.
 
@@ -160,7 +153,8 @@ sound fit together. Therefore:
 - Only the user's answer is a result. Without one, write "open" in the check report. An open check prevents the end of the
   phase.
 - The manual checks of earlier phases count too, as their features are still requirements. Before the first loop, go through the
-  earlier check reports and `README.md`. Copy each check done by hand into the current report, or name what covers it now.
+  earlier check reports and `README.md`. The current report lists each check done by hand there, with the row that covers it now and
+  why. An earlier result still counts only if nothing that it depends on has changed since its commit: name both.
 - Each manual check in the report has steps, the clip, and a pass rule that two people would judge the same way.
 - In a later loop, do a manual check again if the code that it depends on changed. If not, its result still counts. Write the
   commit of the result beside it.
@@ -175,6 +169,18 @@ and menu, what to do there, and the result with its date and commit. Before the 
 2. no text or control is cut off or covered, also not by the keyboard, the camera or the system bars;
 3. turning the phone there and back closes nothing and loses no input or setting;
 4. what the row itself adds is true.
+
+The check report also has a table "Which row shows which part of the screen", with every composable in the first column. This compares it
+with the code, in both directions. Put the output into the report. It must end with `same names`:
+
+```bash
+REPORT=docs/phase-3-checks.md    # the report of the current phase
+in_code() { grep -rhA2 '^@Composable' app/src/main --include=*.kt | sed -nE 's/.*fun (<[^>]*> )?([A-Za-z]+\.)?([A-Z][A-Za-z]+)\(.*/\3/p' | sort -u; }
+in_table() { sed -n '/^### Which row shows/,/^## /p' $REPORT | grep '^|' | cut -d'|' -f2 | grep -oE '`[A-Z][A-Za-z]+`' | tr -d '`' | sort -u; }
+echo "code $(in_code | wc -l), table $(in_table | wc -l)"; diff <(in_code) <(in_table) && echo "same names"
+```
+
+Menus, chips and buttons inside a composable are not found this way. Read the code for these.
 
 A failure is a bug like any other. After a code change, the rows that depend on that code are done again.
 

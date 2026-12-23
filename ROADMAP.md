@@ -6,6 +6,15 @@ port. Each phase ships a working app. Start a phase only when the one before it 
 `BUILD_PROMPT.md` covers the current phase, Phase 3. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
+## Last step of every phase: the phase check
+
+Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): connect a real phone, test
+everything the phase asks for, note and fix bugs, and repeat until a full round finds none. Only then is the
+phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its last milestone.
+
+**Landscape too:** in every phase, everything must work properly in landscape mode as well as portrait. The
+phase check ends by testing this.
+
 ## Phase 1: the four basics (built)
 
 Lossless trim, frame-exact trim, insert with re-encode, frame grab, background export.

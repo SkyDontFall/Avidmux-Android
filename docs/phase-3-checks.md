@@ -10,6 +10,9 @@ on the phone passes without new bugs, and until then Phase 4 does not start.
 **The design check is open too.** [design-check.md](design-check.md) comes first, and [design-decisions.md](design-decisions.md) has its results. Until that says
 that the check of this phase is complete, the phase check stops before its first loop.
 
+The design check changed the engine and the app (`e48829f` and later, 24 December 2026): files that can no longer be read, one rule for the
+file type of copied sound, and optimized C++ code in the APK. All phone results from before that count no longer, and all desktop suites run again.
+
 ## What existed already
 
 [phase-2-checks.md](phase-2-checks.md) lists the tests. All of them are still there. Two changed with the brief:

@@ -14,7 +14,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
-            cmake { arguments += "-DANDROID_STL=c++_static" }
+            // Optimized in debug builds too: some jobs take up to 72% less time on the phone (docs/design-decisions.md, 4).
+            cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=RelWithDebInfo") }
         }
     }
     externalNativeBuild {

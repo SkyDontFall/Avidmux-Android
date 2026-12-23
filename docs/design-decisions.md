@@ -9,7 +9,7 @@ Written by the [design check](design-check.md).
 - **Last commit examined:** `eda1aea`
 - **Start of the improvement:** `d689c92`
 - **Review:** complete. It was the first one, so it read every file.
-- **Whole check:** not complete. On 24 December 2026 the user chose decisions 8 and 17, and to measure decision 4 on the phone. Open: these three, and question 2.
+- **Whole check:** not complete. On 24 December 2026 the user chose decisions 8 and 17, and to measure decision 4 on the phone. Decisions 8 and 17 are done. Open: the measurement of decision 4, and the final tests.
 
 The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `removed`.
 
@@ -24,7 +24,7 @@ The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `remo
 | 5 | Kotlin holds a number for each open file, and work in progress shares ownership of it | `jni.cpp`, `source.h` and others | `keep` |  |  |
 | 6 | An edit crosses JNI as flat arrays, and file information comes back as JSON | `jni.cpp`, `Edit.kt` and others | `keep` |  |  |
 | 7 | Opening reads the whole file and inspects every video packet | `source.cpp`, `source.h` and others | `keep` |  |  |
-| 8 | When a file cannot be read to its end, the engine takes that as the end of the video or sound | `source.cpp`, `source.h` and others | `change` | waiting | Also a bug: a requirement is broken. It would be bug 14. |
+| 8 | When a file cannot be read to its end, the engine takes that as the end of the video or sound | `source.cpp`, `source.h` and others | `change` | done | Commit `e48829f`. It was also a bug, 14. A crash found on the way, bug 15, is fixed in `192469c`. |
 | 9 | A lossless export cuts only at clean places and keeps parameter sets inside the stream | `remux.cpp`, `remux.h` and others | `keep` |  |  |
 | 10 | Copied sound is lined up with the picture again at every cut | `soundwrite.cpp`, `sound.cpp` and others | `keep` |  |  |
 | 11 | The engine reads and writes through file descriptors, and moves the MP4 index to the front itself | `fd_io.cpp`, `fd_io.h` and others | `keep` |  |  |
@@ -33,7 +33,7 @@ The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `remo
 | 14 | Picture and sound are planned separately, and both exporters drive the same sound writers | `soundwrite.cpp`, `soundwrite.h` and others | `keep` |  |  |
 | 15 | An added audio file is read once in full to note its real times | `sound.cpp`, `sound.h` and others | `keep` |  |  |
 | 16 | Cut FLAC sound is numbered anew by our own code | `flac.cpp`, `flac.h` and others | `keep` |  |  |
-| 17 | The rule "which file type fits this sound" exists twice, and the desktop test checks the copy that the app does not use | `soundwrite.cpp`, `soundwrite.h` and others | `change` | waiting | Small gain. |
+| 17 | The rule "which file type fits this sound" exists twice, and the desktop test checks the copy that the app does not use | `soundwrite.cpp`, `soundwrite.h` and others | `change` | done | Commit `a1caae2`. |
 | 18 | The engine decodes pictures in software, by frame number | `decoder.cpp`, `decoder.h` and others | `keep` |  |  |
 | 19 | Re-encoding uses the phone's encoder: constant bitrate, 1.3 times the source, no B-frames | `reencode.cpp`, `reencode.h` and others | `keep` |  |  |
 | 20 | Re-encoding does its steps one after the other on one thread | `reencode.cpp`, `render.cpp` and others | `measure first` |  | Needs a phone. Measure first how long each step takes. |
@@ -152,7 +152,15 @@ All counted runs, in order:
 - **Risk:** low to medium. A file that is damaged inside must still open and export as it does now, and sound that really ends before the picture must still become silence.
 - **Behavior affected:** exports, saving sound, normalizing and playing stop with a message if the storage fails. Opening depends on question 1.
 - **Files to change:** the files above; a new test in `engine/src/hostTest/cpp/copy_test.cpp` and `engine/src/hostTest/cpp/sound_test.cpp`, with reads that fail (`FdIo::onRead` exists); `BUGS.md` and `BUGS_FIXED.md` (bug 14); `docs/phase-3-checks.md` (a row for the test).
-- **What happened:** Nothing yet. It waits for the user.
+- **What happened:** Done on 24 December 2026.
+  - `e48829f`: `FdIo` remembers a failed read, and a file that is shorter than when it was opened. All readers stop then (`Format::read`). A
+    copy checks that it reached its last packet. Files that are cut off or damaged still open as before, as the user chose in question 1.
+    New tests: a part of `copy_test` for every clip, `sound_test failing_storage`, `ExportingTest.aVideoThatCanNoLongerBeReadIsNotExported`.
+    With the old engine, the new part of `copy_test` failed for all 55 clips: 54 exports said "success". `soundwrite.cpp` and `audio.cpp`
+    did not need a change, as an error now passes through them.
+  - `192469c`, bug 15: the export sheet did not catch errors of the engine, so the app crashed if a file could not be read when the sheet
+    opened. This was in the app before. The user agreed to change `ExportSheet.kt` too.
+  - Tests after the changes: `index_test` 55, `copy_test` 55, `sound_test` 14, `:app:testDebugUnitTest` 55. All passed, none skipped.
 - **Evidence:** Failure shown by a trial at `eda1aea` (desktop, libavcodec 63.24.100; temporary test, not committed). Reads of the source failed from half of the file on; for MP4 and MOV between 50% and 90%, as their index is at the end. Every clip has 150 frames and 6 s.
 
 | Clip | Lossless export | Frame-exact export | Copied sound | Converted sound |
@@ -248,7 +256,9 @@ With MKV, TS and AVI, a file that ends too early gave the same result as a read 
 - **Risk:** low. The two rules give the same type for all 12 kinds of sound in the test.
 - **Behavior affected:** none that the user can see.
 - **Files to change:** `soundwrite.cpp`, `soundwrite.h`, `jni.cpp`, `Edit.kt`, `Native.kt`. The test in `sound_test.cpp` stays as it is.
-- **What happened:** Nothing yet. It waits for the user.
+- **What happened:** Done on 24 December 2026 in `a1caae2`. `SoundContainer.forCopyOf` asks the engine. A new test,
+  `SoundScreenTest.eachKindOfSoundHasItsFileType`, checks 14 kinds of sound; it passed with the old rule and with the new one. After the
+  change, `:app:testDebugUnitTest` 56 and `sound_test copied_files` passed.
 - **Evidence:** Shown in the code: `soundFileFor` (`soundwrite.cpp:455`) is called only by `sound_test.cpp:646`. The app calls `SoundContainer.forCopyOf` (`Edit.kt`), which holds the same list in Kotlin. A change to one would not be noticed by the test of the other.
 
 ### 18. The engine decodes pictures in software, by frame number
@@ -484,7 +494,7 @@ With MKV, TS and AVI, a file that ends too early gave the same result as a read 
    - Answer (24 December 2026): as proposed.
 2. **Should a later version be a small release build?** This belongs to decision 38. It would be about 14 MB instead of 52 MB. It needs a
    signing key, and the switch can delete the data of the installed app. Proposed: not in Phase 3, whose brief asks for a debug APK.
-   - Answer: open
+   - Answer (24 December 2026): later, not in Phase 3. The phase that does it has to plan the signing key and protect the data of the app.
 
 The list of tests in `README.md` misses no test of the project. `smart_test` and `SmartCutTest` are named as experiments.
 

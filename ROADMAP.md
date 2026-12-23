@@ -71,6 +71,23 @@ Known limits (`README.md` has all of them):
 - x264 and x265 software encoding as a slower, more controllable choice, including two-pass.
 - AV1 and VP9 encoding (hardware where the phone has it, software otherwise).
 - Media information screen (codec, color, HDR metadata).
+- **A bigger video picture,** without losing any function. Build in this order:
+  - Fewer rows of buttons: time jumps move into "Go to…", timeline zoom buttons into "More", audio becomes an
+    icon, and the marked part is shown beside the current time. A "Show all controls" setting, off by default,
+    brings the full rows back.
+  - "Go to…" opens a panel instead of a pop-up list. It holds the time jumps and everything the list has today.
+    It covers only the controls, so the video stays visible, and it stays open until the user closes it, so
+    that they can jump several times in a row.
+  - Full screen: only the video, turned to fill the screen where that helps. The timeline stays at the
+    bottom and can be scrubbed. A bar has play, frame steps, set start and set end. A tap on the picture hides
+    or shows the controls.
+  - Pinch to zoom into the video, like a photo, on the normal screen and in full screen. Pinch the other way
+    to zoom out; one finger moves the zoomed picture. The zoom stays until the user zooms out or resets it.
+    It changes only the view, never the export; cropping is a filter in Phase 5.
+  - Drag a handle below the video to resize it. It snaps to a few sizes and remembers the choice.
+  - Make the full-screen bar movable by a small handle. It remembers its place. Full screen only.
+  - Pinching the timeline zooms it, as the zoom buttons do. This already works on the normal screen; keep it
+    and make it work in full screen too.
 
 **Done when:** each offered format and codec pair passes an automated export-and-decode test, with both
 decoder choices where the phone supports them.

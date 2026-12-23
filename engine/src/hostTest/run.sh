@@ -48,14 +48,18 @@ fi | tr -d '\r' | grep -- "${2:-}" > "$OUT/$1.expected" || { echo "Nothing to te
 [[ "$1" == sound_test ]] && AT_ONCE=1 || AT_ONCE=4
 STATUS=0
 xargs -P 6 -n $AT_ONCE "$OUT/$1" < "$OUT/$1.expected" | sort | tee "$OUT/$1.results" || STATUS=1
-# Each clip or test must have said ok, FAIL or n/a (nothing to test in it). One that crashed or stopped early may not have.
+# Each clip or test must have said ok or n/a (nothing to test in it) exactly once, or FAIL. One that crashed may have said nothing.
 awk -v test="$1" '
   { name = FNR == NR ? $1 : $2; sub(/.*\//, "", name); sub(/\r$/, "", name) }
   FNR == NR { expected[name]; next }
   $1 == "FAIL" { failed[name]; next }  # also one that names no clip
-  $1 == "ok" { ok[name] }
-  $1 == "n/a" { none[name] }
+  $1 == "ok" { ok[name]; said[name]++ }
+  $1 == "n/a" { none[name]; said[name]++ }
   END {
+    for (n in said) if (!(n in failed)) {
+      if (!(n in expected)) { failed[n]; print "FAIL " n " was not asked for" }
+      else if (said[n] > 1) { failed[n]; print "FAIL " n " has " said[n] " results" }
+    }
     for (n in failed) f++
     for (n in expected) {
       if (n in failed) continue

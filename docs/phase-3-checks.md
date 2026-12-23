@@ -106,12 +106,56 @@ only adds to it. Use `h264_bf.mp4` unless another clip is named. Write the date 
 | L8 | "Add video" | All four entries. For one, turn the phone while the file browser is open (bug 11 b). | The video is added at the chosen place each time. | Open |
 | L9 | "Save frame" | PNG and JPEG with `h264_bf.mp4`. JPEG with `pairs/other_depth.mp4`: once "Cancel", once "Save JPEG". | The question appears only for the second clip. The pictures are in `Pictures/AvidmuxPort`. | Open |
 | L10 | Audio sheet | Every entry of a track's menu, "Hear this", "Default", "Add video track", "Add audio file", "Back to the video's own tracks". | The list shows each change. | Open |
-| L11 | Settings of a track | Set each one: language, "Move by", volume, "Normalize" (also cancel it), channels, "Choose each channel" with 5.1, sample rate, format, bitrate. | The number fields and "Set" stay visible above the keyboard. All six channels can be set. | Open |
+| L11 | Settings of a track | Set each one: language, "Move by", volume, "Normalize" (also cancel it), channels, "Choose each channel" with 5.1, sample rate, format, bitrate. Normalize, change the marked part, then "Measure again". | The number fields and "Set" stay visible above the keyboard. All six channels can be set. | Open |
 | L12 | "Save as audio file" | Save a track as it is, and one converted to AC3. | The warning about AC3 files can be read before saving. Both files are in `Music/AvidmuxPort`. | Open |
 | L13 | Export sheet | Both file types. "Lossless" with a cut that moves, and its "Go to". "Frame-exact" with each choice of sound. With `pairs/other_depth.mp4`, the question before re-encoding: "Cancel", then "Export anyway". "Pictures" with 3 marked frames. | Each warning can be read to its end, and each export is saved. | Open |
-| L14 | While exporting | Cancel one export in the app and one in the notification. Leave the app during another and come back. Then "View" and "OK". | Cancelled exports leave no file. The third one is saved. | Open |
+| L14 | While exporting | Cancel one export in the app and one in the notification. Leave the app during another and come back. Then "View" and "OK". Before the first one, run `adb shell pm revoke app.avidmuxport android.permission.POST_NOTIFICATIONS` and open the app again: refuse the question at that export, revoke again, and allow it. | Both exports are saved, whatever the answer. Cancelled exports leave no file. The one that ran in the background is saved. | Open |
 | L15 | Projects | "Save project", "Save project as...", open it again. Move its video to another folder and open it once more: "Do not open", then "Choose file". | The edit is the same as when it was saved. | Open |
 | L16 | About and licenses | Scroll to the end, open one license and one link. Diagnostic log: "Share", "Clear". Go back with "Back" and with the gesture. | The last line of the license can be read. | Open |
+
+### Which row shows which part of the screen
+
+Every composable in `app/src/main` is in the first column. Compared with the code of commit `e0cc394` on 23 December 2026:
+
+```bash
+REPORT=docs/phase-3-checks.md    # the report of the current phase
+in_code() { grep -rhA2 '^@Composable' app/src/main --include=*.kt | sed -nE 's/.*fun (<[^>]*> )?([A-Za-z]+\.)?([A-Z][A-Za-z]+)\(.*/\3/p' | sort -u; }
+in_table() { sed -n '/^### Which row shows/,/^## /p' $REPORT | grep '^|' | cut -d'|' -f2 | grep -oE '`[A-Z][A-Za-z]+`' | tr -d '`' | sort -u; }
+echo "code $(in_code | wc -l), table $(in_table | wc -l)"; diff <(in_code) <(in_table) && echo "same names"
+```
+
+```text
+code 49, table 49
+same names
+```
+
+The command is that of [phase-check.md](phase-check.md#the-landscape-list). Menus, chips and buttons inside a composable were found by
+reading the code. The comparison found two things without a row, which were added: the
+question about notifications (L14) and "Measure again" (L11).
+
+| Code | Kind | Row |
+|---|---|---|
+| `EditorScreen`, `Controls`, `TopBar` | The main screen, its two layouts, the bar on top | L1 to L15 |
+| `OpenButton` | Menu: from gallery, from files | L1 |
+| `Welcome`, with "Your last edit was not saved" and "Recent" | Start screen, with a card and a list | L1 |
+| `ReceivedQuestion` | Dialog | L2 |
+| `Opening`, `Notice` | Progress, message | L3 |
+| `Preview` | Picture | L4 |
+| `TimelineView`, `Overview`, `Editing` | Timeline, overview, buttons for moving | L5 |
+| `GoToButton`, `TimeDialog`, "Looking for a black frame…" | Menu, two dialogs | L6 |
+| `EditButtons`, `IconAction` | Buttons and the menu "More" | L7 |
+| `AddButton` | Menu | L8 |
+| `SaveFrameButton`, `Question` | Menu, dialog | L9; `Question` also L13 |
+| `SoundSheet`, `TrackCard`, `FileButtons` | Sheet, menu of a track, the buttons "Audio" and "Export…" | L10, L13 |
+| `TrackSettings`, `Setting`, `NumberSetting`, `Picker`, `LanguageDialog`, `MappingDialog`, "Looking for the highest peak…" | Settings with their menus, three dialogs | L11 |
+| `SaveSoundSheet` | Dialog | L12 |
+| `ExportSheet`, `OptionsSheet`, `CopyChoice`, `MovedCutRow`, `ReencodeChoice`, `Choice`, `SoundPlanText` | Sheet and its parts | L13 |
+| `ExportStatus`, `AskForNotifications` | Progress and result, Android's question | L14 |
+| `SaveProjectButton`, `LocateQuestion` | Menu, dialog | L15 |
+| `AboutScreen`, `Components`, `LicenseText`, `LogText` | Screen with three views | L16 |
+| `Sheet`, `Chips`, `Small`, `Warning`, `AppTheme` | Frame of the sheets, choices, text styles, colors | Every row that uses them |
+
+Not shown by any row: "Export failed", as it cannot be caused on purpose. It is the same `Notice` as in L3.
 
 ## By hand, on the phone
 
@@ -131,9 +175,23 @@ name and version beside each result.
 | Shared video in a project (Phase 2) | Share `h264_bf.mp4` to AvidmuxPort from an app that lends files only for a while, such as a mail or chat app. Write down which. Save the project. | The app says when saving that the video may have to be located again. | Not done yet |
 | Log without names (Phase 2) | Open and export `h264_bf.mp4`. Information button, diagnostic log, "Share", and read the text. | The export is in the log. No name of a file or folder is. | Not done yet |
 
-The other checks by hand of [Phase 2](phase-2-checks.md) are in the landscape list: typing a time (L6), `am crash` (L1), "Open with" (L2)
-and exporting in the background (L14). What it checked in the APK (no network permission, arm64 only, 16 KB pages) has a row in the final
-round, because Phase 3 added libraries.
+### The checks by hand of Phase 2
+
+None of the results in [phase-2-checks.md](phase-2-checks.md) is carried over, because Phase 3 changed the app and its libraries since. Each
+check is done again, once:
+
+| Check in Phase 2 | Now | Why that shows it |
+|---|---|---|
+| Typing a time | L6 | The time is typed with the phone's keyboard, and the timeline goes there |
+| `am crash` and start again | L1 | The same command. "Continue" brings the edit back, "Discard" does not |
+| `am kill` and return | "Edit kept when Android stops the app" | The same steps |
+| Note when saving a shared video | "Shared video in a project" | The same steps |
+| "Open with", Share, Share several | L2, `ReceiveTest` (P) | L2 hands over a video from another app. `ReceiveTest` sends what Share and Share several send |
+| Background export, nothing half-finished left | L14, `ExportTest` (P) | L14 leaves the app during an export and cancels in both places |
+| Log without names, shared only by the user | "Log without names", L16 | The text is read, and "Share" is tapped |
+| APK: no network, arm64 only, 16 KB pages | Final round, "The APK" | Phase 3 added libraries, so the new APK is checked |
+
+A row of the landscape list is enough for these, as they do not depend on how the phone is held.
 
 ## Final round: open
 
@@ -145,7 +203,11 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | Date and commit | Open |
 | Phone, Android version | Open |
 | Desktop FFmpeg (`libavcodec`) | Open |
-| Test inputs checked, app and test apps installed from this commit | Open |
+| `git status --short` before the loop | Open |
+| Clips: `make.py --check` | Open |
+| Engine library for the desktop: when built, from which commit | Open |
+| FFmpeg for the phone not older than its build script and patches | Open |
+| Commit and hashes of the app and test apps that `phone_tests.py` built and found on the phone | Open |
 
 "Expected" is the number of tests in the code on 23 December 2026. Count again if tests were added.
 
@@ -166,7 +228,10 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 
 | Other results | Result |
 |---|---|
-| Names of the phone tests that ran match those in the code | Open |
+| `phone_tests.py` ends with `ALL PASSED` and nothing more | Open |
+| Engine tests in the code, found by the runner, expected to run, ran: 51, 51, 46, 46 | Open |
+| App tests in the code, found by the runner, expected to run, ran: 19, 19, 19, 19 | Open |
+| First run of `phone_tests.py` on a real phone. Until now it has only had simulated output | Open |
 | Checks by hand, the table above: 9 | Open |
 | The APK: no `INTERNET` permission, only `arm64-v8a`, every library aligned to 16 KB | Open |
 | Landscape list: 16 rows | Open |
@@ -193,7 +258,18 @@ and documents. The app and the engine were as in that commit. All clips were mad
 (libavcodec 63.24.100). The commands are those of "Test" in [README.md](../README.md).
 
 All desktop tests were run again later that day on commit `0ff732e`, with uncommitted changes to `run.sh`, `Host.kt` and documents, and gave
-the same counts. Because of those changes, neither run counts for the final round. The second run in detail:
+the same counts. A third run gave them once more, after `run.sh` was made to fail
+on double and unexpected results. Its inputs and counts:
+
+| Input | |
+|---|---|
+| Commit | `e0cc394` |
+| `git status --short` | ` M engine/src/hostTest/run.sh`, `?? testclips/phone_tests.py` |
+| `make.py --check` | 103 clips, 0 problems |
+| Engine library | Built again at 9:44, just before the tests of `app/` |
+| Apps on a phone | None. No phone was connected |
+
+None of the three runs counts for the final round, as each had uncommitted changes to the test tools.
 
 | Command | Expected | Passed | Failed | Not applicable | Without a result |
 |---|---|---|---|---|---|
@@ -205,7 +281,8 @@ the same counts. Because of those changes, neither run counts for the final roun
 | `engine/src/hostTest/run.sh pair_test` | 26 | 24 | 0 | 2 | 0 |
 | `engine/src/hostTest/run.sh black_test` | 3 | 3 | 0 | 0 | 0 |
 | `engine/src/hostTest/run.sh sound_test` | 13 | 13 | 0 | 0 | 0 |
-| All eight | 317 | 307 | 0 | 10 | 0 |
+| **Clip checks,** the seven tests above without `sound_test` | 304 | 294 | 0 | 10 | 0 |
+| **Sound tests** | 13 | 13 | 0 | 0 | 0 |
 
 | Command | Tests | Passed | Failed | Errors | Skipped |
 |---|---|---|---|---|---|

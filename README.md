@@ -73,10 +73,11 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
     testclips/push.sh                                     # copies the clips to the phone
-    adb shell am instrument -w -e notClass app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
-    adb shell am instrument -w app.avidmuxport.test/androidx.test.runner.AndroidJUnitRunner
+    python testclips/phone_tests.py                       # builds and installs again if needed, runs both test apps, checks that every test ran and passed
 
-`SmartCutTest` is an experiment, and a failure there does not concern the app. That is why it is left out above. Run it alone with `-e class` in place of `-e notClass`.
+`SmartCutTest` is an experiment, and a failure there does not concern the app. That is why `phone_tests.py` leaves it out. To run it alone:
+
+    adb shell am instrument -w -e class app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
 
 `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
 

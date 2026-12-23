@@ -126,6 +126,37 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** FFmpeg reads WAV files in pieces of 85 ms here, and copies consist of whole pieces. WAV files are now read in pieces of 20 ms (`SoundFile::open`).
 - **Test:** `SoundTracksTest.soundFiles` (phone), `sound_test copied_files`
 
+### 11. Turning the phone closes sheets and dialogs, and loses a file being chosen
+
+- **Status:** fixed
+- **Requirement:** Everything works properly in landscape as well as portrait.
+- **Steps:** a) Open the audio sheet, its settings and the language dialog, then turn the phone. b) "Add video", "At the end,
+  from files". Turn the phone while the file browser is open, then choose a video.
+- **Expected:** a) The sheet and the dialog stay as they are. b) The video is added.
+- **Actual:** a) Everything is closed, and what was typed is gone. b) Nothing happens, without a message.
+- **Cause:** Android restarted the screen on every turn, and the state of open sheets is not kept. The activity now handles turns itself (`configChanges`), and both layouts use the same controls (`movableContentOf`), so that nothing in them is lost.
+- **Test:** `SoundScreenTest.turningThePhoneKeepsTheSheetOpen`; choosing a file while turning by hand on the phone
+
+### 12. The keyboard covers the end of the language dialog
+
+- **Status:** fixed
+- **Requirement:** The language is chosen from a searchable list.
+- **Steps:** Open the language dialog and type a part of a name, so that the keyboard shows.
+- **Expected:** All of the dialog can be reached.
+- **Actual:** The keyboard covers "Cancel" and, with long lists, the last languages.
+- **Cause:** The dialog did not know of the keyboard. It now takes up only the space above it, with "Cancel" beside the search field.
+- **Test:** By hand on the phone, in portrait and landscape (the desktop tests have no keyboard)
+
+### 13. Adding an audio file closes the audio sheet
+
+- **Status:** fixed
+- **Requirement:** Added files and their notes are shown in the audio sheet, with progress while they are read.
+- **Steps:** Open the audio sheet, "Add audio file", choose a file.
+- **Expected:** The sheet shows the progress, then the new track.
+- **Actual:** The sheet closes. The file is added, but only the number of tracks on the button tells.
+- **Cause:** The sheet was only shown while nothing was being opened, and an added file counts as that. It now stays, with the progress and a "Cancel" button in it.
+- **Test:** `SoundScreenTest.theAudioSheetStaysOpenWhileAFileIsAdded`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

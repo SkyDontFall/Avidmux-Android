@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -15,11 +17,13 @@ import androidx.test.espresso.IdlingPolicies
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -78,6 +82,22 @@ abstract class ScreenTest {
     protected fun choose(text: String) {
         screen.onNodeWithText(text).performClick()
         screen.waitForIdle()
+    }
+
+    /** Turns the phone. As Android does, starts the activity again unless its manifest says that it handles all of this itself. */
+    protected fun turn(qualifiers: String) {
+        val activity = screen.activity
+        val handled = activity.packageManager.getActivityInfo(activity.componentName, 0).configChanges
+        val needed = ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or
+            ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or ActivityInfo.CONFIG_SCREEN_LAYOUT
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        if (handled and needed == needed) screen.runOnUiThread {
+            val now = RuntimeEnvironment.getApplication().resources.configuration
+            @Suppress("DEPRECATION") activity.resources.updateConfiguration(now, null)
+            for (view in WindowInspector.getGlobalWindowViews()) view.dispatchConfigurationChanged(now)
+        } else screen.activityRule.scenario.recreate()
+        screen.waitForIdle()
+        assertEquals("land" in qualifiers, screen.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
     }
 
     /** The source frames of the edit, as file name and range. */

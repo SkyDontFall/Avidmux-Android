@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.avidmuxport.engine.AudioTrack
 import app.avidmuxport.engine.Channels
 import app.avidmuxport.engine.Container
@@ -111,7 +114,10 @@ fun SoundSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDismi
         }
         Small("Added files start with the edited video and run on across its cuts.")
         if (draft.sound != null) TextButton({ model.resetSound() }, Modifier.align(Alignment.End)) { Text("Back to the video's own tracks") }
-        state.opening?.let { LinearProgressIndicator({ it }, Modifier.fillMaxWidth()) }
+        state.opening?.let {
+            LinearProgressIndicator({ it }, Modifier.fillMaxWidth())
+            TextButton(model::cancelOpening, Modifier.align(Alignment.End)) { Text("Cancel") }
+        }
     }
     state.measuring?.let { progress ->
         AlertDialog(
@@ -360,20 +366,21 @@ private fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier
 private fun LanguageDialog(onDismiss: () -> Unit, onChoose: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     val found = remember(text) { Languages.search(text) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Language") },
-        text = {
-            Column {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search by name or code") })
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(found, { it.code }) { TextButton({ onChoose(it.code) }, Modifier.fillMaxWidth()) { Text("${it.name} (${it.code})", Modifier.weight(1f)) } }
+    // Shrinks when the keyboard shows, instead of being covered by it. In landscape only a few lines are left then, so there is no title.
+    Dialog(onDismiss, DialogProperties(decorFitsSystemWindows = false)) {
+        Surface(Modifier.safeDrawingPadding(), RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language, by name or code") })
+                    TextButton(onDismiss) { Text("Cancel") }
                 }
-                if (found.isEmpty()) Small("No language matches.")
+                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 400.dp)) {
+                    items(found, { it.code }) { TextButton({ onChoose(it.code) }, Modifier.fillMaxWidth()) { Text("${it.name} (${it.code})", Modifier.weight(1f)) } }
+                    if (found.isEmpty()) item { Small("No language matches.") }
+                }
             }
-        },
-        confirmButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /** Chooses the input for each output channel. */

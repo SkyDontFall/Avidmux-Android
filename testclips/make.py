@@ -7,6 +7,7 @@ on the left). Frame n is shown n/25 s after the start, also in the variable-rate
 beeps for the first 100 ms of every second, so A/V sync can be measured.
 
 Usage: python make.py [--ffmpeg path] [--font path.ttf] [--jobs n] [name-filter]
+       python make.py --check     makes nothing; fails if a clip is missing or older than this script
 """
 import argparse
 import os
@@ -19,6 +20,7 @@ p = argparse.ArgumentParser()
 p.add_argument("--ffmpeg", default="ffmpeg")
 p.add_argument("--font", default="C:/Windows/Fonts/arial.ttf")
 p.add_argument("--jobs", type=int, default=6)
+p.add_argument("--check", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
@@ -174,6 +176,17 @@ derived = {
     "pairs/other_rotation.mp4": ["-display_rotation", "90", "-i", str(OUT / "pairs/h264_same.mp4"), "-c", "copy"],
     "editlist.mp4": ["-ss", "1.48", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
 }
+
+
+if args.check:
+    made = Path(__file__).stat().st_mtime
+    names = [*clips, *derived]
+    bad = [f"missing {n}" for n in names if not (OUT / n).exists()]
+    bad += [f"old {n}" for n in names if (OUT / n).exists() and (OUT / n).stat().st_mtime < made]
+    # The tests use every file in the folder, also one that this script no longer makes.
+    bad += [f"unknown {n}" for f in sorted(OUT.rglob("*")) if f.is_file() and (n := f.relative_to(OUT).as_posix()) not in names]
+    print("\n".join([*bad, f"{len(names)} clips, {len(bad)} problems"]))
+    sys.exit(1 if bad else 0)
 
 
 def make(item):

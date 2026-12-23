@@ -9,7 +9,10 @@
 
 static bool test(const std::string& path) {
     const std::string name = path.substr(path.rfind('/') + 1);
-    if (name == "rot90.mp4" || name.starts_with("size_")) return true;  // barcode turned; nothing new
+    if (name == "rot90.mp4" || name.starts_with("size_")) {
+        printf("n/a  %-22s barcode turned, or nothing new\n", name.c_str());
+        return true;
+    }
     const auto s = load(path);
     const auto all = codes(*s);
     const int tracks = audioTracks(*s), n = s->frameCount();

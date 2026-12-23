@@ -117,7 +117,27 @@ class MediaProvider : ContentProvider() {
         ParcelFileDescriptor.open(entries.getValue(ContentUris.parseId(uri)).file, ParcelFileDescriptor.MODE_READ_WRITE)
 }
 
-/** Skips the test unless the desktop engine and the clips were built. Offers both content providers. */
+/** With -PrequireHostTests, tests fail instead of being skipped if the desktop engine or the clips are missing or old. */
+private val required = System.getProperty("requireHostTests").toBoolean()
+private val library = File(System.getProperty("host")!!).listFiles().orEmpty().firstOrNull { "avidmux_engine" in it.name }
+private const val BUILD_LIBRARY = "Run engine/src/hostTest/run.sh library first"
+private const val MAKE_CLIPS = "Run testclips/make.py first"
+
+/** What is older than its source and could hide a new bug, or null. */
+private val outdated: String? by lazy {
+    val project = clips.parentFile!!.parentFile!!
+    val changed = listOf("main/cpp", "hostTest/jni").flatMap { File(project, "engine/src/$it").walk() }
+        .filter { it.extension == "cpp" || it.extension == "h" }.maxOf { it.lastModified() }
+    val made = File(project, "testclips/make.py").lastModified()
+    val old = clips.walk().filter { it.isFile && it.lastModified() < made }.map { it.name }.toList()
+    when {
+        library!!.lastModified() < changed -> "$BUILD_LIBRARY: it is older than the C++ code"
+        old.isNotEmpty() -> "$MAKE_CLIPS: ${old.size} clips are older than it, such as ${old[0]}"
+        else -> null
+    }
+}
+
+/** Skips or fails the test unless the desktop engine and the clips were built. Offers both content providers. */
 class HostEngine : ExternalResource() {
     val media = MediaProvider()
     /** Files that tests may change. */
@@ -125,9 +145,9 @@ class HostEngine : ExternalResource() {
     private val slow = FolderProvider(documents)
 
     override fun before() {
-        val library = File(System.getProperty("host")!!).listFiles().orEmpty().any { "avidmux_engine" in it.name }
-        assumeTrue("Run engine/src/hostTest/run.sh library first", library)
-        assumeTrue("Run testclips/make.py first", File(clips, "h264_bf.mp4").exists())
+        val missing = if (library == null) BUILD_LIBRARY else MAKE_CLIPS.takeIf { !File(clips, "h264_bf.mp4").exists() }
+        if (required) (missing ?: outdated)?.let { throw AssertionError(it) }
+        assumeTrue(missing, missing == null)
         // AndroidX keeps the first application it sees, but every test has an application and storage of its own.
         ReflectionHelpers.setStaticField(ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null)
         HostFiles // fails right away if the library cannot be loaded

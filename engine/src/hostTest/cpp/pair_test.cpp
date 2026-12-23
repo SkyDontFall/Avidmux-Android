@@ -70,7 +70,10 @@ static std::string checkJoin(const std::string& tmp, const std::vector<Segment>&
 
 static bool test(const std::string& path) {
     const std::string name = path.substr(path.rfind('/') + 1), folder = path.substr(0, path.rfind('/') + 1);
-    if (name.find("_first") != std::string::npos) return true;
+    if (name.find("_first") != std::string::npos) {
+        printf("n/a  %-22s the others are joined to it\n", name.c_str());
+        return true;
+    }
     const auto first = load(folder + (name.starts_with("hevc") ? "hevc" : "h264") + "_first.mp4"), other = load(path);
     const std::string problem = joinProblem(*first, *other);
     if (const char* reason = expected(name)) {

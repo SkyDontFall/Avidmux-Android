@@ -91,6 +91,9 @@ counts: Claude works, stops, and the goal is judged. One turn can hold much work
   - Platform: Android or a library already used here does it for us.
 - **Code changed:** files in the scope differ between the commit before the first improvement and the last commit. If every
   item was undone and nothing differs, code did not change, and step 8 needs no build or tests.
+- **Possible future need:** something that no document asks for. A requirement that `ROADMAP.md` writes down for a later phase
+  is not one. It counts if the current way would block it, or would have to be undone for it: name the requirement. Building
+  the later feature itself is still not part of this check.
 - **No-phone tests:** the commands in the "Test" section of `README.md` that need no phone.
 
 ## Scope
@@ -173,7 +176,8 @@ benefit or no better alternative is known, `change` if the evidence proves a gai
 **5. Report.** Set each `change` to "waiting", but leave a "declined" one as it is if nothing about it changed. List for
 each one the gain, the risk, the behavior that could be affected, and all files to change: code, tests, and documents
 that would no longer be true, such as `README.md` or `docs/phase-N-checks.md`. Complete the report and commit only that
-file. If nothing is "waiting" and there is no question for the user, write that the check is complete. Name the items
+file, by name: `git add docs/design-decisions.md`, then `git commit --only docs/design-decisions.md`. This leaves out what the
+user has staged. If nothing is "waiting" and there is no question for the user, write that the check is complete. Name the items
 that need a phone, if any: the improvement can still be run to measure them.
 
 ## Steps of the improvement
@@ -216,9 +220,11 @@ check already did. Do the chosen items one at a time:
   conflicts, tell the user which ones and ask whether to undo them too, newest first. Do not rewrite commits. Then do all of
   this step again.
 - If it fails without the improvements too, it is an older bug. Write it in `BUGS.md`, stop, and tell the user.
-- If the app, the engine, the FFmpeg build or the build configuration (such as `gradle.properties` or
-  `libs.versions.toml`) changed, earlier phone results no longer count, also when the phase check had already begun.
-  Write this in the report, and in `docs/phase-N-checks.md` if it exists. If that file has uncommitted edits, ask the
+- Earlier phone results no longer count if something changed that is in the app or in its tests on the phone, also when the
+  phase check had already begun. That is Kotlin or C++ code, resources, the manifest, the FFmpeg build, the clips, the code in
+  `androidTest`, and any dependency or build setting that affects these. Changes to only comments, desktop tests or their
+  dependencies, scripts that do not make one of these, or documents do not count. If you are not sure, the results no longer
+  count. Write this in the report, and in `docs/phase-N-checks.md` if it exists. If that file has uncommitted edits, ask the
   user first whether they may go into the same commit. If not, write it only in the report. The phase check then runs
   every phone test again.
 - Complete the report. Commit it and, if this step changed it, `docs/phase-N-checks.md`, both by name. This commit
@@ -241,6 +247,12 @@ check already did. Do the chosen items one at a time:
   - Otherwise write "not proven with this method". That is not proof that there is no gain.
   - One repeat is allowed. Before it starts, write what will be different, the number of runs, and why that can settle
     it. Judge the repeat by its own results only. If it proves nothing either, the result stays "not proven" in this phase.
+  - On a phone, heat and background work can change the speed by more than the gain. Close other apps, leave the screen and the
+    charger the same for all runs, and let the phone cool down between runs until `adb shell dumpsys thermalservice` shows status
+    0. If the runs of one version still differ by more than the chosen gain, the method cannot settle it: "not proven".
+  - Battery use is not measured with short runs. Use one long job, such as exports repeated for at least 30 minutes, unplugged and
+    with the same screen brightness, once or more each way. Compare the charge used (`adb shell dumpsys batterystats`, over Wi-Fi). If
+    that is not practical, compare the processor time of the app, and call it that, not battery use.
   - Do not use an emulator for speed or battery.
   - A desktop measurement proves a gain only for what runs on the desktop, such as builds, scripts and tests. For code that
     runs on the phone, record it as "desktop only". It can show what is worth measuring, but does not prove a gain.
@@ -255,14 +267,15 @@ check already did. Do the chosen items one at a time:
 ## Tests
 
 - A pass means that the intended tests really ran and finished without a failure. Exit code 0 is not enough: the tests of
-  `app/` skip themselves if the engine library or the clips are missing (`Host.kt`).
-- **Gradle tests:** run them with `--rerun`, for example `./gradlew :app:testDebugUnitTest --rerun`. Otherwise Gradle can
+  `app/` skip themselves if the engine library or the clips are missing (`Host.kt`), unless Gradle gets `-PrequireHostTests`.
+- **Gradle tests:** run them with `--rerun`, and those of `app/` with `-PrequireHostTests` too:
+  `./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests`. Missing or old inputs then are failures. Otherwise Gradle can
   reuse an old result, and it does not notice new clips. Read the counts from `tests`, `skipped`, `failures` and `errors` in
   `app/build/test-results/testDebugUnitTest/*.xml` and the same folder in `engine/`.
-- **`run.sh` tests:** count the lines that start with `ok` and `FAIL`. A test that crashes may print neither, so also compare
-  the clips or tests named in the output with those that should have run.
-- **Clips:** if a clip is missing or older than `testclips/make.py`, run `make.py` without a name filter. This makes all
-  clips again. Give it `--ffmpeg <path>` if `ffmpeg` is not on the `PATH`, and `--font <path>` if there is no
+- **`run.sh` tests:** the last line gives the counts. `run.sh` fails if a clip or test has no result, for example after a crash.
+  "Not applicable" means that the clip has nothing to check in this test. It is not a skipped test.
+- **Clips:** `python testclips/make.py --check` finds clips that are missing or older than the script. If there are any, run
+  `make.py` without a name filter. This makes all clips again. Give it `--ffmpeg <path>` if `ffmpeg` is not on the `PATH`, and `--font <path>` if there is no
   `C:/Windows/Fonts/arial.ttf`. The exit code must be 0 and no line may start with `FAIL`.
 - **Engine library:** after a change to the C++ code, run `run.sh library` again before the tests of `app/`.
 - `run.sh` uses the desktop's FFmpeg, not the one that `engine/ffmpeg/build.sh` builds for the phone. Its version, codecs and
@@ -272,7 +285,7 @@ check already did. Do the chosen items one at a time:
 - A skipped or blocked no-phone test prevents completion only if code changed. A test that needs a phone never prevents
   completion. The phase check runs it.
 - `README.md` decides which tests are required. Compare its list with the tests in the project (`app/src/test`,
-  `engine/src/test`, `engine/src/hostTest/cpp`), and record each test that the list misses. Write a question for the user
+  `engine/src/test`, `engine/src/hostTest/cpp`, and for the phone `app/src/androidTest` and `engine/src/androidTest`), and record each test that the list misses. Write a question for the user
   whether to add it, unless the documents call it an experiment, such as `smart_test`. `engine/src/hostTest/jni` has no tests:
   it stands in for Android in the engine library, but it is in scope like all code.
 

@@ -4,7 +4,7 @@ The requirements are those of the Phase 3 brief, [BUILD_PROMPT.md](../BUILD_PROM
 others run on the desktop. `sound_test` is the engine's desktop test, with the part of it that applies. Results are at the end.
 
 **Status: built, phone check open.** The phone check has begun. It found bugs 8 to 13 ([BUGS_FIXED.md](../BUGS_FIXED.md)), which are
-fixed. Which tests marked (P) passed in that run was not written down, so all of them count as open here. The phase is not done until one full round
+fixed. [What that run showed](#the-first-run-on-the-phone-23-december-2026) is written down below. It was stopped before one full run on the fixed code, so all tests marked (P) count as open here. The phase is not done until one full round
 on the phone passes without new bugs, and until then Phase 4 does not start.
 
 **The design check is open too.** [design-check.md](design-check.md) comes first, and `docs/design-decisions.md` does not exist yet. Until it says
@@ -270,6 +270,36 @@ This holds only for these files:
 
 [BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Two bugs also
 need a check by hand: 11 b, turning while a file is chosen (row L8), and 12, the keyboard over the language dialog (table "By hand").
+
+## The first run on the phone (23 December 2026)
+
+Xiaomi 23049PCD8I, Android 17, over Wi-Fi. **None of this counts for the final round:** the code changed during the run, and
+`phone_tests.py` did not exist yet. It says what to expect.
+
+| Tests | Code | Passed | Failed |
+|---|---|---|---|
+| Engine, all 51, with the experiment | `4622760` | 48 | 3: `SoundTracksTest.everyOfferedKindOfSound`, `manyShiftedSegmentsWithThePictureReencoded`, `soundFiles` |
+| Engine, only those 3, `addedFilesRunOnAcrossCuts` and `whatThisPhoneReadsOfTheOthers` | The fixes of bugs 8 to 10, before they were committed as `529fae1`. Only `soundFiles` and `addedFilesRunOnAcrossCuts` ran with the fix of bug 10 | 5 | 0 |
+| App, all 19 | The same | 19 | 0 |
+| Both again, on `d07b489` | `d07b489` | **No result:** the run was stopped at its start | |
+
+The 3 failures were bugs 8, 9 and 10, and a wrong expectation in the test `manyShiftedSegmentsWithThePictureReencoded`: with two
+videos, all sound is converted, so it now expects at most 5 ms there. One video with copied sound was added to it.
+
+- **Sync,** 24 parts from two videos with shifts of 0, +300 and -450 ms: at most 11 ms for copied sound, 0.0 ms for converted sound,
+  and at most 32 ms after the phone's own decoder.
+- **Containers:** Android reads Opus and FLAC from MP4, also with 6 channels. It finds no PCM in MP4 and no AC3 in MKV, and cannot open
+  `.ac3` and `.eac3` files. The user decided on 23 December 2026 to keep these files, with a warning before saving.
+
+By hand, on the code of bugs 11 to 13 (`d07b489`) unless noted. The steps were not yet those of the tables above:
+
+| Check | Result |
+|---|---|
+| Sound and picture together | **The user's answer: yes,** the beep and the flash come together, while playing, across a cut and after seeking. With a clip made for it, a white flash and a beep in every second, as the frame number changes too fast to judge by eye. Not done with a shifted track or an added file |
+| Language dialog with the keyboard | Passed in portrait and landscape, also when turned while typing |
+| Project with a moved file | Passed. Moved to another folder, Android itself still finds the file, so the app does not ask. As a copy with another name and the original deleted, the app asks for `beep.mp3`, refuses `insert.mp4` with the reason, and takes the copy |
+| AC3 in another app | Before bugs 11 to 13 were fixed: MX Player Pro played a lossless MP4 with AC3. Not judged by ear |
+| Seen in landscape, not each with all steps of its row | Main screen, "Go to…" and its time field, "Add video", "Save frame", "More", audio sheet, settings, normalizing, channel dialog, "Save as audio file", export sheet, "Save project", the question for a missing file, "About and licenses" |
 
 ## Results on the desktop (23 December 2026, version 0.3.0)
 

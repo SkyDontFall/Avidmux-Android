@@ -44,7 +44,8 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 - Moving a copied track can leave a part without sound at a cut. Players may skip such a hole, so the app converts the track and says so.
 - An added audio file starts with the edited video and is not cut with it. When a lossless export moves its first cut to a keyframe, the file stays in step with the picture.
 - AAC (`.aac`), AC3 and E-AC3 files without a container cannot say how much silence their encoder put in front. Their sound is late by that much: 21 ms for AAC, 5 ms for AC3. A track converted to AC3 starts with a fade of 5 ms.
-- Converting to AC3 is offered only in MP4, and to PCM only in MKV. Android's own reader does not find them in the other one.
+- Converting to AC3 is offered only in MP4, and to PCM only in MKV. Android's own reader does not find them in the other one. The same goes for AC3 tracks that are copied into an MKV file.
+- Android's own reader cannot open AC3 and E-AC3 files (`.ac3`, `.eac3`), so apps that rely on it cannot play them. The app warns before saving one.
 - Many phones cannot decode AC3. The app warns if this one cannot.
 - One track is heard at a time while playing. Tracks cannot be mixed together.
 - Subtitles, chapters, attachments and extra video tracks are not exported.

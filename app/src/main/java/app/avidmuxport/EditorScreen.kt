@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,26 +89,29 @@ fun EditorScreen(model: EditorViewModel) {
     var about by rememberSaveable { mutableStateOf(false) }
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
-    val onAbout = { about = true }
+    // They keep their open sheets, dialogs and file choosers when turning the phone moves them to another place.
+    val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model) { about = true } } }
+    val preview = remember(model) { movableContentOf<EditorState, Modifier> { s, modifier -> Preview(s, model.player, modifier) } }
+    val controls = remember(model) { movableContentOf<EditorState> { Controls(it, model) } }
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         if (wide) {
             Row(Modifier.safeDrawingPadding()) {
-                Preview(state, model.player, Modifier.weight(1.2f))
+                preview(state, Modifier.weight(1.2f))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    TopBar(state, model, onAbout)
-                    Controls(state, model)
+                    bar(state)
+                    controls(state)
                 }
             }
         } else {
             Column(Modifier.safeDrawingPadding()) {
-                TopBar(state, model, onAbout)
-                Preview(state, model.player, Modifier.weight(1f))
+                bar(state)
+                preview(state, Modifier.weight(1f))
                 // The picture keeps some room even with large text.
                 val limit = LocalConfiguration.current.screenHeightDp.dp * 0.62f
-                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { Controls(state, model) }
+                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls(state) }
             }
         }
     }
@@ -188,6 +192,9 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
         ExportStatus(export, model::cancelExport, model::dismissExport)
         val draft = state.draft
         val main = state.main
+        // Outside of what is replaced while files open, as the sheet itself adds files.
+        var audio by remember { mutableStateOf(false) }
+        if (audio && draft != null && main != null) SoundSheet(state, draft, model) { audio = false }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             draft == null || main == null -> Welcome(state, model)
@@ -203,7 +210,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
                 )
                 Editing(state, draft, model)
                 EditButtons(state, draft, model)
-                FileButtons(state, draft, export, model)
+                FileButtons(state, draft, export, model) { audio = true }
             }
         }
     }
@@ -458,15 +465,13 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
 }
 
 @Composable
-private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
+private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel, onAudio: () -> Unit) {
     var sheet by remember { mutableStateOf(false) }
-    var audio by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
-    OutlinedButton({ model.pause(); audio = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) {
+    OutlinedButton({ model.pause(); onAudio() }, Modifier.fillMaxWidth(), contentPadding = Narrow) {
         val count = state.soundTracks.size
         Text("Audio: " + when (count) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${state.heardNumber + 1}" })
     }
-    if (audio) SoundSheet(state, draft, model) { audio = false }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info

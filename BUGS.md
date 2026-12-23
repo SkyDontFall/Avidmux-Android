@@ -25,6 +25,9 @@ None.
 - [8](BUGS_FIXED.md#8-the-app-offers-ac3-in-mkv-which-android-cannot-read-and-leaves-out-opus-and-flac-in-mp4-which-it-can). The app offers AC3 in MKV, which Android cannot read, and leaves out Opus and FLAC in MP4, which it can
 - [9](BUGS_FIXED.md#9-the-app-does-not-say-that-android-cannot-open-ac3-and-e-ac3-files). The app does not say that Android cannot open AC3 and E-AC3 files
 - [10](BUGS_FIXED.md#10-a-wav-file-saved-without-conversion-can-be-over-01-s-too-long). A WAV file saved without conversion can be over 0.1 s too long
+- [11](BUGS_FIXED.md#11-turning-the-phone-closes-sheets-and-dialogs-and-loses-a-file-being-chosen). Turning the phone closes sheets and dialogs, and loses a file being chosen
+- [12](BUGS_FIXED.md#12-the-keyboard-covers-the-end-of-the-language-dialog). The keyboard covers the end of the language dialog
+- [13](BUGS_FIXED.md#13-adding-an-audio-file-closes-the-audio-sheet). Adding an audio file closes the audio sheet
 
 Before this list began, without a number (see the
 [table](BUGS_FIXED.md#fixed-before-this-list-began)):

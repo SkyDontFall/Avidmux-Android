@@ -16,6 +16,7 @@ import java.io.File
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import org.junit.Assume.assumeTrue
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -60,6 +61,9 @@ class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
 
 /** The files of a folder, as another app would offer them: content://authority/name. */
 class FolderProvider(private val folder: File) : ContentProvider() {
+    /** Files are not given out until this is open: a slow storage. */
+    @Volatile var gate = CountDownLatch(0)
+
     override fun onCreate() = true
     override fun getType(uri: Uri) = "video/*"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
@@ -70,6 +74,7 @@ class FolderProvider(private val folder: File) : ContentProvider() {
         MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME)).apply { addRow(arrayOf(uri.lastPathSegment)) }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        gate.await()
         val file = File(folder, uri.path!!)
         if (!file.exists() && mode == "r") throw FileNotFoundException("missing")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
@@ -117,6 +122,7 @@ class HostEngine : ExternalResource() {
     val media = MediaProvider()
     /** Files that tests may change. */
     val documents: File = Files.createTempDirectory("documents").toFile()
+    private val slow = FolderProvider(documents)
 
     override fun before() {
         val library = File(System.getProperty("host")!!).listFiles().orEmpty().any { "avidmux_engine" in it.name }
@@ -126,12 +132,19 @@ class HostEngine : ExternalResource() {
         ReflectionHelpers.setStaticField(ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null)
         HostFiles // fails right away if the library cannot be loaded
         register("clips", FolderProvider(clips))
-        register("documents", FolderProvider(documents))
+        register("documents", slow)
         register(MediaStore.AUTHORITY, media)
     }
 
     override fun after() {
         documents.deleteRecursively()
+    }
+
+    /** Holds back the files of [document] while [block] runs. */
+    fun <T> whileReading(block: () -> T): T {
+        val gate = CountDownLatch(1)
+        slow.gate = gate
+        return try { block() } finally { gate.countDown() }
     }
 
     /** A copy of a clip that a test may move or change. */

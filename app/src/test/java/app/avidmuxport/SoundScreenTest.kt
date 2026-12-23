@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -90,6 +91,19 @@ class SoundScreenTest : ScreenTest() {
         for (channel in Channels.names(6)) screen.onAllNodesWithText(channel).onFirst().performScrollTo().assertIsDisplayed()
         picture("landscape_channels_end")
         screen.onNodeWithText("Use").assertIsDisplayed()
+    }
+
+    /** The activity stays when the phone turns, and so does everything in it. */
+    @Test
+    fun turningThePhoneKeepsTheSheetOpen() {
+        open("h264_bf.mp4")
+        openAudio()
+        tap("Settings")
+        screen.onNodeWithContentDescription("Volume in dB").performScrollTo().performTextReplacement("-6")
+        for (way in listOf("+land", "+port")) {
+            turn(way)
+            screen.onNodeWithContentDescription("Volume in dB").performScrollTo().assertTextContains("-6")
+        }
     }
 
     @Test
@@ -255,6 +269,22 @@ class SoundScreenTest : ScreenTest() {
         assertEquals("moved.mp3", state.sounds.values.single().name)
         assertEquals(sound!!.map { it.copy(from = SoundFrom.Videos(0)) }, draft.sound!!.map { it.copy(from = SoundFrom.Videos(0)) })
         assertTrue(state.soundTracks.single().from is SoundFrom.Added)
+    }
+
+    @Test
+    fun theAudioSheetStaysOpenWhileAFileIsAdded() {
+        open("h264_bf.mp4")
+        openAudio()
+        val file = host.document("insert.mp4", "insert.mp4")
+        host.whileReading {
+            model.addSounds(listOf(file))
+            waitFor("reading") { state.opening != null }
+            shows("Cancel").assertIsDisplayed()
+            shows("Track 1: ").assertIsDisplayed()
+        }
+        waitFor("sound added") { state.opening == null && state.soundTracks.size == 2 }
+        shows("Track 2: ").assertIsDisplayed()
+        shows("insert.mp4: ").assertIsDisplayed()
     }
 
     @Test

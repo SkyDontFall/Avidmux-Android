@@ -94,10 +94,8 @@ enum class SoundContainer(val label: String, val extension: String, val mimeType
 
     companion object {
         /** The usual file for sound of this kind, by FFmpeg's name for it. */
-        fun forCopyOf(codec: String): SoundContainer = when {
-            codec.startsWith("pcm_") -> if (Native.canHold(Wav.number, codec)) Wav else Mka
-            else -> entries.first { it == Mka || it != Wav && Native.canHold(it.number, codec) }
-        }
+        fun forCopyOf(codec: String): SoundContainer = Native.soundFileFor(codec).let { file -> entries.first { it.number == file } }
+
         fun forCodec(codec: SoundCodec): SoundContainer = when (codec) {
             SoundCodec.Aac -> M4a
             SoundCodec.Ac3 -> Ac3

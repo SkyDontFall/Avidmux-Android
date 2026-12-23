@@ -34,7 +34,7 @@ internal object Native {
     external fun joinProblem(first: Long, other: Long): String
     external fun needsSetsInStream(first: Long, other: Long): Boolean
     external fun pictureProblem(source: Long, container: Int): String
-    external fun canHold(container: Int, codec: String): Boolean
+    external fun soundFileFor(codec: String): Int
     external fun outputCodec(source: Long): String
     external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray): String
 

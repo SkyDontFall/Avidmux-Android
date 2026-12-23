@@ -213,7 +213,9 @@ from it.
 7. Added audio files, in preview, export and projects.
 8. The other codecs, and saving only the audio.
 9. Full test run on the phone, `docs/phase-3-checks.md`, README and APK.
-10. The phase check in `docs/phase-check.md`, the last step of every phase. Ask the user to connect the phone before it
+10. The design check in `docs/design-check.md`: question why things were done the way they were, and make the
+    improvements the user chooses.
+11. The phase check in `docs/phase-check.md`, the last step of every phase. Ask the user to connect the phone before it
     starts. Only this check marks the phase as done in `ROADMAP.md`.
 
 Report honestly. If something does not work on the phone, say so and show the error. Do not mark a feature done

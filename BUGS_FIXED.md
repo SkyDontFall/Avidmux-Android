@@ -174,6 +174,17 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   its last packet. A file that is itself cut off or damaged still opens with what can be read, as the user decided on 24 December 2026.
 - **Test:** `copy_test` (every clip), `sound_test failing_storage`, `ExportingTest.aVideoThatCanNoLongerBeReadIsNotExported`
 
+### 15. The app crashes when "Export…" is tapped after a video can no longer be read
+
+- **Status:** fixed
+- **Requirement:** An export that is not possible is refused with the reason.
+- **Steps:** Open a video from a storage that can fail, and make a cut. Let the storage fail. Tap "Export…".
+- **Expected:** The sheet says why the video cannot be exported.
+- **Actual:** The app crashes with an `EngineException`.
+- **Cause:** The sheet asks the engine what will happen to the sound, which can read the files. Nothing caught its errors. Both ways to export
+  now show the message (`CopyChoice`, `ReencodeChoice`).
+- **Test:** `ExportingTest.theSheetSaysThatAVideoCanNoLongerBeRead`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

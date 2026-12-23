@@ -142,6 +142,17 @@ class ExportingTest : ScreenTest() {
     }
 
     @Test
+    fun theSheetSaysThatAVideoCanNoLongerBeRead() {
+        openAndShorten(0.1) { mark(33..86); press("Delete marked part") }
+        openSheet()
+        picture("unreadable")
+        // Both ways to export a video. Copying a single part would read its file only when it is exported.
+        waitFor("message") { screen.onAllNodesWithText("could not be read to its end", substring = true).fetchSemanticsNodes().size == 2 }
+        screen.onNodeWithText("Move 2 cuts and export").assertIsNotEnabled()
+        screen.onNodeWithText("Re-encode and export").assertIsNotEnabled()
+    }
+
+    @Test
     fun noMoreThan300PicturesAtATime() {
         open("h264_bf.mp4", "h264_bf.mp4", "insert.mp4")
         mark(0..300)

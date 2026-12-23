@@ -66,7 +66,7 @@ that the check of this phase is complete, the phase check stops before its first
 | Every offered codec and container | `sound_test codecs`, `SoundTracksTest.everyOfferedKindOfSound` (P) |
 | Offered only where Android's reader finds it: no PCM in MP4, no AC3 in MKV (bug 8) | `SoundTracksTest.everyOfferedKindOfSound`, `whatThisPhoneReadsOfTheOthers` (P) |
 | Conversions are shown with the reason before the export | `SoundScreenTest.theExportSheetSaysWhatHappensToEachTrack`, `ExportingTest.theSoundIsKeptUnlessThereIsAReason` |
-| Nothing is lost silently if the storage of a file fails while it is opened, copied or converted (bug 14) | `copy_test`, `sound_test failing_storage`, `ExportingTest.aVideoThatCanNoLongerBeReadIsNotExported` |
+| Nothing is lost silently if the storage of a file fails while it is opened, copied or converted (bugs 14 and 15) | `copy_test`, `sound_test failing_storage`, `ExportingTest.aVideoThatCanNoLongerBeReadIsNotExported`, `theSheetSaysThatAVideoCanNoLongerBeRead` |
 | Joins where only the sound differs | `pair_test`, `ExportingTest.whenOnlyTheSoundDiffersThePictureIsStillCopied`, `JoinTest.ifOnlyTheSoundDiffersItIsConverted` (P) |
 
 ## 6. Saving only the audio
@@ -223,7 +223,7 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | `run.sh black_test` | 3 clips | Open | Open | Open | Open |
 | `run.sh sound_test` | 14 tests | Open | Open | Open | Open |
 | `:engine:testDebugUnitTest` | 52 | Open | Open | Open | Open |
-| `:app:testDebugUnitTest` | 54 | Open | Open | Open | Open |
+| `:app:testDebugUnitTest` | 55 | Open | Open | Open | Open |
 | Engine on the phone, without `SmartCutTest`: `BlackFramesTest` 1, `CopyTest` 3, `GrabTest` 4, `IndexTest` 4, `JoinTest` 7, `ManyCutsTest` 5, `ReencodeTest` 7, `SoundTracksTest` 14, `VersionTest` 1 | 46 | Open | Open | Open | Open |
 | App on the phone: `ExportTest` 10, `PlayTest` 4, `ReceiveTest` 3, `ReopenTest` 2 | 19 | Open | Open | Open | Open |
 

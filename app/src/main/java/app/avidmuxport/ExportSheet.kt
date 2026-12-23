@@ -38,6 +38,7 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.CopyPlan
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
@@ -134,9 +135,13 @@ private fun CopyChoice(
     val check by produceState<CopyCheck?>(null, edit, container) {
         value = null
         value = withContext(Dispatchers.IO) {
-            val problem = Exporter.joinProblem(segments, container) { state.videos.getValue(it).name }
-            val copied = problem == null && edit != null
-            CopyCheck(problem, copied && Exporter.isRiskyJoin(segments), if (copied) Exporter.planSound(edit, container) else emptyList())
+            try {
+                val problem = Exporter.joinProblem(segments, container) { state.videos.getValue(it).name }
+                val copied = problem == null && edit != null
+                CopyCheck(problem, copied && Exporter.isRiskyJoin(segments), if (copied) Exporter.planSound(edit, container) else emptyList())
+            } catch (e: EngineException) {
+                CopyCheck(e.message, false, emptyList())
+            }
         }
     }
     val moves = plan?.moves.orEmpty()
@@ -268,10 +273,16 @@ private fun ReencodeChoice(
     val plan by produceState<Reencoding?>(null, edit) {
         value = withContext(Dispatchers.Default) { Reencoding(Exporter.reencodedAs(edit.main), Exporter.reencodeWarnings(edit)) }
     }
-    /** What happens to the sound if as much as possible is kept. */
-    val kept by produceState<List<PlannedTrack>?>(null, edit, container) {
+    /** What happens to the sound if as much as possible is kept, or why it cannot be read. */
+    val kept by produceState<Result<List<PlannedTrack>>?>(null, edit, container) {
         value = null
-        value = withContext(Dispatchers.IO) { Exporter.planSound(edit.copy(sound = Sound.Original), container) }
+        value = withContext(Dispatchers.IO) {
+            try {
+                Result.success(Exporter.planSound(edit.copy(sound = Sound.Original), container))
+            } catch (e: EngineException) {
+                Result.failure(e)
+            }
+        }
     }
     val untouched = edit.tracks == null
     var asking by remember { mutableStateOf(false) }
@@ -281,13 +292,13 @@ private fun ReencodeChoice(
         title = title,
         description = "$about Re-encodes the picture" + plan?.let { " to ${it.codec}" }.orEmpty() +
             ", which takes longer and loses a little quality.",
-        problem = null,
+        problem = kept?.exceptionOrNull()?.message,
         ready = plan != null && kept != null,
         button = "Re-encode and export",
         onClick = { if (warnings.isEmpty()) export() else asking = true },
     ) {
         details()
-        kept?.let { sound ->
+        kept?.getOrNull()?.let { sound ->
             val copies = sound.any { it.format == null }
             if (untouched && copies) Chips(Sound.entries, wanted, { it.label }, onSound)
             if (!untouched || !copies || sound.any { it.format != null } && wanted == Sound.Original) SoundPlanText(sound, draft, edit.segments)

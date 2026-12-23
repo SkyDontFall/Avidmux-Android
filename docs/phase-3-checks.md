@@ -7,6 +7,9 @@ others run on the desktop. `sound_test` is the engine's desktop test, with the p
 fixed. Which tests marked (P) passed in that run was not written down, so all of them count as open here. The phase is not done until one full round
 on the phone passes without new bugs, and until then Phase 4 does not start.
 
+**The design check is open too.** [design-check.md](design-check.md) comes first, and `docs/design-decisions.md` does not exist yet. Until it says
+that the check of this phase is complete, the phase check stops before its first loop.
+
 ## What existed already
 
 [phase-2-checks.md](phase-2-checks.md) lists the tests. All of them are still there. Two changed with the brief:
@@ -85,7 +88,30 @@ on the phone passes without new bugs, and until then Phase 4 does not start.
 
 | Requirement | Shown by |
 |---|---|
-| Audio sheet and its dialogs on a wide, low screen | `SoundScreenTest.landscape`; all else by hand (P) |
+| Audio sheet and its dialogs on a wide, low screen | `SoundScreenTest.landscape` |
+| Every screen and function | The list below, by hand (P) |
+
+Hold the phone in landscape. [phase-check.md](phase-check.md#the-landscape-list) has the pass rule for every row; the last but one column
+only adds to it. Use `h264_bf.mp4` unless another clip is named. Write the date and the commit beside each result.
+
+| | Screen | Do | Also passes only if | Result |
+|---|---|---|---|---|
+| L1 | Start screen | Open the menu of "Open video or project" and use both entries. Open a file under "Recent", then "Clear list". Make an edit, end the app with `adb shell am crash app.avidmuxport`, start it: "Continue"; do it again: "Discard". | "Continue" brings the edit back, "Discard" does not. | Open |
+| L2 | Files from other apps | With an unsaved edit open, hand over a video with "Open with": once each "Cancel", "Add to the end" and "Replace". | The edit is unchanged, longer, or replaced, in this order. | Open |
+| L3 | Opening, messages | Open `sounds/surround.mp4` and a file that is not a video. Cancel while a long video is being read. | The progress and "Cancel" are visible. The message names the problem, and "OK" closes it. | Open |
+| L4 | Picture and playing | Play, pause, and turn the phone while playing. | The whole picture is visible, not stretched. Playing goes on after turning. | Open |
+| L5 | Timeline | Tap and drag on it, zoom in and out. Use the frame and keyframe buttons and all eight jumps. | The frame number and the picture follow each step. | Open |
+| L6 | Markers and "Go to..." | "Set start", "Set end", every entry of the menu. Type a time with the keyboard. Search for a black frame in the clips of `black/`, and cancel one search. | The time field, "Go" and "Cancel" stay visible above the keyboard. | Open |
+| L7 | Editing | Undo, redo, cut, copy, paste, delete, and every entry of "More". | The timeline shows each change, and undo takes it back. | Open |
+| L8 | "Add video" | All four entries. For one, turn the phone while the file browser is open (bug 11 b). | The video is added at the chosen place each time. | Open |
+| L9 | "Save frame" | PNG and JPEG with `h264_bf.mp4`. JPEG with `pairs/other_depth.mp4`: once "Cancel", once "Save JPEG". | The question appears only for the second clip. The pictures are in `Pictures/AvidmuxPort`. | Open |
+| L10 | Audio sheet | Every entry of a track's menu, "Hear this", "Default", "Add video track", "Add audio file", "Back to the video's own tracks". | The list shows each change. | Open |
+| L11 | Settings of a track | Set each one: language, "Move by", volume, "Normalize" (also cancel it), channels, "Choose each channel" with 5.1, sample rate, format, bitrate. | The number fields and "Set" stay visible above the keyboard. All six channels can be set. | Open |
+| L12 | "Save as audio file" | Save a track as it is, and one converted to AC3. | The warning about AC3 files can be read before saving. Both files are in `Music/AvidmuxPort`. | Open |
+| L13 | Export sheet | Both file types. "Lossless" with a cut that moves, and its "Go to". "Frame-exact" with each choice of sound. With `pairs/other_depth.mp4`, the question before re-encoding: "Cancel", then "Export anyway". "Pictures" with 3 marked frames. | Each warning can be read to its end, and each export is saved. | Open |
+| L14 | While exporting | Cancel one export in the app and one in the notification. Leave the app during another and come back. Then "View" and "OK". | Cancelled exports leave no file. The third one is saved. | Open |
+| L15 | Projects | "Save project", "Save project as...", open it again. Move its video to another folder and open it once more: "Do not open", then "Choose file". | The edit is the same as when it was saved. | Open |
+| L16 | About and licenses | Scroll to the end, open one license and one link. Diagnostic log: "Share", "Clear". Go back with "Back" and with the gesture. | The last line of the license can be read. | Open |
 
 ## By hand, on the phone
 
@@ -95,17 +121,98 @@ name and version beside each result.
 
 | Check | Steps | Passes if | Result |
 |---|---|---|---|
-| Sound and picture together | Open `h264_bf.mp4`. Delete frames 40 to 59, so that there is a cut. Play from the start; then seek to three places, one just before the cut, and play from each. Do it again with the track moved by +300 ms. | Each beep starts when the number reaches a multiple of 25, with the shift 300 ms (7 to 8 frames) later. No difference can be noticed. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Not done yet |
+| Sound and picture together | Open `h264_bf.mp4`. Delete frames 40 to 59, so that there is a cut. Play from the start; then seek to three places, one just before the cut, and play from each. Do it again with the track moved by +300 ms, then by -450 ms. Then set the shift to 0, add `sounds/beep.mp3`, choose "Hear this" on it, and do it once more. | Each beep starts when the number reaches a multiple of 25; with +300 ms, 7 to 8 frames later; with -450 ms, 11 to 12 frames earlier. The added file is not cut with the video: its higher beeps come at every full second of the edit, also after the cut, where the numbers are 20 higher (70, 95, ...). No difference can be noticed. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Not done yet |
 | Language dialog with the keyboard | Audio sheet, "Language". Type `ger`, choose German. Do it in portrait and in landscape. | The search field, "Cancel" and at least one language are visible above the keyboard, the list scrolls to its end, and the track then shows German. | Not done yet |
 | Sheets in portrait and landscape | Open `sounds/languages.mkv`. In each direction, open the audio sheet, the language dialog, "Choose each channel", "Save track … as audio file" and the export sheet. Turn the phone while each one is open. | Every control can be reached, by scrolling if needed. No text or button is cut off or covered. Turning closes nothing and loses no setting. | Not done yet |
 | Project with a moved file | Open `h264_bf.mp4`, add `sounds/beep.mp3`, save the project, close the app. Move `beep.mp3` to another folder with a file manager. Open the project. | The app names `beep.mp3` and asks to locate it. After that, the track is back with its settings, and its 3000 Hz beeps can be heard. | Not done yet |
 | AC3 in another app | Open `h264_bf.mp4`, set the track's format to AC3, export as MP4. Play the file in an app with an AC3 decoder of its own, such as VLC. | The app shows picture and sound from start to end without an error, and each beep starts at a multiple of 25. If this phone cannot decode AC3, AvidmuxPort warned before the export. | Not done yet |
+| Turned video with cuts | Open `rot90.mp4`. Delete the frames that show the numbers 40 to 59 and 90 to 99. Export it lossless, moving the cuts if the app asks, and then frame-exact. Open both results in AvidmuxPort and step over each cut. | Both results are turned the same way as the original. In the frame-exact one, 39 is followed by 60 and 89 by 100. In the lossless one, the numbers jump where the export sheet said. | Not done yet |
+| Edit kept when Android stops the app (Phase 2) | Open `h264_bf.mp4`, delete frames 40 to 59, press Home. Run `adb shell am kill app.avidmuxport`, and make sure that `adb shell pidof app.avidmuxport` prints nothing. Open the app from the recent apps. | The edit is back without a question, with the same length and frame number. | Not done yet |
+| Shared video in a project (Phase 2) | Share `h264_bf.mp4` to AvidmuxPort from an app that lends files only for a while, such as a mail or chat app. Write down which. Save the project. | The app says when saving that the video may have to be located again. | Not done yet |
+| Log without names (Phase 2) | Open and export `h264_bf.mp4`. Information button, diagnostic log, "Share", and read the text. | The export is in the log. No name of a file or folder is. | Not done yet |
+
+The other checks by hand of [Phase 2](phase-2-checks.md) are in the landscape list: typing a time (L6), `am crash` (L1), "Open with" (L2)
+and exporting in the background (L14). What it checked in the APK (no network permission, arm64 only, 16 KB pages) has a row in the final
+round, because Phase 3 added libraries.
+
+## Final round: open
+
+This table is filled in by one full loop of the [phase check](phase-check.md) without code changes. The phase is done only when no
+row says "Open". Results of earlier runs, such as those on the desktop below, do not count here.
+
+| | |
+|---|---|
+| Date and commit | Open |
+| Phone, Android version | Open |
+| Desktop FFmpeg (`libavcodec`) | Open |
+| Test inputs checked, app and test apps installed from this commit | Open |
+
+"Expected" is the number of tests in the code on 23 December 2026. Count again if tests were added.
+
+| Suite, with the command in [README.md](../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
+|---|---|---|---|---|---|
+| `run.sh index_test` | 55 clips | Open | Open | Open | Open |
+| `run.sh copy_test` | 55 clips | Open | Open | Open | Open |
+| `run.sh grab_test` | 55 clips | Open | Open | Open | Open |
+| `run.sh reencode_test` | 55 clips | Open | Open | Open | Open |
+| `run.sh join_test` | 55 clips, 8 of them not applicable | Open | Open | Open | Open |
+| `run.sh pair_test` | 26 clips, 2 of them not applicable | Open | Open | Open | Open |
+| `run.sh black_test` | 3 clips | Open | Open | Open | Open |
+| `run.sh sound_test` | 13 tests | Open | Open | Open | Open |
+| `:engine:testDebugUnitTest` | 52 | Open | Open | Open | Open |
+| `:app:testDebugUnitTest` | 53 | Open | Open | Open | Open |
+| Engine on the phone, without `SmartCutTest`: `BlackFramesTest` 1, `CopyTest` 3, `GrabTest` 4, `IndexTest` 4, `JoinTest` 7, `ManyCutsTest` 5, `ReencodeTest` 7, `SoundTracksTest` 14, `VersionTest` 1 | 46 | Open | Open | Open | Open |
+| App on the phone: `ExportTest` 10, `PlayTest` 4, `ReceiveTest` 3, `ReopenTest` 2 | 19 | Open | Open | Open | Open |
+
+| Other results | Result |
+|---|---|
+| Names of the phone tests that ran match those in the code | Open |
+| Checks by hand, the table above: 9 | Open |
+| The APK: no `INTERNET` permission, only `arm64-v8a`, every library aligned to 16 KB | Open |
+| Landscape list: 16 rows | Open |
+| Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Open |
+| Conflicts between documents | Open |
+
+## What "Not applicable" leaves out
+
+| Clips | Not checked with them | Covered by |
+|---|---|---|
+| `join_test`: `rot90.mp4` | Edits with many cuts of a turned video, as the test cannot read a turned barcode | One cut: `copy_test`, `reencode_test`, `CopyTest`, `ReencodeTest` (P). **Many cuts: no test,** so by hand, "Turned video with cuts" |
+| `join_test`: the 7 clips `size_*` | Edits with many cuts in other picture sizes | Each size with one cut: `copy_test`, `reencode_test`, `CopyTest`, `ReencodeTest` (P). Many cuts do not depend on the size: the 47 other clips of `join_test` |
+| `pair_test`: `h264_first.mp4`, `hevc_first.mp4` | Nothing. They are the other half of every pair | The 24 other clips of `pair_test` |
+
+## Fixed bugs
+
+[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Two bugs also
+need a check by hand: 11 b, turning while a file is chosen (row L8), and 12, the keyboard over the language dialog (table "By hand").
 
 ## Results on the desktop (23 December 2026, version 0.3.0)
 
 Run after bugs 8 to 13 were fixed, on commit `73420fc` with uncommitted changes to the test tools, two desktop tests, `ReencodeTest`
 and documents. The app and the engine were as in that commit. All clips were made again first. Desktop FFmpeg 9.1
 (libavcodec 63.24.100). The commands are those of "Test" in [README.md](../README.md).
+
+All desktop tests were run again later that day on commit `ea5ab00`, with uncommitted changes to `run.sh`, `Host.kt` and documents, and gave
+the same counts. Because of those changes, neither run counts for the final round. The second run in detail:
+
+| Command | Expected | Passed | Failed | Not applicable | Without a result |
+|---|---|---|---|---|---|
+| `engine/src/hostTest/run.sh index_test` | 55 | 55 | 0 | 0 | 0 |
+| `engine/src/hostTest/run.sh copy_test` | 55 | 55 | 0 | 0 | 0 |
+| `engine/src/hostTest/run.sh grab_test` | 55 | 55 | 0 | 0 | 0 |
+| `engine/src/hostTest/run.sh reencode_test` | 55 | 55 | 0 | 0 | 0 |
+| `engine/src/hostTest/run.sh join_test` | 55 | 47 | 0 | 8 | 0 |
+| `engine/src/hostTest/run.sh pair_test` | 26 | 24 | 0 | 2 | 0 |
+| `engine/src/hostTest/run.sh black_test` | 3 | 3 | 0 | 0 | 0 |
+| `engine/src/hostTest/run.sh sound_test` | 13 | 13 | 0 | 0 | 0 |
+| All eight | 317 | 307 | 0 | 10 | 0 |
+
+| Command | Tests | Passed | Failed | Errors | Skipped |
+|---|---|---|---|---|---|
+| `./gradlew :engine:testDebugUnitTest --rerun` | 52 | 52 | 0 | 0 | 0 |
+| `./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests` | 53 | 53 | 0 | 0 | 0 |
+
+The two Gradle commands were given as one, with `--parallel`.
 
 | Tests | Passed | Failed | Skipped |
 |---|---|---|---|

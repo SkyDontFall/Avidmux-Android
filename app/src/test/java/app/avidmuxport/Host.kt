@@ -123,15 +123,19 @@ private val library = File(System.getProperty("host")!!).listFiles().orEmpty().f
 private const val BUILD_LIBRARY = "Run engine/src/hostTest/run.sh library first"
 private const val MAKE_CLIPS = "Run testclips/make.py first"
 
-/** What is older than its source and could hide a new bug, or null. */
+/**
+ * What is older than its source and could hide a new bug, or null. Whether every clip is there is not checked here, but by
+ * testclips/make.py --check. A test whose clip is missing fails by itself.
+ */
 private val outdated: String? by lazy {
     val project = clips.parentFile!!.parentFile!!
     val changed = listOf("main/cpp", "hostTest/jni").flatMap { File(project, "engine/src/$it").walk() }
-        .filter { it.extension == "cpp" || it.extension == "h" }.maxOf { it.lastModified() }
+        .filter { it.extension == "cpp" || it.extension == "h" }.plus(File(project, "engine/src/hostTest/run.sh"))
+        .maxOf { it.lastModified() }
     val made = File(project, "testclips/make.py").lastModified()
     val old = clips.walk().filter { it.isFile && it.lastModified() < made }.map { it.name }.toList()
     when {
-        library!!.lastModified() < changed -> "$BUILD_LIBRARY: it is older than the C++ code"
+        library!!.lastModified() < changed -> "$BUILD_LIBRARY: it is older than the C++ code or run.sh"
         old.isNotEmpty() -> "$MAKE_CLIPS: ${old.size} clips are older than it, such as ${old[0]}"
         else -> null
     }

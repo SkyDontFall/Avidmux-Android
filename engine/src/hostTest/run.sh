@@ -35,6 +35,7 @@ done
 for p in "${pids[@]}"; do wait "$p"; done
 g++ -o "$OUT/$1" $(ls $CPP/*.cpp | grep -v jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/&.o|") "$OUT/$1.cpp.o" $LIBS
 CLIPS=../../../testclips/out
+[[ -d $CLIPS ]] || { echo "There are no clips. Run testclips/make.py first."; exit 1; }
 OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
 (( OLD == 0 )) || echo "WARNING: $OLD clips are older than testclips/make.py. Make them again."
 [[ "$1" == black_test ]] && CLIPS+=/black
@@ -51,13 +52,13 @@ xargs -P 6 -n $AT_ONCE "$OUT/$1" < "$OUT/$1.expected" | sort | tee "$OUT/$1.resu
 awk -v test="$1" '
   { name = FNR == NR ? $1 : $2; sub(/.*\//, "", name); sub(/\r$/, "", name) }
   FNR == NR { expected[name]; next }
-  !(name in expected) { next }
-  $1 == "FAIL" { failed[name] }
+  $1 == "FAIL" { failed[name]; next }  # also one that names no clip
   $1 == "ok" { ok[name] }
   $1 == "n/a" { none[name] }
   END {
+    for (n in failed) f++
     for (n in expected) {
-      if (n in failed) f++
+      if (n in failed) continue
       else if (n in ok) o++
       else if (n in none) s++
       else { m++; print "NO RESULT " n }

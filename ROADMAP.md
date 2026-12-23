@@ -20,9 +20,9 @@ shown every requirement of its brief and of this file, one by one, in `docs/phas
 
 ## Last step of every phase: the phase check
 
-Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): connect a real phone, test
-everything the phase asks for, note and fix bugs, and repeat until a full round finds none. Only then is the
-phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its last milestone.
+Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): test everything
+the phase asks for, on the desktop first and then on a real phone, note and fix bugs, and repeat until a full
+round finds none. Only then is the phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its last milestone.
 
 **The design check comes just before it:** [docs/design-check.md](docs/design-check.md) questions why things were done
 the way they were and whether there is a better way: faster, lighter on memory and battery, simpler or cleaner. The

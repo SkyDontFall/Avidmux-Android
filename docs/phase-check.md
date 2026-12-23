@@ -1,8 +1,8 @@
 # Phase check
 
 The last step of every phase in [ROADMAP.md](../ROADMAP.md). Paste the text below into Claude Code when the
-phase is built. It asks for the phone first, then tests and fixes until the phase does what
-`BUILD_PROMPT.md` and `ROADMAP.md` ask for, and only then marks the phase as done.
+phase is built. It plans the tests, runs those on the desktop, asks for the phone when they pass, and tests and fixes until
+the phase does what `BUILD_PROMPT.md` and `ROADMAP.md` ask for. Only then does it mark the phase as done.
 
 The text works for any phase without changes. It must stay under 4,000 characters, the limit of `/goal`. `/goal` judges
 only from the pasted text and the conversation, so what it must judge is in the text, and the details are below it.
@@ -13,55 +13,83 @@ only from the pasted text and the conversation, so what it must judge is in the 
 DEFINITIONS
 - "Current phase": the phase that BUILD_PROMPT.md gives.
 - "Requirement": a feature, a rule, or a "done when" condition for the current phase in BUILD_PROMPT.md or ROADMAP.md. The features of previous phases are also requirements.
-- "Bug": a result that does not agree with a requirement.
-- "Bug list": BUGS.md. Obey the instructions at its top. Fixed bugs are in BUGS_FIXED.md.
-- "Check report": docs/phase-N-checks.md. N is the number of the current phase.
+- "Bug": a result that does not agree with a requirement. Each open bug prevents "done", also one from a previous phase.
+- "Bug list": BUGS.md. Obey its top. Fixed bugs are in BUGS_FIXED.md.
+- "Check report": docs/phase-N-checks.md. N is the current phase.
+- Priority: the requirements say what is correct, docs/phase-check.md how to test, README.md the usual commands. Record each conflict in the check report and ask the user. An open conflict prevents "done".
 
 BEFORE THE LOOP
-1. Use the question tool to tell the user to connect the phone. Wait for the answer before you build or test.
-2. Make sure that "adb devices" shows the phone. If it does not, ask the user again.
-3. Read BUILD_PROMPT.md, ROADMAP.md, README.md, and the files in docs/. If BUILD_PROMPT.md and ROADMAP.md give different current phases, ask the user.
-4. Make sure that all milestones before the phase check are complete. This includes the design check: docs/design-decisions.md says that the check of this phase is complete. If not, obey the STOP RULE.
-5. In the check report, write each requirement and the test that shows it. Add the previous bug fixes from BUGS_FIXED.md and the git history.
+1. Read BUILD_PROMPT.md, ROADMAP.md, README.md and docs/.
+2. Make sure that all milestones before the phase check are complete, also the design check (docs/design-decisions.md says so). If not, obey the STOP RULE.
+3. In the check report, write the test plan: each requirement, fixed bug, test suite and landscape row with its check. Mark what needs the phone.
+4. Run "git status --short". Ask about user edits that block a commit.
 
 LOOP
 Step 1: Test.
-a. Make sure that the clips, the desktop library and the clips on the phone are not old.
-b. Build and install the app. Run all the tests in the "Test" section of README.md, also those on the phone.
-c. If a requirement has no test, write a test or do a manual check on the phone.
-d. Make sure that each previous bug fix removed its bug.
-e. Compare each result with its requirement.
+a. Make sure that no test input is old.
+b. Build the app. Run all desktop tests.
+c. When they pass, ask the user to connect the phone, if "adb devices" does not show it. Install the app. Run all phone tests and manual checks.
+d. If a requirement has no test, write one or add a manual check.
+e. Compare each result with its requirement, and the tests that ran with those in the project.
 Step 2: Record each new bug in the bug list before you change the code. If a bug occurs again, set it to "open".
-Step 3: Fix the cause of each open bug, not the symptom. If possible, first write a test that fails because of the bug. Then make sure that it passes.
-Step 4: Update the check report and commit. Show the loop number, the commit, the commands, the number of tests passed, failed and skipped, and the open bugs. If you changed code, a bug is open, or a test failed or was skipped, go to Step 1.
+Step 3: Fix the cause of each open bug, not the symptom. If possible, first write a test that fails because of the bug.
+Step 4: Update the check report and commit. Show the loop number, the commit, the commands, the tests passed, failed and skipped, and the open bugs. If you changed code, a bug is open, or a required test failed or was skipped, go to Step 1.
 
 RULES
-- Do not remove a test, disable a test, or make a test less strict to get a pass.
+- Do not remove or disable a test, or make it less strict.
 - Do not change a requirement. Do not add features from a subsequent phase.
-- Do not use an emulator result as proof of codec behavior.
-- Do not write that a test or a manual check passed if you did not run it, or if the user did not tell you the result.
+- An emulator result is not proof of codec behavior.
+- Do not write that a check passed if you did not run it, or if the user did not tell you the result.
 - Do not push or merge.
-- If the documents call a feature an experiment, its failure does not prevent the end of the phase. Record the result.
 
 END CONDITIONS
 Show the proof of each condition in the conversation:
 1. One full loop is complete with no code changes and no new bugs. Show its commit, and "git status --short" from before it: no uncommitted code.
-2. In that loop, the build and all the necessary tests passed, also on a real phone. Show the counts. No test was skipped.
-3. Each requirement has a test result that agrees with it. No manual check is open.
-4. The bug list has no open bugs.
-5. On the phone, all screens and features operate correctly in landscape mode too.
+2. In that loop, the build passed and every required test ran and passed, also on a real phone. The skipped count is zero. Show the counts. Report experiments and "Not applicable" results separately.
+3. Each requirement has a result that agrees with it. No manual check or conflict is open.
+4. The bug list has no open bugs. Each fixed bug names the check that proves the fix, and it passed.
+5. Each row of the landscape list passed on the phone.
 Only when 1 to 5 are true, update the documents and commit them:
-6. In ROADMAP.md, the heading of the current phase shows "done" and the date. The text gives the phone model and the known limits.
-7. README.md and the check report agree with the test results.
+6. In ROADMAP.md, the heading of the phase shows "done" and the date. The text gives the phone model and the known limits.
+7. README.md and the check report agree with the results.
 
 STOP RULE
-Stop without the "done" mark if one of these conditions occurs:
+Stop without the "done" mark if:
 - A milestone before the phase check is not complete.
-- The user cannot connect a phone or do a manual check, and all other work is complete.
+- Only work that needs the phone or the user is left, and the user cannot do it now.
 - The same bug stays open after 3 different fixes.
 - 20 turns are complete.
-Then show the open bugs, the tests that you did not run, and what the user must do.
+Then the phase is incomplete. Show the open bugs, each check that did not run, and what the user must do.
 ```
+
+## If documents disagree
+
+Each document decides one thing: `BUILD_PROMPT.md` and `ROADMAP.md` what is correct, this file how it is tested, and
+`README.md` the usual commands. So a stricter rule here wins over a command in `README.md`. If `BUILD_PROMPT.md` and
+`ROADMAP.md` contradict each other, also about which phase is the current one, nothing here decides it. Write both passages in
+the check report under "Conflicts" and ask the user. Other work can go on, but the phase is not done while a conflict is open.
+
+## Without a phone
+
+A phone is needed for the tests in `androidTest`, the manual checks and the landscape list, and for nothing else. Without one:
+
+- Do everything else first: the plan, the build, the desktop tests, and fixes with a desktop test.
+- If the user cannot connect a phone then, stop. The phase stays "built, phone check open". It is never done with a
+  required phone check open, whatever the reason.
+- List in the check report, by name, each phone suite and each manual check that is open.
+
+## Uncommitted edits of the user
+
+Run `git status --short` before the loop, and write down which files are already changed. Those edits are the user's.
+
+| The user's edits are in | What to do |
+|---|---|
+| Code, tests, clips scripts or build files | They change what is tested. Ask whether to commit them. Until then, tests can run, but the results are marked "with uncommitted edits in ..." and do not count for the END CONDITIONS |
+| A file that this check must change, such as the check report, `BUGS.md`, `README.md` or a source file with a bug | Ask whether they may go into the same commit. Until then, do not commit that file |
+| Any other file | Leave them alone. They block nothing |
+
+If a commit has to wait, the check report is still brought up to date on the disk after the loop: the last commit, the files that
+are not committed, the results, and what the user has to decide. Do not start fixing another bug in a file that waits.
 
 ## Test inputs
 
@@ -69,20 +97,57 @@ An old input can hide a new bug. Before the tests of each loop:
 
 - `python testclips/make.py --check` must report 0 problems. If not, run `make.py` without a name filter.
 - Run `run.sh library`. It builds only what changed.
+- `find engine/ffmpeg/build.sh engine/ffmpeg/patches -newer engine/src/main/jniLibs/arm64-v8a/libavcodec.so` must print
+  nothing, and that library must exist. If not, the phone's FFmpeg is old: run `engine/ffmpeg/build.sh`, as
+  [its README](../engine/ffmpeg/README.md) says.
 - Run `testclips/push.sh`. It copies only clips that changed.
 - Install the app and both test apps from the commit that is tested.
 
 ## What counts as a pass
 
-Exit code 0 is not enough.
+Exit code 0 is not enough, and neither is a total. The check report has one row for each suite: every `*_test.cpp`, the
+two Gradle commands and the two test apps. Compare these rows with the test files in the project (`app/src/test`, `engine/src/test`,
+`engine/src/hostTest/cpp`, `app/src/androidTest` and `engine/src/androidTest`), so that no file is left out, also if `README.md`
+does not name it. This lists the tests that a folder should run:
+
+```bash
+expected() { find "$1" -name '*.kt' -exec awk '
+  { sub(/\r$/, "") }  /^package / { p = $2 }  /^class / { c = $2; sub(/[^A-Za-z0-9_].*/, "", c) }  /^ *@Test/ { t = 1 }
+  t && match($0, /fun [A-Za-z0-9_]+/) { print p "." c "#" substr($0, RSTART + 4, RLENGTH - 4); t = 0 }' {} + | sort; }
+expected app/src/test | wc -l
+```
 
 - **Gradle tests:** run them with `--rerun`, and those of `app/` also with `-PrequireHostTests`. They then fail instead of
   being skipped if the engine library or the clips are missing or old. Take the counts from the `.xml` files in
-  `build/test-results/testDebugUnitTest/` of `app/` and `engine/`. `skipped` must be 0.
+  `build/test-results/testDebugUnitTest/` of `app/` and `engine/`. `skipped` must be 0, and `tests` the number that `expected`
+  gives for `app/src/test` or `engine/src/test`.
 - **`run.sh` tests:** the last line gives the counts. 0 failed and 0 without a result, and no line starts with `WARNING`. "Not
-  applicable" is not a skipped test: that clip has nothing which the test could check.
+  applicable" is not a skipped test: that clip has nothing which the test could check. But it can hide a gap. For each such
+  clip, the check report names the requirement that is not checked with it, and the other test that covers it. If none does,
+  add a manual check.
 - **Phone tests:** `adb shell am instrument` ends with exit code 0 even if tests fail. The output must end with
-  `OK (n tests)`, for both test apps. Compare n with the number of `@Test` functions.
+  `OK (n tests)`, for both test apps. That line alone does not show which tests ran, and a test that gave up on a condition
+  (`assume`) can be counted as OK. So add `-r` to the commands in `README.md`, keep the output, and compare the names:
+
+  ```bash
+  ran() { awk '{ sub(/\r$/, "") }  sub(/^INSTRUMENTATION_STATUS: class=/, "") { c = $0 }  sub(/^INSTRUMENTATION_STATUS: test=/, "") { t = $0 }
+    /^INSTRUMENTATION_STATUS_CODE:/ && $2 != 1 { print c "#" t, $2 }' "$1" | sort; }
+  RUNNER=androidx.test.runner.AndroidJUnitRunner
+  adb shell am instrument -w -r app.avidmuxport.test/$RUNNER > app.txt
+  adb shell am instrument -w -r -e notClass app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/$RUNNER > engine.txt
+  diff <(expected app/src/androidTest | sed 's/$/ 0/') <(ran app.txt) && echo "app: all ran and passed"
+  diff <(expected engine/src/androidTest | grep -v '\.SmartCutTest#' | sed 's/$/ 0/') <(ran engine.txt) && echo "engine: all ran and passed"
+  expected engine/src/androidTest | grep '\.SmartCutTest#'    # the only tests that may be filtered out
+  ```
+
+  Each test app has its own output file, which is compared with the tests in its own folder, so a test that ran in the wrong app, twice, or
+  not at all shows up as a difference. The list on the left comes from the code and not from the phone, so a filter cannot hide a test:
+  only what the `grep -v` names is left out. Show these commands, both results and the list of the last line in the check report.
+
+  0 is a pass, -1 and -2 are failures, -3 is an ignored test and -4 an unmet condition. A line with `<` alone did not run.
+  Keep the output files outside the project.
+- **Experiments,** such as `SmartCutTest` and `smart_test`, run in a command of their own, as `README.md` shows. Name each test
+  that was filtered out in the check report, in a row of its own. An experiment's result is recorded, but it does not decide anything.
 
 ## Manual checks
 
@@ -94,9 +159,33 @@ sound fit together. Therefore:
   report, and ask what happened. Ask for all such checks of a loop together.
 - Only the user's answer is a result. Without one, write "open" in the check report. An open check prevents the end of the
   phase.
+- The manual checks of earlier phases count too, as their features are still requirements. Before the first loop, go through the
+  earlier check reports and `README.md`. Copy each check done by hand into the current report, or name what covers it now.
 - Each manual check in the report has steps, the clip, and a pass rule that two people would judge the same way.
 - In a later loop, do a manual check again if the code that it depends on changed. If not, its result still counts. Write the
   commit of the result beside it.
+
+## The landscape list
+
+"Everything works in landscape" can only be checked against a list. The check report has a table with every screen, sheet, dialog
+and menu, what to do there, and the result with its date and commit. Before the first loop, compare it with the composables in
+`app/src/main`, and add what the phase has added. Each row is done on the phone, held in landscape, and passes if:
+
+1. every control named in the row can be reached, by scrolling if needed, and does what its label says, as in portrait;
+2. no text or control is cut off or covered, also not by the keyboard, the camera or the system bars;
+3. turning the phone there and back closes nothing and loses no input or setting;
+4. what the row itself adds is true.
+
+A failure is a bug like any other. After a code change, the rows that depend on that code are done again.
+
+## When a bug counts as fixed
+
+- Every bug on the list prevents the end of the phase, whichever phase it belongs to, because the features of earlier phases are
+  requirements too. A wish, or a missing feature of a later phase, is not a bug and does not go on the list.
+- The write-up has the steps that show the bug, and names a test that fails without the fix. If no test is practical, it
+  says why and names a manual check with steps and a pass rule.
+- It moves to `BUGS_FIXED.md` when that test or check passes. In the last loop, all tests and checks named there must pass
+  again. The check report says where those that are done by hand are listed.
 
 ## Bugs that stay open
 
@@ -112,9 +201,12 @@ last one stopped, the check report has, after every loop:
 
 - the date, the commit, the phone with its Android version, and the desktop's FFmpeg version
   (`pkg-config --modversion libavcodec`);
-- each command with the number of tests passed, failed and skipped;
+- one table of the last full loop, with a row for each suite: expected, passed, failed, skipped, and "not applicable";
+- experiments and tests that were filtered out, in rows of their own;
+- conflicts between documents;
 - the manual checks with their results, and what is still open.
 
 Commit code before the tests of a loop, so that the commit in the report is what was tested. Commit only files of this check,
-by name. If the user has uncommitted edits in one of them, ask first. The results of an earlier commit are not proof for the END
+by name, with `git commit --only <files>`, also when the phase is done. This leaves out what the user has staged. Run `git add` on
+new files first. If the user has uncommitted edits in one of them, ask first. The results of an earlier commit are not proof for the END
 CONDITIONS if code changed after it.

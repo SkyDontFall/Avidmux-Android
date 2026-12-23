@@ -110,7 +110,7 @@ private:
     }
 
     bool read(AVPacket* pkt) {
-        for (; av_read_frame(format_.ctx.get(), pkt) >= 0; av_packet_unref(pkt))
+        for (; format_.read(pkt) >= 0; av_packet_unref(pkt))
             if (pkt->stream_index == stream_) return true;
         return false;
     }
@@ -145,7 +145,7 @@ SoundFile::SoundFile(int fd, const Progress& progress) : Media(fd) {
         if (!trackOf.count(static_cast<int>(i))) f.ctx->streams[i]->discard = AVDISCARD_ALL;
     const double size = double(std::max<int64_t>(1, f.io->size()));
     PacketPtr pkt = newPacket();
-    for (int n = 0; av_read_frame(f.ctx.get(), pkt.get()) >= 0; av_packet_unref(pkt.get())) {
+    for (int n = 0; f.read(pkt.get()) >= 0; av_packet_unref(pkt.get())) {
         if (n++ % 256 == 0) report(progress, std::min(1.0, avio_tell(f.ctx->pb) / size));
         const auto found = trackOf.find(pkt->stream_index);
         if (found == trackOf.end()) continue;
@@ -173,20 +173,23 @@ SoundFile::SoundFile(int fd, const Progress& progress) : Media(fd) {
 
 Format SoundFile::open() const {
     Format f;
-    f.io = std::make_unique<FdIo>(fd_, false);
+    f.io = openFile();
     AVFormatContext* ctx = avformat_alloc_context();
     if (!ctx) throw std::bad_alloc();
     ctx->pb = f.io->context();
     ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
-    const int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
+    int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
+    if (err >= 0) f.ctx.reset(ctx);
+    f.io->requireReadable();
     if (err == AVERROR_INVALIDDATA) throw Error("This is not an audio file this app can read, or it is damaged.");
     check(err, "Opening the file");
-    f.ctx.reset(ctx);
     // PCM can be cut anywhere, but FFmpeg reads up to 0.1 s of a WAV file at a time, and copies consist of whole packets.
     if (const AVCodecParameters* par = ctx->nb_streams ? ctx->streams[0]->codecpar : nullptr;
         par && av_match_name("wav", ctx->iformat->name) && av_get_exact_bits_per_sample(par->codec_id) > 0 && par->block_align > 0)
         av_opt_set_int(ctx->priv_data, "max_size", std::max<int64_t>(1024, int64_t(par->sample_rate) / 50 * par->block_align), 0);
-    check(avformat_find_stream_info(ctx, nullptr), "Reading the file");
+    err = avformat_find_stream_info(ctx, nullptr);
+    f.io->requireReadable();
+    check(err, "Reading the file");
     int found = 0;
     for (unsigned i = 0; i < ctx->nb_streams; i++) {
         const AVCodecParameters* par = ctx->streams[i]->codecpar;
@@ -212,7 +215,7 @@ int64_t SoundFile::firstSample(int track) const {
     Format f = open();
     PacketPtr pkt = newPacket();
     FramePtr frame = newFrame();
-    for (int tries = 0; tries < 50 && av_read_frame(f.ctx.get(), pkt.get()) >= 0; av_packet_unref(pkt.get())) {
+    for (int tries = 0; tries < 50 && f.read(pkt.get()) >= 0; av_packet_unref(pkt.get())) {
         if (pkt->stream_index != st->index) continue;
         tries++;
         avcodec_send_packet(c.get(), pkt.get());

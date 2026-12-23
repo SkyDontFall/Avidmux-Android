@@ -228,7 +228,7 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 
 | Other results | Result |
 |---|---|
-| `phone_tests.py` ends with `ALL PASSED` and nothing more | Open |
+| `phone_tests.py` ends with `ALL PASSED` and exit code 0 | Open |
 | Engine tests in the code, found by the runner, expected to run, ran: 51, 51, 46, 46 | Open |
 | App tests in the code, found by the runner, expected to run, ran: 19, 19, 19, 19 | Open |
 | First run of `phone_tests.py` on a real phone. Until now it has only had simulated output | Open |

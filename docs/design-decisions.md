@@ -7,8 +7,9 @@ Written by the [design check](design-check.md).
 - **Date:** 23 December 2026
 - **Phase:** 3, audio, version 0.3.0
 - **Last commit examined:** `eda1aea`
+- **Start of the improvement:** `d689c92`
 - **Review:** complete. It was the first one, so it read every file.
-- **Whole check:** not complete. Open: the user has to decide about the items marked "waiting" and answer the questions in part 4.
+- **Whole check:** not complete. On 24 December 2026 the user chose decisions 8 and 17, and to measure decision 4 on the phone. Open: these three, and question 2.
 
 The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `removed`.
 
@@ -480,7 +481,7 @@ With MKV, TS and AVI, a file that ends too early gave the same result as a read 
 1. **What should the app do if a file cannot be read to its end while it is being opened?** Today it opens a shorter video without a
    message. This belongs to decision 8. Proposed: if the storage fails, do not open the file and say why. If the file itself is cut off
    or damaged, open what can be read, as today.
-   - Answer: open
+   - Answer (24 December 2026): as proposed.
 2. **Should a later version be a small release build?** This belongs to decision 38. It would be about 14 MB instead of 52 MB. It needs a
    signing key, and the switch can delete the data of the installed app. Proposed: not in Phase 3, whose brief asks for a debug APK.
    - Answer: open

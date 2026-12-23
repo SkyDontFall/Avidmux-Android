@@ -42,6 +42,8 @@ class ManyCutsTest {
     ) { source, name ->
         val segments = groups(source)
         for (container in Container.entries) exported(Edit(source, segments, ExportMode.Copy), container) { out, file ->
+            val plan = Exporter.planSound(Edit(source, segments, ExportMode.Copy), container)
+            assertTrue("$name: sound is converted: $plan", plan.all { it.format == null })
             check("$name $container", source, segments, out)
             assertArrayEquals(
                 "$name packets",
@@ -69,7 +71,8 @@ class ManyCutsTest {
         val segments = scattered(source)
         val container = Container.defaultFor(source.info)
         val edit = Edit(source, segments, ExportMode.Reencode, Sound.Original)
-        assertEquals(null, Exporter.originalSoundProblem(edit, container))
+        val plan = Exporter.planSound(edit, container)
+        assertTrue("$name: sound is converted: $plan", plan.all { it.format == null })
         exported(edit, container) { out, file ->
             check(name, source, segments, out)
             for (t in source.info.audio.indices) {
@@ -93,7 +96,8 @@ class ManyCutsTest {
     fun soundFromSeveralVideosHasToBeConverted() {
         Clips.open("h264_bf.mp4").use { source ->
             Clips.open("insert.mp4").use { clip ->
-                assertTrue(Exporter.originalSoundProblem(Edit.insert(source, clip, 10), Container.Mp4) != null)
+                val plan = Exporter.planSound(Edit.insert(source, clip, 10).copy(sound = Sound.Original), Container.Mp4).single()
+                assertTrue("$plan", plan.format != null && plan.reason != null)
             }
         }
     }

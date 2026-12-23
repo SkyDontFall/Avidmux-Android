@@ -17,6 +17,9 @@ object Clips {
     }
 
     fun open(name: String): VideoSource = open(File(dir, name))
+    fun openSound(name: String): SoundSource = openSound(File(dir, name))
+    fun openSound(file: File): SoundSource =
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { SoundSource.open(it) }
     fun open(file: File): VideoSource =
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { VideoSource.open(it) }
 

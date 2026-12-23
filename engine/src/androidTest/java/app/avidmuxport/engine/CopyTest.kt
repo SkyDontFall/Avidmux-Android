@@ -20,7 +20,7 @@ class CopyTest {
                 val n = source.index.lastFrame
                 for (container in Container.entries) {
                     val name = "${file.name}->${container.label}"
-                    if (Exporter.copyProblem(source, container) != null) continue
+                    if (Exporter.pictureProblem(source, container) != null) continue
                     try {
                         val edit = Edit.losslessTrim(source, n / 3..n / 2)!!
                         val kept = edit.segments.single().frames

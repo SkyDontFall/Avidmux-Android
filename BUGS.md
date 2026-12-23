@@ -21,6 +21,7 @@ None.
 - [4](BUGS_FIXED.md#4-the-app-can-crash-when-one-short-export-follows-another). The app can crash when one short export follows another
 - [5](BUGS_FIXED.md#5-the-app-crashes-and-loses-the-export-when-many-have-the-same-name). The app crashes and loses the export when many have the same name
 - [6](BUGS_FIXED.md#6-joined-h264-videos-in-mp4-have-the-tag-avc1-not-avc3). Joined H.264 videos in MP4 have the tag `avc1`, not `avc3`
+- [7](BUGS_FIXED.md#7-in-landscape-some-channels-cannot-be-reached-when-choosing-each-one). In landscape, some channels cannot be reached when choosing each one
 
 Before this list began, without a number (see the
 [table](BUGS_FIXED.md#fixed-before-this-list-began)):

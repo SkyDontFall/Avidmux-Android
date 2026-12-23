@@ -37,6 +37,12 @@ struct Format {
     int video = -1;
 
     AVStream* videoStream() const { return ctx->streams[video]; }
+    /** av_read_frame(), but throws if the storage fails. Damage inside the file is left to FFmpeg. */
+    int read(AVPacket* pkt) const {
+        const int err = av_read_frame(ctx.get(), pkt);
+        io->requireReadable();
+        return err;
+    }
 };
 
 constexpr AVRational NANO{1, 1000000000};
@@ -63,7 +69,10 @@ public:
 
 protected:
     explicit Media(int fd);
+    /** Reads the file from its start. */
+    std::unique_ptr<FdIo> openFile() const;
     int fd_;
+    int64_t size_ = 0;  // when it was opened first
     Format format_;
 };
 

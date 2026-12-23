@@ -157,6 +157,23 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** The sheet was only shown while nothing was being opened, and an added file counts as that. It now stays, with the progress and a "Cancel" button in it.
 - **Test:** `SoundScreenTest.theAudioSheetStaysOpenWhileAFileIsAdded`
 
+## Found in the design check of Phase 3
+
+### 14. An export can lose its end and still report success, if its file cannot be read any more
+
+- **Status:** fixed
+- **Requirement:** An export has every frame of the edit, and "every track ends with the picture, within one packet".
+- **Steps:** Open a video from a storage that can fail: a USB stick, a network file, or a file that another app can shorten. Let it fail
+  during a lossless export.
+- **Expected:** The export stops with a message, and nothing is left behind.
+- **Actual:** The app says that the export was saved. With reads failing from two thirds of the file on, this happened with 54 of 55 test clips.
+  Copied sound became shorter and converted sound silent, also in frame-exact exports. A file that failed while it was opened became a
+  shorter video without a message.
+- **Cause:** FFmpeg reports a failed read as the end of the file, or skips it as damage. `FdIo` now remembers that a read failed or that the
+  file is shorter than when it was opened, and everything that reads packets stops then (`Format::read`). A copy also checks that it reached
+  its last packet. A file that is itself cut off or damaged still opens with what can be read, as the user decided on 24 December 2026.
+- **Test:** `copy_test` (every clip), `sound_test failing_storage`, `ExportingTest.aVideoThatCanNoLongerBeReadIsNotExported`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

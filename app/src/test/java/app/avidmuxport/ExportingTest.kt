@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import app.avidmuxport.engine.VideoSource
+import java.io.File
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -119,6 +121,24 @@ class ExportingTest : ScreenTest() {
         openSheet()
         shows("The sound will be converted to AAC. The parts come from different videos, so their sound has to be converted to match.")
         screen.onNodeWithText("Keep original sound").assertDoesNotExist()
+    }
+
+    /** Opens a video of which only this share is left afterwards, as if its storage had failed. */
+    private fun openAndShorten(share: Double, before: () -> Unit) {
+        model.open(listOf(host.document("mine.mp4", "h264_bf.mp4")))
+        waitFor("opened") { state.opening == null && state.draft != null }
+        before()
+        RandomAccessFile(File(host.documents, "mine.mp4"), "rw").use { it.setLength((it.length() * share).toLong()) }
+    }
+
+    @Test
+    fun aVideoThatCanNoLongerBeReadIsNotExported() {
+        openAndShorten(0.7) { openSheet() }
+        screen.onNodeWithText("Export without re-encoding").performScrollTo().assertIsEnabled().performClick()
+        waitFor("stopped") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
+        val result = model.exportState.value
+        assertTrue("$result", result is ExportState.Failed && "could not be read to its end" in result.message)
+        assertTrue("nothing stays behind", host.media.entries.isEmpty())
     }
 
     @Test

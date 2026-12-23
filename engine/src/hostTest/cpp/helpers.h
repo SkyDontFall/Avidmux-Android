@@ -27,6 +27,59 @@ inline SourcePtr load(const std::string& path) {
     return s;
 }
 
+/** A video or audio file on a storage that can fail after it was opened. */
+template <class T>
+struct Failing : T {
+    explicit Failing(int fd) : T(fd, nullptr) {}
+
+    Format open() const override {
+        Format f = T::open();
+        f.io->onRead([this](int64_t at) {
+            if (at < from) return 0;
+            failed++;
+            return error;
+        });
+        return f;
+    }
+
+    /** From this position on, reading gives this error. */
+    int64_t from = INT64_MAX;
+    int error = AVERROR(EIO);
+    mutable int failed = 0;
+};
+
+template <class T>
+std::shared_ptr<Failing<T>> loadFailing(const std::string& path) {
+    int fd = open(path.c_str(), O_RDONLY | O_BINARY);
+    auto s = std::make_shared<Failing<T>>(fd);
+    close(fd);
+    return s;
+}
+
+/** What went wrong in f, or empty. */
+template <class F>
+std::string problemIn(F f) {
+    try {
+        f();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return "";
+}
+
+/** What users read when the storage fails. */
+constexpr const char* UNREADABLE = "could not be read to its end";
+
+inline void copyBytes(const std::string& from, const std::string& to, int64_t bytes = INT64_MAX) {
+    FILE *in = fopen(from.c_str(), "rb"), *out = fopen(to.c_str(), "wb");
+    if (!in || !out) throw Error("cannot copy " + from);
+    std::vector<char> b(1 << 16);
+    for (size_t n; bytes > 0 && (n = fread(b.data(), 1, size_t(std::min<int64_t>(bytes, int64_t(b.size()))), in)) > 0; bytes -= int64_t(n))
+        fwrite(b.data(), 1, n, out);
+    fclose(in);
+    fclose(out);
+}
+
 inline std::vector<int> codes(const Source& s) {
     FrameDecoder d(s);
     std::vector<int> v;

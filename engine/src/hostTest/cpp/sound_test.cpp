@@ -13,7 +13,7 @@ namespace {
 
 const std::string CLIPS = "../../../testclips/out/";
 const std::string TEMP = getenv("TEMP") ? getenv("TEMP") : "/tmp";
-constexpr int64_t MS = 1000000;
+constexpr int64_t MS = 1000000, SECOND = 1000 * MS;
 
 using FilePtr = std::shared_ptr<SoundFile>;
 
@@ -736,10 +736,100 @@ std::string preview() {
     return "after a seek, samples differ by up to " + std::to_string(worst);
 }
 
+/** Sound of a file whose storage fails must never be taken for sound that ends, neither copied nor converted. */
+std::string failingStorage() {
+    int checked = 0;
+    auto fails = [&](auto& file, int64_t from, const std::string& what, auto job) {
+        std::string problem;
+        for (int error : {AVERROR(EIO), AVERROR_EOF}) {  // the second one: the file has become shorter
+            file.from = from;
+            file.error = error;
+            file.failed = 0;
+            problem = problemIn(job);
+            require(file.failed, what + ": the storage did not fail");
+            require(problem.find(UNREADABLE) != std::string::npos, what + ": the storage failed, but the result was: " + (problem.empty() ? "success" : problem));
+            checked++;
+        }
+        file.from = INT64_MAX;
+        problem = problemIn(job);
+        require(problem.empty(), what + ": after the storage works again: " + problem);
+    };
+    const std::string path = TEMP + "/storage_" + std::to_string(getpid());
+    auto output = [&](auto job) {
+        return [&path, job] {
+            const int fd = openFd(path, O_RDWR | O_CREAT | O_TRUNC);
+            const auto problem = problemIn([&] { job(fd); });
+            close(fd);
+            if (!problem.empty()) throw Error(problem);
+        };
+    };
+    const SoundTrack aac = converted(SoundCodec::Aac);
+    for (const char* name : {"h264_bf.mp4", "hevc_nobf.mov", "two_audio.mp4", "h264_bf.mkv", "h264_bf.ts", "xvid.avi"}) {
+        const auto s = loadFailing<Source>(CLIPS + name);
+        const std::vector<Segment> all{{s, 0, s->frameCount() - 1}};
+        const auto layout = Layout::of(all, NANO);
+        const int64_t from = s->packets()[s->packets().size() * 2 / 3].pos;
+        const std::string n = name;
+        fails(*s, from, n + " copied", output([&](int fd) { saveSound(copied(), layout, Container::Mka, fd, nullptr); }));
+        fails(*s, from, n + " converted", output([&](int fd) { saveSound(aac, layout, Container::Mka, fd, nullptr); }));
+        fails(*s, from, n + " peak", [&] { peakOf(aac, layout, nullptr); });
+        fails(*s, from, n + " with the picture copied", output([&](int fd) { copySegments(all, {aac}, 0, Container::Mkv, fd, nullptr); }));
+        fails(*s, from, n + " re-encoded", output([&](int fd) { reencodeSegments(*s, all, {aac}, 0, Container::Mkv, fd, nullptr); }));
+    }
+    const auto video = load(CLIPS + "h264_bf.mp4");
+    for (const char* name : {"beep.wav", "vbr.mp3"}) {
+        const auto file = loadFailing<SoundFile>(CLIPS + "sounds/" + name);
+        SoundTrack copy = copied(), convert = aac;
+        copy.file = convert.file = file;
+        const std::string n = name;
+        // The MP3 file is long and small, so its start is read in one piece.
+        const auto layout = Layout::of({whole(video)}, NANO, n == "vbr.mp3" ? 200 * SECOND : 0);
+        const int64_t from = 700000;
+        fails(*file, from, n + " copied", output([&](int fd) { saveSound(copy, layout, Container::Mka, fd, nullptr); }));
+        fails(*file, from, n + " converted", output([&](int fd) { saveSound(convert, layout, Container::Mka, fd, nullptr); }));
+    }
+
+    // The storage fails while a file is opened: it must not look shorter than it is.
+    auto shortened = [&](const std::string& name, auto open) {
+        copyBytes(CLIPS + name, path);
+        const int fd = openFd(path), other = openFd(path, O_RDWR);
+        const int64_t size = lseek(other, 0, SEEK_END);
+        bool done = false;
+        const auto problem = problemIn([&] {
+            open(fd, [&](double) {
+                if (!done) require(!ftruncate(other, static_cast<long>(size * 2 / 3)), "cannot shorten the file");
+                return done = true;
+            });
+        });
+        close(fd);
+        close(other);
+        require(done && problem.find(UNREADABLE) != std::string::npos, name + " became shorter, but opening it said: " + (problem.empty() ? "success" : problem));
+        checked++;
+    };
+    for (const char* name : {"size_3840x2160.mp4", "mpeg2_closed.mkv", "mpeg2_offset.ts", "xvid.avi"})
+        shortened(name, [](int fd, const Progress& p) { Source s(fd, p); });
+    for (const char* name : {"sounds/beep.wav", "sounds/vbr.mp3"})
+        shortened(name, [](int fd, const Progress& p) { SoundFile s(fd, p); });
+
+    // A file that was cut off long ago is damaged, but what it has can still be used.
+    for (const char* name : {"sounds/beep.wav", "sounds/vbr.mp3", "sounds/beep.ogg"}) {
+        copyBytes(CLIPS + name, path + ".part", name == std::string("sounds/beep.ogg") ? 50000 : 1000000);
+        const auto part = loadSound(path + ".part"), full = loadSound(CLIPS + name);
+        SoundTrack t = aac;
+        t.file = part;
+        require(part->extent(0).end < full->extent(0).end, std::string(name) + " was not cut off");
+        output([&](int fd) { saveSound(t, Layout::of({whole(video)}, NANO), Container::M4a, fd, nullptr); })();
+    }
+    remove(path.c_str());
+    remove((path + ".part").c_str());
+    return std::to_string(checked) + " failures noticed";
+}
+
 const std::map<std::string, std::string (*)()> TESTS = {
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
     {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},
-    {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview}};
+    {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview},
+    {"failing_storage", failingStorage}};
 
 }  // namespace
 

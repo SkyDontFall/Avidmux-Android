@@ -29,6 +29,18 @@ static void unpack(AVBSFContext* bsf, AVPacket* pkt) {
 
 Media::Media(int fd) : fd_(dup(fd)) {
     if (fd_ < 0) throw Error("The file could not be opened.");
+    try {
+        size_ = openFile()->size();
+    } catch (...) {
+        close(fd_);
+        throw;
+    }
+}
+
+std::unique_ptr<FdIo> Media::openFile() const {
+    auto io = std::make_unique<FdIo>(fd_, false);
+    io->expectSize(size_);
+    return io;
 }
 
 Media::~Media() { close(fd_); }
@@ -62,17 +74,20 @@ Source::Source(int fd, const Progress& progress) : Media(fd) {
 
 Format Source::open() const {
     Format f;
-    f.io = std::make_unique<FdIo>(fd_, false);
+    f.io = openFile();
     AVFormatContext* ctx = avformat_alloc_context();
     if (!ctx) throw std::bad_alloc();
     ctx->pb = f.io->context();
     ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
     int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
+    if (err >= 0) f.ctx.reset(ctx);
+    f.io->requireReadable();
     if (err == AVERROR_INVALIDDATA)
         throw Error("This is not an MP4, MOV, MKV, MPEG-TS or AVI file, or it is damaged.");
     check(err, "Opening the file");
-    f.ctx.reset(ctx);
-    check(avformat_find_stream_info(ctx, nullptr), "Reading the file");
+    err = avformat_find_stream_info(ctx, nullptr);
+    f.io->requireReadable();
+    check(err, "Reading the file");
     f.video = av_find_best_stream(ctx, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     if (f.video < 0 || (f.videoStream()->disposition & AV_DISPOSITION_ATTACHED_PIC))
         throw Error("This file has no video that this app can decode.");
@@ -160,7 +175,7 @@ void Source::readPackets(const Progress& progress) {
     const double fileSize = double(std::max<int64_t>(1, f.io->size()));
     PacketPtr pkt = newPacket();
     for (int n = 0;; n++) {
-        int err = av_read_frame(f.ctx.get(), pkt.get());
+        int err = f.read(pkt.get());
         if (err == AVERROR_EOF) break;
         if (err < 0) {
             if (packets_.empty()) check(err, "Reading the video");
@@ -373,7 +388,7 @@ void PacketReader::reopen() {
 }
 
 bool PacketReader::readRaw(AVPacket* pkt) {
-    int err = av_read_frame(format_.ctx.get(), pkt);
+    int err = format_.read(pkt);
     if (err == AVERROR_EOF) return false;
     if (err < 0) {
         av_log(nullptr, AV_LOG_WARNING, "Stopped reading early: %s\n", avError(err).c_str());

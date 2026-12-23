@@ -112,8 +112,9 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
         const int ownFraming = nalLengthSize(from.videoParams());
         auto place = [&](int64_t time) { return offset + av_rescale_q(time - zero, tb, base); };
         reader->seek(startPacket);
-        int index;
+        int index, reached = -1;
         while (reader->next(pkt.get(), index) && index < stopPacket) {
+            reached = std::max(reached, index);
             const PacketEntry& p = from.packets()[index];
             if (index < startPacket || !keeps(p, seg.first)) {
                 av_packet_unref(pkt.get());
@@ -140,6 +141,7 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
             out.report(av_rescale_q(std::max<int64_t>(0, dts), base, NANO) / double(layout.length));
         }
         av_packet_unref(pkt.get());
+        if (reached + 1 < stopPacket) throw Error("The file changed or could not be read the same way twice.");
         offset += lengthOf(seg);
     }
     sound.finish();

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import org.robolectric.annotation.Config
+import androidx.compose.ui.test.assertIsDisplayed
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -68,6 +70,26 @@ class SoundScreenTest : ScreenTest() {
         val count = state.soundTracks.size
         model.addSounds(listOf(host.clip("sounds/$name")))
         waitFor("sound added") { state.opening == null && state.soundTracks.size > count }
+    }
+
+    /** Everything on the audio sheet and the export sheet can be reached on a screen that is wide and low. */
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun landscape() {
+        open("sounds/surround.mp4")
+        addSound("beep.mp3")
+        picture("landscape_editor")
+        openAudio()
+        picture("landscape_audio")
+        tap("Settings")
+        for (text in listOf("Language", "Move by", "Volume", "Normalize", "Channels", "Sample rate", "Format")) shows(text).assertIsDisplayed()
+        picture("landscape_settings")
+        tap("Stereo mix".takeIf { screen.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } ?: "As they are")
+        choose("Choose each channel…")
+        picture("landscape_channels")
+        for (channel in Channels.names(6)) screen.onAllNodesWithText(channel).onFirst().performScrollTo().assertIsDisplayed()
+        picture("landscape_channels_end")
+        screen.onNodeWithText("Use").assertIsDisplayed()
     }
 
     @Test

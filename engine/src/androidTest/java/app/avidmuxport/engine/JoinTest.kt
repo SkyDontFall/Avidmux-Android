@@ -80,13 +80,38 @@ class JoinTest {
     }
 
     @Test
-    fun anyOtherDifferenceIsRefused() {
-        for (property in listOf("size", "format", "color", "range", "depth", "profile", "shape", "rate", "layout", "sound", "number", "rotation"))
+    fun anyOtherDifferenceOfThePicturesIsRefused() {
+        for (property in listOf("size", "format", "color", "range", "depth", "profile", "shape", "rotation"))
             Clips.open("pairs/h264_first.mp4").use { a ->
                 Clips.open("pairs/other_$property.mp4").use { b ->
                     val problem = Exporter.joinProblem(listOf(a.whole(), b.whole()), Container.Mp4) { if (it == a) "A" else "B" }
                     assertNotNull(property, problem)
                     assertTrue(problem, problem!!.startsWith("B cannot follow A without re-encoding: "))
+                }
+            }
+    }
+
+    /** Version 0.2 refused these. Now the picture is copied and only the sound converted, which the plan says. */
+    @Test
+    fun ifOnlyTheSoundDiffersItIsConverted() {
+        for (property in listOf("rate", "layout", "sound", "number")) for (container in Container.entries)
+            Clips.open("pairs/h264_first.mp4").use { a ->
+                Clips.open("pairs/other_$property.mp4").use { b ->
+                    val name = "$property to ${container.label}"
+                    val parts = listOf(a.whole(), b.whole(), a.whole())
+                    assertNull(name, Exporter.joinProblem(parts, container) { "" })
+                    val plan = Exporter.planSound(Edit(a, parts, ExportMode.Copy), container).single()
+                    assertTrue("$name: $plan", plan.format != null && plan.reason != null)
+                    join(parts, container) { file, out ->
+                        val packets = parts.flatMap { s ->
+                            Native.videoPacketHashes((s.source as VideoSource).handle, s.frames.first, s.frames.last).toList()
+                        }
+                        assertArrayEquals(name, packets.toLongArray(), Native.videoPacketHashes(out.handle, 0, out.index.lastFrame))
+                        // The second video of "number" has no sound.
+                        val heard = parts.filter { property != "number" || it.source == a }
+                        checkBeeps(name, parts, beepsIn(out.sound(0), RATE), 0.005, heard = { it in heard })
+                        assertEquals("$name: frames from the phone's decoder", out.index.count, phoneDecodes(file).size)
+                    }
                 }
             }
     }

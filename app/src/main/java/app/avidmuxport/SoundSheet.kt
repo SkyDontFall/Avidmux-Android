@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.media.MediaCodecList
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -385,7 +387,7 @@ private fun MappingDialog(track: SoundTrack, source: AudioTrack?, maxChannels: I
         onDismissRequest = onDismiss,
         title = { Text("Choose each channel") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Chips(Channels.COUNTS.filter { it <= maxChannels }, inputs.size, Channels::label) { n -> inputs = List(n) { inputs.getOrNull(it) ?: it.takeIf { c -> c < have } } }
                 inputs.forEachIndexed { out, input ->
                     fun name(n: Int?) = n?.let { names.getOrElse(it) { _ -> "Channel ${it + 1}" } } ?: "Silence"
@@ -426,7 +428,7 @@ private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave:
         onDismissRequest = onDismiss,
         title = { Text("Save track ${track + 1} as audio file") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text((if (draft.allMarked) "The whole edit" else "The marked part") + ", ${formatTime(edit.durationUs)}, to Music/AvidmuxPort.")
                 plan?.exceptionOrNull()?.let { Text(it.message!!, color = MaterialTheme.colorScheme.error) }
                 if (planned != null) Text("${file!!.label} file, ${planned.text(null)}")

@@ -81,6 +81,18 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Decision:** The owner of the project chose `avc1` on 23 December 2026, and `BUILD_PROMPT.md` now says so.
 - **Test:** `JoinTest.setsInTheStreamHaveTheRightTag`, `JoinTest.h264WithDifferentParameterSets` (phone)
 
+## Found while building Phase 3
+
+### 7. In landscape, some channels cannot be reached when choosing each one
+
+- **Status:** fixed, before any release
+- **Requirement:** Everything works in landscape too (`ROADMAP.md`). Remapping chooses an input for each output channel.
+- **Steps:** Hold the phone in landscape. Audio, Settings, Channels, "Choose each channel…", 5.1.
+- **Expected:** All six channels can be set.
+- **Actual:** On a screen 360 dp high only the first three are visible, and the list does not scroll.
+- **Cause:** The dialog's content was a plain column. It scrolls now, as does that of "Save as audio file".
+- **Test:** `SoundScreenTest.landscape`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

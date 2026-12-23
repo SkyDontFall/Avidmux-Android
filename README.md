@@ -73,10 +73,14 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
     testclips/push.sh                                     # copies the clips to the phone
-    adb shell am instrument -w app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e notClass app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
     adb shell am instrument -w app.avidmuxport.test/androidx.test.runner.AndroidJUnitRunner
 
-`SmartCutTest` is an experiment, and a failure there does not concern the app. `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
+`SmartCutTest` is an experiment, and a failure there does not concern the app. That is why it is left out above. Run it alone with `-e class` in place of `-e notClass`.
+
+`ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
+
+These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. For a phase check, follow "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md) as well. `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
 
 Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips or the engine library are missing. With it they fail, also if one is older than its source.
 

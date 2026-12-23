@@ -97,8 +97,8 @@ An old input can hide a new bug. Before the tests of each loop:
 
 - `python testclips/make.py --check` must report 0 problems. If not, run `make.py` without a name filter.
 - Run `run.sh library`. It builds only what changed.
-- `find engine/ffmpeg/build.sh engine/ffmpeg/patches -newer engine/src/main/jniLibs/arm64-v8a/libavcodec.so` must print
-  nothing, and that library must exist. If not, the phone's FFmpeg is old: run `engine/ffmpeg/build.sh`, as
+- The phone's FFmpeg must be complete, and newer than `engine/ffmpeg/build.sh` and its patches. `phone_tests.py` checks this first, also
+  without a phone, and stops if it is not so. Then run `engine/ffmpeg/build.sh`, as
   [its README](../engine/ffmpeg/README.md) says.
 - Run `testclips/push.sh`. It copies only clips that changed.
 - The app and both test apps must come from the commit that is tested. `phone_tests.py` builds and installs them itself, so commit
@@ -129,7 +129,7 @@ stops with a message. Then extend the script or write the test in the usual form
   (exit code 2) means that code is not committed. It helps while fixing a bug, but never counts for the END CONDITIONS. `adb shell am instrument` alone proves
   little: it ends with exit code 0 even if tests fail, and its `OK (n tests)` does not say which tests ran. The script first
   builds the app and both test apps, installs those that the phone does not have, and compares their hashes with the files on the phone.
-  It stops if they differ. It also stops if a file of the code was written after the start, even if the edit was undone: it checks this
+  It stops if they differ. It also stops if a file of the code or of FFmpeg has another time or content than at the start: it checks this
   after the build, before each test app and at the end. So do not edit code while it runs. Documents can be edited. Then, for
   each of the two test apps:
   - the tests in the code are exactly those that Android's test runner finds without a filter. The two lists are made independently, so

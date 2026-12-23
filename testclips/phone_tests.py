@@ -39,6 +39,10 @@ SUITES = [
     ("app.avidmuxport.test", "app/src/androidTest", None),
 ]
 
+# What engine/ffmpeg/build.sh makes. It goes into the apps, but git ignores it. BUILD_INFO.txt is written last.
+FFMPEG = [f"engine/src/main/jniLibs/arm64-v8a/lib{n}.so" for n in ("avutil", "swresample", "swscale", "avcodec", "avformat", "avfilter")]
+FFMPEG += ["engine/ffmpeg/out/BUILD_INFO.txt"]
+
 COMMENT_OR_STRING = re.compile(r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|/\*.*?\*/|//[^\n]*', re.S)
 TEST = re.compile(r"@(?:org\.junit\.)?Test\b")
 # From @Test to its function: arguments, other annotations and modifiers may come between.
@@ -126,18 +130,19 @@ def git(*args):
 
 
 def state():
-    """The commit, what is not committed, and when each file was last written. Documents do not change the tests.
+    """The commit, what is not committed, and the time and hash of each file. Documents do not change the tests.
 
-    The times also show an edit that was undone again, and a second edit of a file that was already changed. Git shows neither.
+    The hash shows an edit whose time was set back, the time shows one that was undone again. Git status can miss both.
+    Only an edit that was undone and also had its time set back between two checks stays hidden.
     """
     code = ["--", ".", ":!*.md"]
     written = {}
     names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", *code).split("\0")
-    # The engine library goes into the apps too, but git ignores it.
-    names += [f.relative_to(PROJECT).as_posix() for f in (PROJECT / "engine/src/main/jniLibs").rglob("*.so")]
+    for folder in ("engine/src/main/jniLibs", "engine/ffmpeg/out"):  # Git ignores these, but they go into the apps.
+        names += [f.relative_to(PROJECT).as_posix() for f in (PROJECT / folder).rglob("*") if f.is_file()]
     for name in names:
         file = PROJECT / name
-        written[name] = file.stat().st_mtime_ns if file.exists() else None
+        written[name] = (file.stat().st_mtime_ns, hashlib.sha256(file.read_bytes()).digest()) if file.is_file() else None
     return git("rev-parse", "HEAD"), git("status", "--short", *code), written
 
 
@@ -146,6 +151,21 @@ def stop_if_changed(before, when):
     if now != before:
         files = sorted(f for f in {**before[2], **now[2]} if before[2].get(f) != now[2].get(f))
         sys.exit(f"\nNOT PROVEN: THE CODE CHANGED {when}: {', '.join(files) or 'other commit or git status'}")
+
+
+def check_ffmpeg():
+    """Stops if FFmpeg was not built, or not since its build script or a patch changed. Gradle only checks that it exists.
+
+    Building it here would need MSYS2 or Linux, and the internet.
+    """
+    if missing := [f for f in FFMPEG if not (PROJECT / f).is_file()]:
+        sys.exit(f"FFmpeg is not built completely: no {', '.join(missing)}. Run engine/ffmpeg/build.sh. No test was run.")
+    oldest = min((PROJECT / f).stat().st_mtime_ns for f in FFMPEG)
+    patches = PROJECT / "engine/ffmpeg/patches"  # The time of the folder shows a patch that was removed.
+    newer = [f for f in (PROJECT / "engine/ffmpeg/build.sh", patches, *patches.iterdir()) if f.stat().st_mtime_ns > oldest]
+    if newer:
+        sys.exit(f"FFmpeg is older than {', '.join(f.name for f in newer)}. Run engine/ffmpeg/build.sh. No test was run.")
+    print("FFmpeg is newer than its build script and patches:", *(PROJECT / FFMPEG[-1]).read_text("utf-8").splitlines()[:5], sep="\n  ")
 
 
 def build():
@@ -183,10 +203,11 @@ def main():
         return 0
     if sys.argv[1:]:
         sys.exit(__doc__)
+    before = state()
+    check_ffmpeg()
     if adb("get-state") != "device":
         sys.exit("No phone, or more than one. See: adb devices")
 
-    before = state()
     print(f"Commit {before[0]}, uncommitted except documents: {before[1] or 'nothing'}")
     print(f"Phone {adb('shell', 'getprop', 'ro.product.model')}, Android {adb('shell', 'getprop', 'ro.build.version.release')}")
     build()

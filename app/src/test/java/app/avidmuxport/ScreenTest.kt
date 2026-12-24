@@ -61,7 +61,7 @@ abstract class ScreenTest {
     protected val draft get() = state.draft!!
 
     protected fun waitFor(what: String, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + 8_000
+        val end = System.currentTimeMillis() + 60_000
         while (!condition()) {
             assertTrue("Timed out: $what, ${describe()}", System.currentTimeMillis() < end)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))

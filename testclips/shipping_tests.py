@@ -316,6 +316,18 @@ def project():
     print("  ok: a saved project opens again", flush=True)
 
 
+def press_folder(name):
+    """Presses a folder in Android's list. On some phones, the button at the bottom lies over the last ones that can be seen, and would get the tap."""
+    width, height = size()
+    for _ in range(30):
+        button = matching("(?i)use this folder")
+        found = [n for n in matching(re.escape(name), again=False) if not button or n[3] < button[0][3] - height // 20]
+        if found:
+            return touch(f"tap {found[0][2]} {found[0][3]}")
+        touch(f"swipe {width // 2} {height * 70 // 100} {width // 2} {height * 50 // 100} 400")
+    raise Failed(f"no folder {name!r} that can be pressed. {on_screen()}")
+
+
 def images(temp):
     """A folder of numbered pictures, chosen in Android's own list of folders, which can show others of the user."""
     global private
@@ -327,7 +339,7 @@ def images(temp):
     private = True
     press("Image sequence from a folder…")
     for folder in Path(PICTURES).parts[2:]:
-        press(re.escape(folder), 20)
+        press_folder(folder)
         wait(f"Files in {re.escape(folder)}")
     press("(?i)use this folder")
     press("(?i)allow", 20)
@@ -355,7 +367,13 @@ def picker():
     press("From this phone's videos")
     press("Don.t allow", 20)
     wait("Android does not let this app see.*")
+    width, height = size()
+    below = not matching(rf".*{NAME}.*")  # with large text, the explanation fills the screen
+    if below:
+        touch(f"swipe {width // 2} {height * 70 // 100} {width // 2} {height * 35 // 100} 400")
     check((bool(matching(rf".*{NAME}.*", again=False)), bool(matching(listed, again=False))), (True, False), "without access, the list has only what the app saved")
+    if below:
+        touch(f"swipe {width // 2} {height * 35 // 100} {width // 2} {height * 70 // 100} 400")
 
     press("Allow access")
     press("Allow all", 20)

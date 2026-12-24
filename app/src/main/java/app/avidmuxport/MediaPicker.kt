@@ -28,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.toggleable
@@ -195,27 +197,9 @@ private fun MediaPicker(action: String, asked: MutableState<Boolean>, onPicked: 
                 Text("Videos on this phone", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconAction(R.drawable.ic_close, "Close") { onClose() }
             }
-            when (access) {
-                VideoAccess.Some -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("This app sees only the videos that you chose for it.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton({ ask.launch(library.permissions) }) { Text("Allow more videos") }
-                }
-                VideoAccess.None -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Android does not let this app see your videos. If \"Allow access\" shows no question, allow it in Android's settings. " +
-                            "\"From gallery\" and \"From files\" work without it.",
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({ ask.launch(library.permissions) }) { Text("Allow access") }
-                        // Android does not ask anymore once the user has refused twice.
-                        OutlinedButton({
-                            val settings = Intent(ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-                            try { context.startActivity(settings) } catch (_: ActivityNotFoundException) {}
-                        }) { Text("Android's settings") }
-                    }
-                    if (videos.isNotEmpty()) Text("Videos that this app saved:", style = MaterialTheme.typography.titleSmall)
-                }
-                else -> {}
+            if (access == VideoAccess.Some) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("This app sees only the videos that you chose for it.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton({ ask.launch(library.permissions) }) { Text("Allow more videos") }
             }
             if (found != null && videos.isEmpty() && access != VideoAccess.None)
                 Text("There are no videos.", Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center)
@@ -223,6 +207,24 @@ private fun MediaPicker(action: String, asked: MutableState<Boolean>, onPicked: 
                 GridCells.Adaptive(112.dp), Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Part of the list, as with large text it would leave no room for the videos.
+                if (access == VideoAccess.None) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Android does not let this app see your videos. If \"Allow access\" shows no question, allow it in Android's settings. " +
+                                "\"From gallery\" and \"From files\" work without it.",
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button({ ask.launch(library.permissions) }) { Text("Allow access") }
+                            // Android does not ask anymore once the user has refused twice.
+                            OutlinedButton({
+                                val settings = Intent(ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
+                                try { context.startActivity(settings) } catch (_: ActivityNotFoundException) {}
+                            }) { Text("Android's settings") }
+                        }
+                        if (videos.isNotEmpty()) Text("Videos that this app saved:", style = MaterialTheme.typography.titleSmall)
+                    }
+                }
                 items(videos, key = { "${it.uri}" }) { video ->
                     val uri = "${video.uri}"
                     val number = picked.indexOf(uri) + 1

@@ -3,6 +3,9 @@
 The requirements are those of the Phase 4 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
 desktop. **Status: in work, started 24 December 2026.**
 
+**Phone results from before the fix of [bug 28](../BUGS_FIXED.md) no longer count.** The [design check](design-decisions.md) and that fix changed Kotlin code of the app after them. All phone tests
+and all checks by hand are done again on the last commit.
+
 ## Measured before the work started
 
 **The picture in version 0.3.0,** by `PictureSizeTest`: paused, default settings, no message, a system bar of 24 dp at the top and at the bottom, no cutout.
@@ -11,6 +14,21 @@ desktop. **Status: in work, started 24 December 2026.**
 |---|---|---|
 | 16:9 | 341.5 x 192 dp | 436.5 x 245.5 dp (fills the width of its side) |
 | 9:16 | 108 x 192 dp | 175.5 x 312 dp (fills the height between the bars) |
+
+## What had to stay as it was
+
+The brief lists what earlier phases built and what must not change. Their tests are still in the suites and run with the others.
+
+| Rule | Test and result |
+|---|---|
+| Lossless export: clean cuts only, cuts that move are shown first, packets unchanged | `copy_test`, `join_test`, `ExportingTest`; (P) `CopyTest`, `ManyCutsTest` |
+| Frame-exact export: exactly the chosen frames, the original sound where possible | `reencode_test`; (P) `ReencodeTest`, `ExportTest` |
+| Joins without re-encoding | `pair_test`; (P) `JoinTest` |
+| Audio tracks, saving only the sound | `sound_test`; (P) `SoundTracksTest` |
+| Timeline, undo, projects, finding the edit again | `DraftTest`, `ProjectTest`, `ProjectsTest`; (P) `ReopenTest`, `shipping_tests.py` |
+| Playing the edit | `PlaybackTest`; (P) `PlayTest` with `veryShortSoundStartsEveryTime` |
+| Saving frames, search for black frames, exports in the background | `grab_test`, `black_test`; (P) `GrabTest`, `BlackFramesTest`, `ExportTest` |
+| **An export whose new settings were never touched gives the same file as in 0.3.0,** except for the place | Both engines made 305 files from the clips that 0.3.0 can open, as copies and re-encoded, in MP4 and MKV. 119 are the same byte for byte. MKV files have random numbers in them, so there the contents were compared: 67 have the same packets and the same facts, 79 the same packets and other facts. The other facts: the empty names "VideoHandler" and "SoundHandler" no longer get into MKV files, VP9 in MP4 now says that its pixels are square, and the small program that made the files hands over no title or date, which the app does (`extras_test`). 2 files have no time code track any more: the app says "Not exported: time code" before the export. 0.3.0 repeated the time code of the original there, which was wrong as soon as the start was cut off. The last 38 are HEVC, made by x265, which stands in for the phone's encoder on the desktop: it now makes closed groups of pictures, so that the result can be cut at every keyframe. Without that one flag all of them are the same again, the MP4 files byte for byte. FFmpeg does not hand this flag to a phone's encoder |
 
 ## Shipping APK
 
@@ -32,12 +50,14 @@ desktop. **Status: in work, started 24 December 2026.**
 | Markers set in the wrong order swap; "Set end" on the last frame marks up to the end | `DraftTest.markersSetInTheWrongOrderSwap`, `.atTheLastFrameTheEndMarkerGoesToTheEnd` |
 | Both markers at one place mark nothing: cut, copy, delete and "Keep only the marked part" are off, exports offer the whole edit | `DraftTest.bothMarkersAtOnePlaceMarkNothing`, `NamedMarkerTest.markersAtOnePlaceSwitchOffWhatNeedsAMarkedPart` |
 | Projects of version 1 and 2 open with the same frames marked; version 3 comes back the same; damaged ones are refused | `ProjectTest.readsAVersion1File`, `.readsAVersion2File`, `.comesBackTheSame`, `.wrongFilesAreRefused` |
+| A project that would be too large to open again is not saved. The app says why, and the file from before stays as it was | `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved` ([bug 27](../BUGS_FIXED.md)) |
 | **A2** Named markers stay with their frame when parts are deleted, kept, inserted, appended or moved, and go away with a deleted frame | `DraftTest.namedMarkersStayWithTheirFrames`, `.namedMarkersMoveWithTheirSegment` (compares the source frame of each name after every possible move) |
 | They are undo steps, count as unsaved changes, are saved in the project, and can be jumped to, renamed and removed in "Go to…" | `DraftTest.namedMarkersAreUndoSteps`, `NamedMarkerTest.namedMarkersAreListedRenamedRemovedAndSaved`, `.typingAName` |
 | **A3** Every function of the 0.3.0 screen can be reached, in portrait and landscape; "Show all controls" brings the rows back and is remembered | `LayoutTest.everythingCanBeReachedInPortrait`, `…InLandscape` |
 | **The picture is larger** than in 0.3.0, or fills the screen | `PictureSizeTest`: 16:9 is 360 x 202.5 dp (fills the width) and 446 x 251 dp; 9:16 is 163 x 290 dp and 175.5 x 312 dp (fills the height). That is with the handle of A6 and the small pictures of A7 |
 | **A4** The panel covers only the controls and stays open | `LayoutTest.nothingMovesThePictureInPortrait`, `…InLandscape`, `EditingTest.movingAround` |
 | **A5** Messages, the panel and the progress of an export neither move nor cover the picture. Progress and its cancel button are visible wherever the controls are scrolled to | `LayoutTest.nothingMovesThePicture…` |
+| With text of 150 % on a screen of 339 x 734 dp, no word is broken and no label is cut off, in both directions | `LargeTextTest` ([bug 28](../BUGS_FIXED.md)) |
 | "Saved to…" goes away after 6 seconds; with a note, and after a failure, it stays; "More" opens the last saved file | `LayoutTest.savedGoesAwayByItselfButStaysReachable`, `.whatTheUserHasToKnowStays` |
 | **A6** Pinching zooms around the fingers, one finger moves the picture, and it stays so while stepping, until it is reset or another video is opened. The edit does not notice | `PictureViewTest.whatIsUnderTheFingersStaysThere`, `.pinchingEnlargesThePictureUntilItIsReset` |
 | The handle snaps to sizes, and each direction of the screen remembers its own | `PictureViewTest.theHandleResizesThePictureAndRemembersIt`, `.theHandleWorksOnAWideScreen` |
@@ -120,6 +140,7 @@ desktop. **Status: in work, started 24 December 2026.**
 | (P) The same with the phone's encoders | `EncoderTest.theFileIsNoLargerThanChosen` on the phone: 94 to 99 % of the size in the first try. H.264 cannot make 1 MB from 12 seconds at 1080p; the app says so before, and then saves nothing |
 | A size that leaves too little for the picture or the sound is said before, with a better resolution. Further tries are shown | `EncoderTest.aFileSizeCanBeChosen`, `FileSizeTest.soundThatLeavesNoRoomIsSaidBefore`, `.whatCannotBeMetIsNotSaved`, `FormatTest.furtherTriesAreCounted` |
 | **C6** Original and export show the same frame at the same place, also turned, reshaped or smaller, with a line to drag, zoomed together | `CompareTest`, 3 tests. They found that smaller pictures could get other colors ([bug 25](../BUGS_FIXED.md)) |
+| Afterwards, neither of the two decoders stays open and keeps memory | `CompareTest.noDecoderStaysOpen` |
 | (P) The same with the phone's encoder | `ExportTest.aFileOfAChosenSizeCanBeComparedWithItsOriginal` on the phone |
 | (P) Smaller pictures keep their colors in Android's own decoder, with every encoder | `EncoderTest.colorsThatNoOneNamesStayTheSame` on the phone |
 | **C7** Size of the FFmpeg libraries | 24.5 MB, below the 25 MB of the brief. The four encoders add 13 MB |

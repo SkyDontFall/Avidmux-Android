@@ -11,8 +11,8 @@ enum class Container(val label: String, val extension: String, val mimeType: Str
     Mkv("MKV", "mkv", "video/x-matroska");
 
     companion object {
-        /** MP4 and MOV stay in that family; everything else goes to MKV, which holds almost any codec. */
-        fun defaultFor(info: VideoInfo): Container = if (info.isMp4Family) Mp4 else Mkv
+        /** MP4 and MOV stay in that family; everything else goes to MKV, which holds almost any codec. Pictures have to be encoded anyway. */
+        fun defaultFor(info: VideoInfo): Container = if (info.isMp4Family || info.isImages) Mp4 else Mkv
     }
 }
 

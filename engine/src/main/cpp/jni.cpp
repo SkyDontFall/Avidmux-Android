@@ -82,6 +82,45 @@ Progress progressFrom(JNIEnv* env, jobject callback) {
     };
 }
 
+std::string textOf(JNIEnv* env, jstring text) {
+    const char* chars = env->GetStringUTFChars(text, nullptr);
+    if (!chars) throw JavaException{};
+    std::string s = chars;
+    env->ReleaseStringUTFChars(text, chars);
+    return s;
+}
+
+/** Runs f with the JVM's environment of this thread, which may be one of FFmpeg's. */
+template <class F>
+void withEnv(JavaVM* vm, F f) {
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) return f(env);
+#ifdef __ANDROID__
+    if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+#else
+    if (vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr) != JNI_OK) return;
+#endif
+    f(env);
+    vm->DetachCurrentThread();
+}
+
+/** Wraps a Kotlin ImageOpener for as long as it is needed, on any thread. */
+std::function<int(int)> openerFrom(JNIEnv* env, jobject opener) {
+    JavaVM* vm = nullptr;
+    env->GetJavaVM(&vm);
+    const std::shared_ptr<_jobject> kept(env->NewGlobalRef(opener), [vm](jobject o) { withEnv(vm, [&](JNIEnv* e) { e->DeleteGlobalRef(o); }); });
+    jmethodID method = env->GetMethodID(env->GetObjectClass(opener), "open", "(I)I");
+    return [=](int index) {
+        int fd = -1;
+        withEnv(vm, [&](JNIEnv* e) {
+            fd = e->CallIntMethod(kept.get(), method, index);
+            // Whatever went wrong, the picture is missing.
+            if (e->ExceptionCheck()) e->ExceptionClear(), fd = -1;
+        });
+        return fd;
+    };
+}
+
 using SourceRef = std::shared_ptr<Source>;
 using MediaRef = std::shared_ptr<Media>;
 
@@ -181,7 +220,7 @@ std::string describe(const Source& s) {
 
     const int others = int(ctx->nb_streams) - 1 - s.soundTracks();
     const char* transfer = av_color_transfer_name(par->color_trc);
-    return "{\"container\":" + quote(ctx->iformat->name) +
+    return "{\"container\":" + quote(s.images() ? "images" : ctx->iformat->name) +
            ",\"codec\":" + quote(avcodec_get_name(par->codec_id)) +
            ",\"width\":" + std::to_string(par->width) + ",\"height\":" + std::to_string(par->height) +
            ",\"rotation\":" + std::to_string(s.rotation()) +
@@ -238,10 +277,7 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         t.map.assign(b + 9, b + 9 + b[8]);
         t.gain = g[k];
         auto text = static_cast<jstring>(env->GetObjectArrayElement(languages, k));
-        const char* chars = env->GetStringUTFChars(text, nullptr);
-        if (!chars) throw JavaException{};
-        t.language = chars;
-        env->ReleaseStringUTFChars(text, chars);
+        t.language = textOf(env, text);
         env->DeleteLocalRef(text);
         v.push_back(std::move(t));
     }
@@ -281,6 +317,22 @@ JNI(jstring, version)(JNIEnv* env, jobject) {
 JNI(jlong, openSource)(JNIEnv* env, jobject, jint fd, jobject progress) {
     return guard(env, [&] {
         return keep(std::make_shared<Source>(fd, progressFrom(env, progress)));
+    });
+}
+/** open is a Kotlin ImageOpener. */
+JNI(jlong, openImages)(JNIEnv* env, jobject, jobjectArray names, jlongArray sizes, jint rate, jint per, jobject open) {
+    return guard(env, [&] {
+        const jsize n = env->GetArrayLength(sizes);
+        std::vector<int64_t> bytes(n);
+        env->GetLongArrayRegion(sizes, 0, n, reinterpret_cast<jlong*>(bytes.data()));
+        std::vector<std::string> list;
+        for (jsize i = 0; i < n && !env->ExceptionCheck(); i++) {
+            auto text = static_cast<jstring>(env->GetObjectArrayElement(names, i));
+            list.push_back(textOf(env, text));
+            env->DeleteLocalRef(text);
+        }
+        if (env->ExceptionCheck()) throw JavaException{};
+        return keep(std::make_shared<Source>(std::make_shared<Images>(std::move(list), std::move(bytes), AVRational{rate, per}, openerFrom(env, open))));
     });
 }
 JNI(jlong, openSound)(JNIEnv* env, jobject, jint fd, jobject progress) {

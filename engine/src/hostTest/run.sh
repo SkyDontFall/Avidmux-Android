@@ -41,8 +41,11 @@ OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
 [[ "$1" == black_test ]] && CLIPS+=/black
 [[ "$1" == pair_test ]] && CLIPS+=/pairs
 [[ "$1" == sample_test ]] && CLIPS+=/samples
+[[ "$1" == images_test ]] && CLIPS+=/images
 if [[ "$1" == sound_test ]]; then
   "$OUT/$1"
+elif [[ "$1" == images_test ]]; then
+  ls -d $CLIPS/*
 else
   ls $CLIPS/*.*
 fi | tr -d '\r' | grep -- "${2:-}" > "$OUT/$1.expected" || { echo "Nothing to test."; exit 1; }

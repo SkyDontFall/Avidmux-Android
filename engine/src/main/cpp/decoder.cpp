@@ -61,6 +61,7 @@ void FrameDecoder::sendNext() {
 }
 
 void FrameDecoder::keep(FramePtr frame, int n, int target) {
+    if (source_.images()) frame = source_.images()->fit(std::move(frame));
     auto bytes = [](const AVFrame* f) {
         return av_image_get_buffer_size(static_cast<AVPixelFormat>(f->format), f->width, f->height, 1);
     };
@@ -113,5 +114,7 @@ const AVFrame* FrameDecoder::get(int n) {
         keep(std::move(frame), got, n);
         if (got == n) return cache_[n].get();
     }
+    if (source_.images())
+        throw Error("Frame " + std::to_string(n) + " could not be decoded. The picture “" + source_.images()->name(n) + "” is damaged, has changed or is missing.");
     throw Error("Frame " + std::to_string(n) + " could not be decoded. The file may be damaged there.");
 }

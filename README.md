@@ -9,6 +9,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
+- **Image sequences.** Pick a folder, and the app lists the numbered PNG, JPEG, WebP, BMP and TIFF pictures in it as series, shows missing numbers and turns one into a video at the frame rate you type.
 - **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
 
 It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video ([docs/formats.md](docs/formats.md) has the list), and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
@@ -55,6 +56,7 @@ If a version from 0.1 to 0.3 is installed, it becomes the new one and keeps its 
 - Files whose timestamps jump backwards by more than a second, such as joined recordings, are refused.
 - Some H.264 keyframes cannot start a lossless cut because later frames need earlier ones. The app then uses the previous keyframe that can.
 - If the phone cannot play a format (often MPEG-2), stepping, trimming and exporting still work with still pictures.
+- Image sequences can be stepped through and edited, but played only after the export.
 - HDR previews and pictures may look flat in apps that ignore color information.
 - Android 15 and newer stop background exports after 6 hours a day.
 
@@ -74,7 +76,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest

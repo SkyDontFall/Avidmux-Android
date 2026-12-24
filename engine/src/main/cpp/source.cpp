@@ -46,7 +46,9 @@ std::unique_ptr<FdIo> Media::openFile() const {
     return io;
 }
 
-Media::~Media() { close(fd_); }
+Media::~Media() {
+    if (fd_ >= 0) close(fd_);
+}
 
 int Media::soundTracks() const {
     int n = 0;
@@ -76,11 +78,55 @@ Source::Source(int fd, const Progress& progress) : Media(fd) {
     measureSound();
 }
 
+Source::Source(std::shared_ptr<Images> images) : images_(images) {
+    format_ = open();
+    lookAtFirst(*images);
+    AVStream* st = format_.videoStream();
+    AVCodecParameters* par = st->codecpar;
+    const AVFrame* look = images->look();
+    par->width = look->width;
+    par->height = look->height;
+    par->format = look->format;
+    par->color_range = look->color_range;
+    par->color_space = look->colorspace;
+    par->color_primaries = look->color_primaries;
+    par->color_trc = look->color_trc;
+    par->sample_aspect_ratio = st->sample_aspect_ratio = {1, 1};
+    videoParams_.reset(avcodec_parameters_alloc());
+    check(avcodec_parameters_copy(videoParams_.get(), par), "Codec parameters");
+    // All of this is known without reading the pictures.
+    for (int i = 0; i < images->count(); i++) {
+        const int64_t at = i * images->length();
+        packets_.push_back({at, at, images->length(), at, images->place(i), images->size(i), i, PacketEntry::Clean | PacketEntry::Reference});
+        packetAt_.emplace(images->place(i), i);
+        frames_.push_back(i);
+    }
+    findCutPoints();
+}
+
+void Source::lookAtFirst(Images& images) {
+    const AVCodec* codec = softwareDecoder(images.codec());
+    if (!codec) throw Error("This app cannot decode " + displayName(images.codec()) + " pictures.");
+    CodecPtr c(avcodec_alloc_context3(codec));
+    PacketPtr pkt = newPacket();
+    FramePtr first = newFrame();
+    Format f = open();
+    if (!c || avcodec_parameters_to_context(c.get(), f.videoStream()->codecpar) < 0 || avcodec_open2(c.get(), codec, nullptr) < 0 ||
+        f.read(pkt.get()) < 0 || avcodec_send_packet(c.get(), pkt.get()) < 0 || avcodec_send_packet(c.get(), nullptr) < 0 ||
+        avcodec_receive_frame(c.get(), first.get()) < 0)
+        throw Error("“" + images.name(0) + "” could not be decoded. The first picture is needed, as it sets the size.");
+    images.setLook(first.get());
+}
+
 Format Source::open() const {
     Format f;
-    f.io = openFile();
+    f.io = images_ ? images_->read() : openFile();
     AVFormatContext* ctx = avformat_alloc_context();
     if (!ctx) throw std::bad_alloc();
+    if (images_) {
+        ctx->video_codec_id = images_->codec();
+        ctx->fps_probe_size = 0;  // the rate is known
+    }
     ctx->pb = f.io->context();
     ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
     int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
@@ -89,6 +135,10 @@ Format Source::open() const {
     if (err == AVERROR_INVALIDDATA)
         throw Error("This is not a video file that this app can read, or it is damaged.");
     check(err, "Opening the file");
+    if (images_) {  // the header always says JPEG
+        ctx->streams[0]->codecpar->codec_id = images_->codec();
+        ctx->streams[0]->codecpar->codec_tag = 0;
+    }
     err = avformat_find_stream_info(ctx, nullptr);
     f.io->requireReadable();
     check(err, "Reading the file");

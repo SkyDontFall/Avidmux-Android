@@ -2,3 +2,4 @@
 -keepclasseswithmembers,includedescriptorclasses class app.avidmuxport.engine.** { native <methods>; }
 -keep class app.avidmuxport.engine.EngineException { <init>(java.lang.String); }
 -keep interface app.avidmuxport.engine.Progress { boolean onProgress(double); }
+-keep interface app.avidmuxport.engine.ImageOpener { int open(int); }

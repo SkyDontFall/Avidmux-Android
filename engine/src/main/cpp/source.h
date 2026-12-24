@@ -7,6 +7,7 @@
 #include "bitstream.h"
 #include "common.h"
 #include "fd_io.h"
+#include "images.h"
 
 /** One video packet, in decode order. Times are in the video stream's time base. */
 struct PacketEntry {
@@ -29,7 +30,7 @@ struct PacketEntry {
 };
 
 struct Format {
-    std::unique_ptr<FdIo> io;  // must outlive ctx
+    std::unique_ptr<Io> io;  // must outlive ctx
     struct Close {
         void operator()(AVFormatContext* c) const { avformat_close_input(&c); }
     };
@@ -68,10 +69,12 @@ public:
     virtual Extent extent(int track) const = 0;
 
 protected:
+    /** Without a file, for media that read in another way. */
+    Media() = default;
     explicit Media(int fd);
     /** Reads the file from its start. */
     std::unique_ptr<FdIo> openFile() const;
-    int fd_;
+    int fd_ = -1;
     int64_t size_ = 0;  // when it was opened first
     Format format_;
 };
@@ -80,6 +83,7 @@ protected:
 class Source : public Media {
 public:
     Source(int fd, const Progress& progress);
+    explicit Source(std::shared_ptr<Images> images);
 
     Format open() const override;
     Extent extent(int track) const override;
@@ -110,6 +114,8 @@ public:
     const std::vector<std::string>& setsAt(int packet) const;
     /** Whether they are not the same for the whole video, or differ from those in the file header. */
     bool setsChange() const { return sets_.size() > 1; }
+    /** The pictures that this video is made of, or null for a usual video. */
+    const Images* images() const { return images_.get(); }
     bool unpackBFrames() const { return unpackBFrames_; }
     /** Whether packets are found by their place in the file, as such files have no index. */
     bool byteSeek() const { return byteSeek_; }
@@ -117,6 +123,7 @@ public:
     int packetAt(int64_t pos, int size) const;
 
 private:
+    void lookAtFirst(Images& images);
     void noteSets(const AVPacket* pkt, int lengthSize);
     void readPackets(const Progress& progress);
     void orderFrames(const std::vector<int64_t>& order);
@@ -126,6 +133,7 @@ private:
 
     mutable std::mutex extentsLock_;
     mutable std::unordered_map<int, Extent> extents_;
+    std::shared_ptr<const Images> images_;
     ParamsPtr videoParams_;
     bool unpackBFrames_ = false, byteSeek_ = false;
     std::vector<PacketEntry> packets_;

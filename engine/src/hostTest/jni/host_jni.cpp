@@ -4,10 +4,10 @@
 
 #include <vector>
 
+#include <unistd.h>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
-#include <unistd.h>
 #include <windows.h>
 #endif
 
@@ -39,13 +39,15 @@ int AndroidBitmap_unlockPixels(JNIEnv* env, jobject bitmap) {
     return env->ExceptionCheck() ? -1 : 0;
 }
 
-#ifdef _WIN32
-/** Makes a file descriptor for the engine from one of Java's file handles, which stays open. */
+/** Makes a file descriptor for the engine from one of Java's files, which stays open. */
 extern "C" JNIEXPORT jint JNICALL Java_app_avidmuxport_HostFiles_descriptor(JNIEnv*, jobject, jlong handle) {
+#ifdef _WIN32
     HANDLE copy;
     const HANDLE self = GetCurrentProcess();
     if (!DuplicateHandle(self, reinterpret_cast<HANDLE>(handle), self, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) return -1;
     return _open_osfhandle(reinterpret_cast<intptr_t>(copy), _O_BINARY);
+#else
+    return dup(static_cast<int>(handle));
+#endif
 }
 extern "C" JNIEXPORT void JNICALL Java_app_avidmuxport_HostFiles_close(JNIEnv*, jobject, jint fd) { close(fd); }
-#endif

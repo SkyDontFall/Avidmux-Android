@@ -27,6 +27,8 @@ data class VideoInfo(
 ) {
     val isHdr: Boolean get() = transfer == "smpte2084" || transfer == "arib-std-b67"
     val isMp4Family: Boolean get() = "mp4" in container
+    /** Whether these are single pictures from [ImageFiles]. */
+    val isImages: Boolean get() = container == "images"
     val displayAspect: Double
         get() = (width * pixelAspect / height).let { if (rotation % 180 == 0) it else 1 / it }
 }
@@ -65,6 +67,10 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
         /** Reads the whole file once to index it. The descriptor may be closed afterwards. */
         fun open(file: ParcelFileDescriptor, progress: Progress? = null): VideoSource =
             VideoSource(Native.openSource(file.fd, progress))
+
+        /** Reads only the first picture. The others are opened while they are needed, one at a time. */
+        fun open(images: ImageFiles): VideoSource =
+            VideoSource(Native.openImages(images.names.toTypedArray(), images.sizes.toLongArray(), images.rate.pictures, images.rate.seconds, images.opener))
     }
 }
 

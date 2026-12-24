@@ -74,7 +74,9 @@ Audio files without a video: MP3, AAC, M4A, FLAC, WAV, OGG with Opus or Vorbis, 
 
 | PNG | JPEG | WebP | BMP | TIFF | HEIC, raw photos |
 |---|---|---|---|---|---|
-| plan | plan | plan | plan | plan | no: other decoders would be needed, and cameras do not write series in them |
+| yes | yes | yes | yes | yes | no: other decoders would be needed, and cameras do not write series in them |
+
+With 8 and 16 bits for each color, transparent parts on black, and turned as their Exif data says. The pictures of one series may differ in size. Exports always encode them.
 
 ## Outputs
 

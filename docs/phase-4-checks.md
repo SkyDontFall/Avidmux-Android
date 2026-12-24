@@ -71,3 +71,11 @@ desktop. **Status: in work, started 24 December 2026.**
 | Without a decoder, the file is refused when it is opened, with the codec's name | (P) `IndexTest.withoutADecoderTheFileIsRefusedByName`, with an FFV1 file. Not done yet |
 | (P) The same clips on the test phone | Not done yet |
 | (P) FFmpeg, built with the new parts, and its checksums | `phone_tests.py` compares them. Not done yet |
+| **B2** A folder gives its numbered series: ordered by number, so that 10 comes after 9, with missing numbers shown before one is added. 25 pictures a second are filled in, and 23.976, 29.97 and 59.94 are exact | `ImageSeriesTest`, 7 tests with a folder like Android's, `FrameRateTest` |
+| PNG, JPEG, WebP, BMP and TIFF, also with 16 bits, transparent or lossless: the right picture at each place and in the export, in colors that look the same | `images_test`, 11 of 11 series |
+| The first picture sets the size, others are fitted without cropping. All 8 directions of Exif | `images_test` with `mixed_png` and `mixed_jpg` |
+| A picture that is missing, damaged or has changed is named, in the preview and by the export. The others still work | `images_test`, `ImageSeriesTest.aMissingPictureIsNamedAndTheOthersStay` |
+| Only one picture is open at a time, and only the first one is read when a series is opened | By design: `Images::Reader` closes one before it opens the next |
+| Projects and the list of recent files find a series again, or ask for its folder | `ImageSeriesTest.aProjectFindsItsPicturesAgain` |
+| (P) The same with the phone's encoders | `ImagesTest`. Not done yet |
+| (P) With Android's own folder chooser, in the shipping build | `shipping_tests.py`. Not done yet |

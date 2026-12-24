@@ -8,7 +8,7 @@ DIR=/sdcard/Android/data/app.avidmuxport.engine.test/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
 "${ADB:-adb}" push --sync "$OUT/." "$DIR/" | tail -1
 # Android keeps apps out of folders that adb creates.
-"${ADB:-adb}" shell "chmod 777 $DIR/*/"
+"${ADB:-adb}" shell "chmod 777 $DIR/*/ $DIR/*/*/"
 # The app's own tests need only these.
 DIR=/sdcard/Android/data/app.avidmuxport.debug/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"

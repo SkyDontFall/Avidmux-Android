@@ -7,6 +7,7 @@
 #include "join.h"
 
 std::string pictureProblem(const Source& source, Container container) {
+    if (source.images()) return "An image sequence has to be encoded to become a video.";
     const AVCodecID codec = source.videoParams()->codec_id;
     if (canHold(container, codec)) return "";
     return std::string(label(container)) + " files cannot hold " + displayName(codec) + " video.";

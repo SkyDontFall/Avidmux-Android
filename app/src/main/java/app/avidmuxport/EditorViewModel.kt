@@ -4,6 +4,7 @@ package app.avidmuxport
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
@@ -122,11 +123,11 @@ data class EditorState(
     val heardNumber: Int get() = if (heard < soundTracks.size) heard else 0
 
     val playbackProblem: OpenVideo?
-        get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable }?.let { videos[it.source] }
+        get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable || it.source.info.isImages }?.let { videos[it.source] }
 }
 
-/** [problem] says what is wrong with it. */
-class MissingVideo(val name: String, val problem: String) {
+/** [problem] says what is wrong with it. A [series] is in a folder, not in a file. */
+class MissingVideo(val name: String, val problem: String, val series: ImageSeries?) {
     val answer = CompletableDeferred<Uri?>()
 }
 
@@ -206,7 +207,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun replaceWith(uris: List<Uri>) = whileOpening {
         val project = try {
-            if (uris.size == 1) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
+            if (uris.size == 1 && ImageSeries.of(uris[0]) == null) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
         } catch (e: Exception) {
             log.error("Opening a file", e)
             return@whileOpening say(explain(e))
@@ -382,7 +383,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun <T> find(
         uri: String, name: String, kind: String, open: suspend (Uri) -> Opened<T>, difference: (Opened<T>) -> String?,
     ): Opened<T>? {
-        var place = Uri.parse(uri)
+        val before = uri.toUri()
+        var place = before
         var located = false
         while (true) {
             val problem = try {
@@ -395,7 +397,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 log.error("Opening a file of a project", e)
                 "${if (located) "That file" else name} could not be opened. ${explain(e)}"
             }
-            val question = MissingVideo(name, problem)
+            val question = MissingVideo(name, problem, ImageSeries.of(before))
             _state.update { it.copy(missing = question) }
             place = question.answer.await() ?: return null
             located = true

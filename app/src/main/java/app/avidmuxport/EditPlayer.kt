@@ -88,6 +88,13 @@ class EditPlayer(context: Context, private val listener: Listener) {
 
     /** Gets ready to play this with the sound of [track], if any. Finds out early whether the phone can. */
     fun show(timeline: Timeline, main: VideoSource, track: SoundTrack?) {
+        if (timeline.segments.any { it.source.info.isImages }) {
+            // The player knows only videos.
+            this.timeline = null
+            sound = null
+            player.clearMediaItems()
+            return listener.onSoundProblem(null)
+        }
         // The current sound may have failed; then only another edit is worth a try.
         val wanted = track?.let { PlayedSound(Edit(main, timeline.segments, ExportMode.Reencode, tracks = listOf(it)), it) }
         this.timeline = timeline

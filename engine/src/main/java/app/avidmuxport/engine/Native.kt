@@ -12,6 +12,8 @@ internal object Native {
     external fun version(): String
 
     external fun openSource(fd: Int, progress: Progress?): Long
+    /** [rate] pictures are shown in [per] seconds. */
+    external fun openImages(names: Array<String>, sizes: LongArray, rate: Int, per: Int, open: ImageOpener): Long
     external fun openSound(fd: Int, progress: Progress?): Long
     /** Of a video or an audio file. */
     external fun closeFile(file: Long)

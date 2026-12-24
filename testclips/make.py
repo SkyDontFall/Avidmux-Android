@@ -15,10 +15,12 @@ Usage: python make.py [--ffmpeg path] [--font path.ttf] [--jobs n] [name-filter]
 import argparse
 import hashlib
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -30,7 +32,7 @@ p.add_argument("--check", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "pairs", "refused", "samples", "sounds"):
+for folder in ("black", "images", "pairs", "refused", "samples", "sounds"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -238,11 +240,27 @@ samples = {
     "samples/vc1_wmapro.wmv": WMAPRO, "samples/vc1_wmapro.mkv": WMAPRO, "samples/wmv3.wmv": RAW, "samples/wmv3.mkv": RAW,
     "samples/vc1_fields.mkv": FIELDS,
 }
+# Image sequences of 30 pictures each, 0 to 29, one kind in a folder.
+NUMBERS = lavfi(f"testsrc2=s=640x360:r=25:d=1.2,{marks(640, 360)}")
+series = {
+    "png": (["-pix_fmt", "rgb24"], "png"), "png16": (["-pix_fmt", "rgb48be"], "png"), "png_alpha": (["-pix_fmt", "rgba"], "png"),
+    "jpeg": (["-pix_fmt", "yuvj420p", "-q:v", "2"], "jpg"), "jpeg444": (["-pix_fmt", "yuvj444p", "-q:v", "2"], "jpg"),
+    "webp": (["-c:v", "libwebp", "-quality", "95"], "webp"), "webp_lossless": (["-c:v", "libwebp", "-lossless", "1", "-pix_fmt", "bgra"], "webp"),
+    "bmp": (["-pix_fmt", "bgr24"], "bmp"), "tiff": (["-pix_fmt", "rgb24", "-compression_algo", "lzw"], "tiff"),
+}
+# Pictures that are not alike, see images_test.cpp.
+QUARTERS = "color=red:s={s},drawbox=x=iw/2:w=iw/2:h=ih/2:color=lime:t=fill,drawbox=y=ih/2:w=iw/2:h=ih/2:color=blue:t=fill,drawbox=x=iw/2:y=ih/2:w=iw/2:h=ih/2:color=white:t=fill"
+SMALL = QUARTERS.format(s="160x120") + ",format=gbrp"
+STORED = {1: "null", 2: "hflip", 3: "hflip,vflip", 4: "vflip", 5: "transpose=0", 6: "transpose=2", 7: "transpose=3", 8: "transpose=1"}
+mixed = [(SMALL, 0), (QUARTERS.format(s="320x240"), 0), ("color=yellow:s=100x100", 0), (SMALL + ",format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*gte(X,W/2)'", 0)]
+mixed += [(f"{SMALL},{turn}", direction) for direction, turn in STORED.items()]
+pictures = [f"images/{n}/img_{i:03}.{ext}" for n, (_, ext) in series.items() for i in range(30)]
+pictures += [f"images/mixed_{ext}/img_{i:03}.{ext}" for ext in ("png", "jpg") for i in range(len(mixed))]
 
 
 if args.check:
     made = Path(__file__).stat().st_mtime
-    names = [*clips, *derived, *samples]
+    names = [*clips, *derived, *samples, *pictures]
     bad = [f"missing {n}" for n in names if not (OUT / n).exists()]
     bad += [f"old {n}" for n in names if (OUT / n).exists() and (OUT / n).stat().st_mtime < made]
     # The tests use every file in the folder, also one that this script no longer makes.
@@ -277,9 +295,36 @@ def fetch(item):
         return make((name, [*opts, "-i", str(file), "-c", "copy"]))
 
 
+def with_direction(data, direction):
+    """Adds Exif data that says how to turn this PNG or JPEG picture."""
+    exif = b"MM\0*" + struct.pack(">IHHHIHHI", 8, 1, 0x0112, 3, 1, direction, 0, 0)
+    if data[:4] == b"\x89PNG":
+        chunk = b"eXIf" + exif
+        return data[:33] + struct.pack(">I", len(exif)) + chunk + struct.pack(">I", zlib.crc32(chunk)) + data[33:]
+    return data[:2] + b"\xFF\xE1" + struct.pack(">H", 8 + len(exif)) + b"Exif\0\0" + exif + data[2:]
+
+
+def draw(item):
+    ext, i, (graph, direction) = item
+    if ext == "jpg":  # has no transparency, so what would be seen through is black here
+        graph += ",format=rgba,premultiply=inplace=1" if "gbrap" in graph else ""
+    name = f"images/mixed_{ext}/img_{i:03}.{ext}"
+    kind = ["-pix_fmt", "yuvj420p", "-q:v", "2"] if ext == "jpg" else ["-pix_fmt", "rgba" if "gbrap" in graph else "rgb24"]
+    done = make((name, lavfi(graph) + ["-frames:v", "1", "-update", "1", *kind]))
+    if done and direction:
+        (OUT / name).write_bytes(with_direction((OUT / name).read_bytes(), direction))
+    return done
+
+
 ok = True
 for batch in (clips, derived):
     with ThreadPoolExecutor(args.jobs) as pool:
         ok &= all(list(pool.map(make, [i for i in batch.items() if args.filter in i[0]])))
 ok &= all([fetch(i) for i in samples.items() if args.filter in i[0]])
+if args.filter in "images":
+    for folder in (*series, "mixed_png", "mixed_jpg"):
+        (OUT / "images" / folder).mkdir(exist_ok=True)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        ok &= all(list(pool.map(make, [(f"images/{n}/img_%03d.{ext}", NUMBERS + ["-start_number", "0", *opts]) for n, (opts, ext) in series.items()])))
+        ok &= all(list(pool.map(draw, [(ext, i, m) for ext in ("png", "jpg") for i, m in enumerate(mixed)])))
 sys.exit(0 if ok else 1)

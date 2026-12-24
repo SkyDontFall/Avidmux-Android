@@ -251,8 +251,11 @@ private:
         // H.264 and HEVC store 4:2:0 video in even sizes only.
         width_ = FFALIGN(par->width, 2);
         height_ = FFALIGN(par->height, 2);
-        matrix_ = matrixOf(first);
-        fullRange_ = isFullRange(first);
+        // Pictures become what players expect of a video. HDR ones say so and keep their curve.
+        const bool usual = main_.images() || first->colorspace == AVCOL_SPC_RGB;
+        const bool hdr = first->color_trc == AVCOL_TRC_SMPTE2084 || first->color_trc == AVCOL_TRC_ARIB_STD_B67;
+        matrix_ = !usual ? matrixOf(first) : hdr ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+        fullRange_ = !usual && isFullRange(first);
         std::vector<AVRational> bases;
         for (auto& part : segments_) bases.push_back(part.source->video()->time_base);
         timeBase_ = commonTimeBase(bases);
@@ -264,6 +267,8 @@ private:
         if (toH264 && (from == AV_CODEC_ID_AV1 || from == AV_CODEC_ID_VP9)) rate *= 1.7;
         rate = std::clamp(rate * 1.3 * unevenness(main_, s.first, s.last), 500e3, 100e6);
         const double fps = (s.last - s.first + 1) / seconds(main_, s.first, s.last);
+        // The size of pictures says nothing about what a video of them needs.
+        if (main_.images()) rate = std::clamp(0.25 * width_ * height_ * fps, 500e3, 100e6);
 
         for (bool withProfile : {true, false}) {  // some encoders refuse a named profile
             CodecPtr c(avcodec_alloc_context3(codec));
@@ -279,10 +284,10 @@ private:
             c->max_b_frames = 0;
             c->bit_rate = static_cast<int64_t>(rate);
             c->sample_aspect_ratio = pixelAspect(main_);
-            c->color_range = first->color_range;
-            c->colorspace = first->colorspace;
-            c->color_primaries = first->color_primaries;
-            c->color_trc = first->color_trc;
+            c->color_range = usual ? AVCOL_RANGE_MPEG : first->color_range;
+            c->colorspace = usual ? matrix_ : first->colorspace;
+            c->color_primaries = usual && !hdr ? AVCOL_PRI_BT709 : first->color_primaries;
+            c->color_trc = usual && !hdr ? AVCOL_TRC_BT709 : first->color_trc;
             c->chroma_sample_location = first->chroma_location;
             if (withProfile) c->profile = toH264    ? AV_PROFILE_H264_HIGH
                                           : tenBit_ ? AV_PROFILE_HEVC_MAIN_10
@@ -446,7 +451,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
         v.push_back("The output will be " + std::to_string(FFALIGN(par->width, 2)) + "×" +
                     std::to_string(FFALIGN(par->height, 2)) + ", because encoders need even sizes.");
     const Segment& s = firstOf(main, segments);
-    if (sourceBitrate(main, s.first, s.last) > 100e6)
+    if (!main.images() && sourceBitrate(main, s.first, s.last) > 100e6)
         v.push_back("This video uses more than 100 Mbit/s. The output is limited to that.");
     for (auto& s : segments) {
         const AVCodecParameters* o = s.source->videoParams();

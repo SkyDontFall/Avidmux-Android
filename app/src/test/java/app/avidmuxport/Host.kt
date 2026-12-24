@@ -20,6 +20,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelProvider
@@ -46,7 +48,8 @@ object HostFiles {
         System.loadLibrary("avidmux_engine")
     }
 
-    external fun descriptor(handle: Long): Int
+    /** A new descriptor for this file of Java's: a handle on Windows, else a descriptor. */
+    external fun descriptor(file: Long): Int
     external fun close(fd: Int)
 }
 
@@ -60,6 +63,15 @@ class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
         if (!onWindows) return super.getFd()
         if (fd < 0) fd = HostFiles.descriptor(ReflectionHelpers.getField(getFileDescriptor() as FileDescriptor, "handle"))
         return fd
+    }
+
+    /** The engine closes this one itself. */
+    @Implementation
+    fun detachFd(): Int {
+        val given = if (onWindows) getFd() else HostFiles.descriptor(super.getFd().toLong())
+        fd = -1
+        super.close()
+        return given
     }
 
     @Implementation
@@ -89,6 +101,42 @@ class FolderProvider(private val folder: File) : ContentProvider() {
         val file = File(folder, uri.path!!)
         if (!file.exists() && mode == "r") throw FileNotFoundException("missing")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+    }
+}
+
+/** A folder and what is in it, as Android's file browser gives it to an app: content://authority/tree/folder/document/file. */
+class TreeProvider(private val root: File) : ContentProvider() {
+    /** Some storages do not say how large files are. */
+    var hidesSizes = false
+
+    fun tree(folder: String): Uri = DocumentsContract.buildTreeDocumentUri("folders", folder)
+
+    override fun onCreate() = true
+    override fun getType(uri: Uri) = "image/*"
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
+    override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
+
+    override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor {
+        val folder = DocumentsContract.getDocumentId(uri)
+        // No order, as Android promises none.
+        val files = File(root, folder).listFiles()?.sortedBy { it.name.reversed() } ?: throw IllegalArgumentException("Missing file for $folder")
+        return MatrixCursor(columns!!).apply {
+            for (file in files) addRow(columns.map {
+                when (it) {
+                    Document.COLUMN_DOCUMENT_ID -> "$folder/${file.name}"
+                    Document.COLUMN_DISPLAY_NAME -> file.name
+                    Document.COLUMN_SIZE -> if (hidesSizes) null else file.length()
+                    else -> error("no $it")
+                }
+            })
+        }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val id = DocumentsContract.getDocumentId(uri)
+        if (!id.startsWith(DocumentsContract.getTreeDocumentId(uri) + "/")) throw SecurityException("$uri is outside of the folder")
+        return ParcelFileDescriptor.open(File(root, id), ParcelFileDescriptor.parseMode(mode))
     }
 }
 
@@ -208,12 +256,14 @@ private val outdated: String? by lazy {
     }
 }
 
-/** Skips or fails the test unless the desktop engine and the clips were built. Offers both content providers. */
+/** Skips or fails the test unless the desktop engine and the clips were built. Offers the content providers. */
 class HostEngine : ExternalResource() {
     val media = MediaProvider()
     /** Files that tests may change. */
     val documents: File = Files.createTempDirectory("documents").toFile()
     private val slow = FolderProvider(documents)
+    /** The folders in [documents]. */
+    val folders = TreeProvider(documents)
 
     override fun before() {
         val missing = if (library == null) BUILD_LIBRARY else MAKE_CLIPS.takeIf { !File(clips, "h264_bf.mp4").exists() }
@@ -225,6 +275,7 @@ class HostEngine : ExternalResource() {
         if (Build.VERSION.SDK_INT == 36) HostFiles
         register("clips", FolderProvider(clips))
         register("documents", slow)
+        register("folders", folders)
         register(MediaStore.AUTHORITY, media)
     }
 

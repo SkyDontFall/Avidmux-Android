@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.filterToOne
@@ -96,7 +97,7 @@ abstract class ScreenTest {
 
     /** Without the decoders of a phone, the app says that it cannot play the video. That lies over the lowest buttons. */
     protected fun closePlayProblem() {
-        val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true))
+        val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true) or hasText("Image sequences can only be played", substring = true))
         if (problem.fetchSemanticsNodes().isNotEmpty()) problem.onFirst().onSiblings().filterToOne(hasText("OK")).performClick()
     }
 
@@ -130,6 +131,12 @@ abstract class ScreenTest {
             .setVisible(WindowInsetsCompat.Type.ime(), height > 0).build()
         screen.runOnUiThread { for (view in WindowInspector.getGlobalWindowViews()) ViewCompat.dispatchApplyWindowInsets(view, insets) }
         screen.waitForIdle()
+    }
+
+    /** The number that testclips/make.py drew into this picture. */
+    protected fun numberIn(picture: Bitmap): Int {
+        val bar = picture.width / 16
+        return (0..<12).sumOf { k -> if (Color.green(picture.getPixel((k + 2) * bar + bar / 2, picture.height - picture.height / 16)) > 128) 1 shl k else 0 }
     }
 
     /** The source frames of the edit, as file name and range. */

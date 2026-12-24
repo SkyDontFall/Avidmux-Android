@@ -19,6 +19,9 @@ object Clips {
     /** Those without a barcode, from FFmpeg's public test files. */
     fun samples(): List<File> = File(dir, "samples").listFiles()!!.sortedBy { it.name }
 
+    /** The image sequences by name. */
+    fun images(): Map<String, List<File>> = File(dir, "images").listFiles()!!.sorted().associate { it.name to it.listFiles()!!.sorted() }
+
     fun open(name: String): VideoSource = open(File(dir, name))
     fun openSound(name: String): SoundSource = openSound(File(dir, name))
     fun openSound(file: File): SoundSource =

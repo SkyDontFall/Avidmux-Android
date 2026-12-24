@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
@@ -109,7 +110,9 @@ fun EditorScreen(model: EditorViewModel) {
             Picking.AddBefore -> model.insert(uris)
         }
     }
-    WithMediaPicker(edit = state.origin, model::pause, onPicked) { Editor(state, model) { about = true } }
+    WithMediaPicker(edit = state.origin, model::pause, onPicked) {
+        WithImagePicker(edit = state.origin, model::pause, onPicked) { Editor(state, model) { about = true } }
+    }
 }
 
 @Composable
@@ -184,6 +187,8 @@ private fun Side(
     var goingTo by rememberSaveable { mutableStateOf(false) }
     var problemSeen by rememberSaveable { mutableStateOf<String?>(null) }
     val problem = when {
+        state.playbackProblem?.source?.info?.isImages == true ->
+            "Image sequences can only be played after the export. Stepping and editing work with still frames."
         state.playbackProblem != null ->
             "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
         state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
@@ -256,6 +261,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
 private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: () -> Unit) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val list = LocalMediaPicker.current
+    val images = LocalImagePicker.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(onPicked) }
     val files = rememberLauncherForActivityResult(OpenDocument()) { it?.let(onPicked) }
     Box {
@@ -270,6 +276,7 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
                 menu = false
                 files.launch(arrayOf("*/*"))
             })
+            DropdownMenuItem(text = { Text("Image sequence from a folder…") }, onClick = { menu = false; images(Picking.Open) })
         }
     }
 }
@@ -369,7 +376,7 @@ private fun ColumnScope.Welcome(state: EditorState, model: EditorViewModel) {
     }
     for (recent in state.recents) TextButton({ model.open(listOf(recent.uri)) }, Modifier.fillMaxWidth()) {
         Text(recent.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        Text(if (recent.isProject) "Project" else "Video", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (recent.isProject) "Project" else if (ImageSeries.of(recent.uri) != null) "Images" else "Video", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -567,6 +574,7 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
     var atEnd by rememberSaveable { mutableStateOf(true) }
     val onPicked = { uris: List<Uri> -> if (atEnd) model.append(uris) else model.insert(uris) }
     val list = LocalMediaPicker.current
+    val images = LocalImagePicker.current
     val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { onPicked(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { onPicked(it) }
     Box(modifier) {
@@ -574,10 +582,8 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             for (end in listOf(true, false)) {
                 val place = if (end) "At the end" else "Before this frame"
-                if (list != null) DropdownMenuItem(text = { Text("$place, from this phone's videos") }, onClick = {
-                    menu = false
-                    list(if (end) Picking.AddAtEnd else Picking.AddBefore)
-                })
+                val picking = if (end) Picking.AddAtEnd else Picking.AddBefore
+                if (list != null) DropdownMenuItem(text = { Text("$place, from this phone's videos") }, onClick = { menu = false; list(picking) })
                 DropdownMenuItem(text = { Text("$place, from gallery") }, onClick = {
                     menu = false
                     atEnd = end
@@ -588,6 +594,7 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
                     atEnd = end
                     files.launch(arrayOf("*/*"))
                 })
+                DropdownMenuItem(text = { Text("$place, image sequence…") }, onClick = { menu = false; images(picking) })
             }
         }
     }
@@ -635,11 +642,15 @@ private fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorView
 @Composable
 private fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
     val files = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) onAnswer(it) }
+    val folders = rememberLauncherForActivityResult(OpenDocumentTree()) { if (it != null) onAnswer(missing.series!!.copy(folder = it).uri) }
     AlertDialog(
         onDismissRequest = {},
         title = { Text("Locate ${missing.name}") },
-        text = { Text("${missing.problem}\n\nPlease choose the original file.") },
-        confirmButton = { TextButton({ files.launch(arrayOf("*/*")) }) { Text("Choose file") } },
+        text = { Text("${missing.problem}\n\nPlease choose the ${if (missing.series == null) "original file" else "folder with the original pictures"}.") },
+        confirmButton = {
+            if (missing.series == null) TextButton({ files.launch(arrayOf("*/*")) }) { Text("Choose file") }
+            else TextButton({ folders.launch(null) }) { Text("Choose folder") }
+        },
         dismissButton = { TextButton({ onAnswer(null) }) { Text("Do not open") } },
     )
 }

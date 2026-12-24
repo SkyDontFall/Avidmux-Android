@@ -17,6 +17,7 @@ another class, with arguments, other annotations and comments anywhere between. 
 tests in nested, abstract or open classes (which other classes can inherit), parameterized tests, JUnit 3 classes, @[Test ...], Test
 imported under another name, and Java files. If it misses something else, the list of the test runner differs.
 """
+import collections
 import hashlib
 import os
 import re
@@ -191,10 +192,9 @@ def clips_on_phone():
     for folder in (CLIPS, APP_CLIPS):
         listing = adb("shell", f"cd {folder} && find . -type f -exec sha256sum {{}} +")
         there = {name: digest for digest, name in re.findall(r"^([0-9a-f]{64})  \./(.+)$", listing, re.M)}
-        # push.sh puts the app's clips into one folder, without "sounds/". No two clips may have the same name then.
-        here = made if folder == CLIPS else {n.rsplit("/", 1)[-1]: digest for n, digest in made.items()}
-        if len(here) < len(made):
-            sys.exit("Two clips in different folders have the same name. No test was run.")
+        # push.sh puts the app's clips into one folder, without "sounds/". A name that several folders have counts as unknown there.
+        alone = collections.Counter(n.rsplit("/", 1)[-1] for n in made)
+        here = made if folder == CLIPS else {n.rsplit("/", 1)[-1]: digest for n, digest in made.items() if alone[n.rsplit("/", 1)[-1]] == 1}
         # A clip that the app's tests need and do not find makes them fail, so only the engine's list must be complete.
         names = {*there, *here} if folder == CLIPS else there
         wrong = [n for n in sorted(names) if there.get(n) != here.get(n)]

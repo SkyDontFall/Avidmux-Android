@@ -11,7 +11,44 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ## Open
 
-None.
+Both were reported by the user on 24 December 2026. Neither has been reproduced with a test yet. What stands under "Cause" comes
+from reading the code of `47d0073`.
+
+### 18. The sound of a very short video sometimes does not play
+
+- **Status:** open
+- **Requirement:** Playing the edit uses its sound, and changes are heard without exporting (`BUILD_PROMPT.md`, "Hearing the result").
+- **Steps:** Open a video with sound and cut it in the app until 0.160 s are left (4 frames at 25 per second). Play it several times. The
+  user says that the sound is missing sometimes, also when it is played many times quickly one after the other.
+- **Expected:** The sound is heard every time.
+- **Actual:** Sometimes there is no sound.
+- **Cause:** Not known. Look first at the start of Android's audio output: it may wait until its buffer is full, and 0.160 s may be
+  less than the buffer holds. Then only the end of the sound starts it. `onEnded` in `EditorViewModel` calls `pause()` at that
+  moment, which may stop it before anything is heard. Find out which lengths fail, and whether a short last part after a cut
+  fails too.
+- **Test:** None yet. `PlayTest` only plays edits of several seconds, and it counts the sound buffers handed to the output, not what is
+  heard. So a test must show that the output really played, over many repeats. If that is not practical, by hand: play an edit of
+  4 frames 20 times, with a beep in it. Passes if the beep is heard 20 times.
+
+### 19. The markers select whole frames, not points in time as in Avidemux
+
+- **Status:** open. The user has to decide the rule first, see "Conflict".
+- **Requirement:** The start and end markers select a part of the edited result (Phase 2 brief, `git show 60d2c7a:BUILD_PROMPT.md`).
+- **Steps:** Open a video and zoom in until single frames can be seen. Go to a frame and tap "Set start". Go to another and tap "Set end".
+- **Expected:** As in Avidemux: the current position and both markers are points in time. The selection goes from the start marker up to the
+  end marker, and the frame at the end marker is not part of it.
+- **Actual:** The current position is a line with a shaded box as wide as the frame, so it looks like a selection with a start and an end.
+  The user reports that "Set start" selects the next frame instead of the first one.
+- **Cause:** `Draft.marked` is a range of frames that includes both ends. "Set end" therefore puts its line at the end of the current frame,
+  which is where the next frame starts (`TimelineView.drawTimeline`), while "Set start" puts it at the start of the current frame. So the
+  two buttons mark different places at the same position. In the code, "Set start" takes the current frame, not the next one.
+  Likely why the user saw the next one: "Set start" at a place after the end marker swaps the two, so the new marker is the end marker
+  and its line stands behind the current frame. The user does not remember where the end marker was. Not tried on the phone yet.
+- **Conflict:** The Phase 1 brief wants the end frame included (`git show a4c646d:BUILD_PROMPT.md`, "Frame-exact trim"), and Avidemux leaves it
+  out. If the markers become points in time, there must still be a way to select the last frame, and these change with them: "Set
+  end", "Go to…", the "Marked" line, cut, copy, delete, "Keep only the marked part", exports of the marked part, and saved projects.
+- **Test:** None yet. `DraftTest.markersMove` and `markersSetInTheWrongOrderSwap` check today's rule and change with it. Add one that sets both
+  markers at the same place, and one in `EditingTest` that zooms in, taps on a frame and sets the start there.
 
 ## Fixed
 

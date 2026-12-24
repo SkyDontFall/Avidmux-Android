@@ -5,11 +5,14 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import app.avidmuxport.engine.Animation
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
@@ -17,9 +20,11 @@ import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
+import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
 import java.io.IOException
 import java.time.LocalDateTime
@@ -59,6 +64,20 @@ sealed interface ExportJob {
     ) : ExportJob {
         override val title = if (frames.size == 1) "frame $first" else "frames $first–${first + frames.size - 1}"
         override val summary = "${frames.size} pictures as $format"
+    }
+
+    /** An image file that plays. */
+    data class Moving(val segments: List<Segment>, val animation: Animation, val name: String) : ExportJob {
+        override val title = "$name.${animation.type.extension}"
+        override val summary = "${segments.size} segments as $animation"
+    }
+
+    /** [aspect] is the shape of its frames. */
+    data class Sheet(
+        val sheet: ContactSheet, val timeline: Timeline, val frames: IntRange, val aspect: Double, val format: PictureFormat, val name: String,
+    ) : ExportJob {
+        override val title = "${name}_sheet.${format.extension}"
+        override val summary = "$sheet as $format"
     }
 }
 
@@ -132,6 +151,8 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                     is ExportJob.Video -> saveVideo(work, created, progress)
                     is ExportJob.Audio -> saveAudio(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
+                    is ExportJob.Moving -> saveImage(work.title, work.animation.type.mimeType, created) { work.animation.write(work.segments, it, progress) }
+                    is ExportJob.Sheet -> saveImage(work.title, work.format.mimeType, created) { saveSheet(work, it, progress) }
                 }.also { log.add("Export finished"); _lastSaved.value = it }
             } catch (e: Exception) {
                 // Nothing half-finished stays behind.
@@ -223,6 +244,21 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             .takeIf { work.frames.any { it.source.info.isHdr } && work.format == PictureFormat.Png }
         val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
         return ExportState.Saved(place, note, created[0], work.format.mimeType)
+    }
+
+    private fun saveImage(title: String, type: String, created: MutableList<Uri>, write: (ParcelFileDescriptor) -> Unit): ExportState.Saved {
+        val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, title, type)
+        created += uri
+        context.contentResolver.openFileDescriptor(uri, "rw")!!.use(write)
+        return ExportState.Saved("$PICTURE_FOLDER/${publish(uri, title) ?: title}", null, uri, type)
+    }
+
+    private fun saveSheet(work: ExportJob.Sheet, file: ParcelFileDescriptor, progress: Progress) {
+        val picture = work.sheet.draw(work.timeline, work.frames, work.aspect, progress)
+        val type = if (work.format == PictureFormat.Png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val saved = ParcelFileDescriptor.AutoCloseOutputStream(file.dup()).use { picture.compress(type, 92, it) }
+        picture.recycle()
+        if (!saved) throw EngineException("The picture could not be saved.")
     }
 
     private fun pictureName(work: ExportJob.Pictures, number: Int) =

@@ -13,6 +13,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "animation.h"
 #include "black.h"
 #include "decoder.h"
 #include "describe.h"
@@ -573,6 +574,18 @@ JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jin
     return guard(env, [&] {
         return jlong(copySegments(segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages), start,
                                   static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS));
+    });
+}
+
+#define ANIMATION jlongArray sources, jintArray ranges, jboolean webp, jint width, jint height, jint rate, jint plays, jint quality
+
+JNI(void, writeAnimation)(JNIEnv* env, jobject, ANIMATION, jint fd, jobject progress) {
+    guard(env, [&] { writeAnimation(segmentsFrom(env, sources, ranges), {webp != 0, width, height, double(rate), plays, quality}, fd, progressFrom(env, progress)); });
+}
+
+JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
+    return guard(env, [&] {
+        return jlong(animationSize(segmentsFrom(env, sources, ranges), {webp != 0, width, height, double(rate), plays, quality}, progressFrom(env, progress)));
     });
 }
 

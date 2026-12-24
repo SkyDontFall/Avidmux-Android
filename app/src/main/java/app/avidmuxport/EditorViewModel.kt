@@ -833,13 +833,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         exports.start(ExportJob.Audio(edit, track, container, "${state.value.exportName ?: return}_audio"))
     }
 
-    /** Saves these frames of the edited video as pictures. */
-    fun savePictures(frames: IntRange, format: PictureFormat) {
-        val timeline = state.value.draft?.timeline ?: return
-        exports.start(ExportJob.Pictures(frames.map(timeline::sourceFrame), frames.first, state.value.exportName ?: return, format))
-    }
+    /** Saves something else than a video or sound. */
+    fun save(job: ExportJob) = exports.start(job)
 
-    fun saveCurrentFrame(format: PictureFormat) = state.value.draft?.run { savePictures(frame..frame, format) }
+    fun saveCurrentFrame(format: PictureFormat) {
+        state.value.draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame)), frame, state.value.exportName!!, format)) }
+    }
 
     fun cancelExport() = exports.cancel()
     fun dismissExport() = exports.dismiss()

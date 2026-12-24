@@ -171,9 +171,17 @@ decoder, for which the app warns. More details are in [phase-3-checks.md](phase-
 
 ### Pictures and moving pictures
 
-| PNG, JPEG frames | GIF | Animated WebP | Contact sheet |
-|---|---|---|---|
-| yes | plan | plan | plan |
+| | Colors | Size | Frames per second | Limits |
+|---|---|---|---|---|
+| PNG frames | 8 or 16 bits per channel, like the video | the video's | | 300 pictures at once |
+| JPEG frames | 8 bits per channel | the video's | | 300 pictures at once |
+| GIF | 256 colors, chosen for the whole part | up to 1920 pixels | 5 to 25, or all, up to 50 | HDR looks flat |
+| Animated WebP | 8 bits per channel, or without loss | up to 1920 pixels | 5 to 25, or all, up to 50 | HDR looks flat |
+| Contact sheet, JPEG or PNG | 8 bits per channel | up to 40 million pixels | | 10 columns, 20 rows |
+
+- GIF and WebP state times in hundredths of a second, and many programs show no frame for less than two of them. The frames stay in step with
+  the video over the whole length, so single ones can be shown up to 0.01 s longer or shorter.
+- The expected size comes from encoding four short pieces of the part. On the test clips it was within 5 % of the real one.
 
 ## Encoders
 

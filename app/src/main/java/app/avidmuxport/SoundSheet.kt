@@ -325,7 +325,7 @@ fun Small(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Setting(name: String, content: @Composable () -> Unit) =
+fun Setting(name: String, content: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         content()

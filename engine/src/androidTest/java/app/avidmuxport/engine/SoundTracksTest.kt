@@ -173,7 +173,13 @@ class SoundTracksTest {
                 val file = File.createTempFile("out", "." + container.extension, cache)
                 val result = runCatching {
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { fd ->
-                        edit.flat(listOf(plan)).run { Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, 0, 0, 0, container.ordinal, fd.fd, null) }
+                        val none = emptyArray<String>()
+                        edit.flat(listOf(plan)).run {
+                            Native.exportCopy(
+                                sources, ranges, start, longs, ints, gains, languages, 0, 0, 0, none, false, longArrayOf(), none,
+                                longArrayOf(), intArrayOf(), none, container.ordinal, fd.fd, null,
+                            )
+                        }
                     }
                     val phone = phoneSound(file)
                     "${phone.mime}, " + (phone.samples?.let { "worst error " + ms(checkBeeps(codec.label, edit.segments, phone.beeps, 0.05)) } ?: "no decoder")

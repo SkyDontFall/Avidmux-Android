@@ -12,6 +12,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Turn or reshape the picture** without re-encoding, where the file type can store that (MP4, MOV and MKV).
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
+- **GIF, animated WebP and contact sheets.** Save a short part as an image that plays by itself, with the size, frame rate and number of repeats that you want; the app says how large the file will be. A contact sheet shows up to 200 exact frames in one picture, with their times.
 - **Image sequences.** Pick a folder, and the app lists the numbered PNG, JPEG, WebP, BMP and TIFF pictures in it as series, shows missing numbers and turns one into a video at the frame rate you type.
 - **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
 
@@ -84,7 +85,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest

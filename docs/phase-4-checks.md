@@ -99,3 +99,8 @@ desktop. **Status: in work, started 24 December 2026.**
 | Nothing else leaks: with everything left out, no word of the original's facts is anywhere in the bytes of the new file, also not from tracks, data tracks or attached files | `extras_test` with `described.mp4`, `.mov` and `.mkv`, in every file type, copied and re-encoded |
 | Subtitles that tell the place, as drones and dashboard cameras write them, count as a place | `SubtitleTest.thePlaceInSubtitlesIsPrivateToo`, `SubtitlesTest.aPlaceInTheTextIsLeftOutWithThePlace`, `extras_test` with five ways to write it |
 | (P) Android plays such files and finds the place only if the user kept it | `OutputsTest.whatFilesSayAboutThemselves`. Not done yet |
+| **B8** GIF and animated WebP show the right frame at every moment of the part, with the chosen size, frame rate and number of repeats, also from videos with changing frame lengths | `animation_test`, 124 of 124 clips. FFmpeg reads each file again and compares the numbers in the pictures |
+| The expected size is close to the real one | `animation_test`: 0.96 to 1.03 times the real size |
+| The settings, the hint for parts over 10 seconds, the warning for HDR, and the file in Pictures | `MoreExportsTest`, 5 tests |
+| A contact sheet has exact frames in a grid, spread over the whole part, with their times | `MoreExportsTest`, which reads the numbers in the pictures |
+| (P) Android plays both and repeats them as often as chosen | `AnimationTest.androidPlaysThem`. Not done yet |

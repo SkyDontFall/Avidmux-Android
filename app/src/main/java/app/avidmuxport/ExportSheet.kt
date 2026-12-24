@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +75,7 @@ fun ExportSheet(
     draft: Draft,
     onChoose: (ExportChoices) -> Unit,
     onExport: (Edit, Container) -> Unit,
-    onPictures: (IntRange, PictureFormat) -> Unit,
+    onSave: (ExportJob) -> Unit,
     onGoTo: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -144,7 +145,7 @@ fun ExportSheet(
             problem = ("There are $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onPictures(exported, format) },
+            onClick = { onSave(ExportJob.Pictures(exported.map(draft.timeline::sourceFrame), exported.first, state.exportName!!, format)) },
         ) {
             Chips(PictureFormat.entries, format, { it.label }) { format = it }
             when {
@@ -154,6 +155,10 @@ fun ExportSheet(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        }
+        AnimationChoice(info, segments) { onSave(ExportJob.Moving(segments, it, state.exportName!!)) }
+        ContactSheetChoice(info, draft.timeline, exported) { sheet, type ->
+            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, info.displayAspect, type, state.exportName!!))
         }
     }
 }
@@ -435,9 +440,9 @@ val VideoInfo.jpegLoss: String?
     }
 
 @Composable
-private fun Choice(
+fun Choice(
     title: String, description: String, problem: String?, button: String, onClick: () -> Unit,
-    ready: Boolean = true, details: @Composable () -> Unit,
+    ready: Boolean = true, exports: Boolean = true, details: @Composable () -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
@@ -445,7 +450,8 @@ private fun Choice(
             Text(description, style = MaterialTheme.typography.bodyMedium)
             if (problem == null) details()
             else Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null) { Text(button) }
+            val colors = if (exports) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()
+            Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null, colors = colors) { Text(button) }
         }
     }
 }

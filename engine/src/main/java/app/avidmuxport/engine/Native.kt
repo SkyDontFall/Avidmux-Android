@@ -66,6 +66,13 @@ internal object Native {
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
+    /** [ranges] has the first and last frame of each segment in turn. */
+    external fun writeAnimation(
+        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
+    )
+    external fun animationSize(
+        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
+    ): Long
     external fun openStream(
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,

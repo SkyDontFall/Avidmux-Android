@@ -303,6 +303,17 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   know the format. The app now asks whether a picture is being played as soon as the player is ready.
 - **Test:** `EditingTest.aPictureThatThePlayerDoesNotKnowIsSaid`, which failed before the fix. 15 of the 124 test clips were affected
 
+### 27. A project with several large subtitle files is saved, but cannot be opened again
+
+- **Status:** fixed. In no released version
+- **Requirement:** An edit reopens exactly as it was.
+- **Steps:** Add three subtitle files of 3.9 MB each to a video. Save the project. Open it again.
+- **Expected:** The project opens, or the app says when saving that it cannot be saved.
+- **Actual:** "Saved as …". When it is opened again: "This is not a video file that this app can read, or it is damaged."
+- **Cause:** The text of added subtitle files is in the project. Reading a project stops at 10 MB, but saving did not check that. Saving now stops with a
+  message and leaves an earlier file as it was, and opening says that the file is too large.
+- **Test:** `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved`, which failed before the fix
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

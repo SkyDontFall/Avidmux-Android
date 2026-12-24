@@ -94,6 +94,38 @@ class ProjectsTest : ScreenTest() {
         assertEquals(listOf("a 0..149", "b 0..59"), parts())
     }
 
+    /** The text of added subtitle files is in the project, and their number has no limit. */
+    @Test
+    fun aProjectThatWouldBeTooLargeToOpenIsNotSaved() {
+        open("h264_bf.mp4")
+        save("cut.avidmux")
+        val file = File(host.documents, "cut.avidmux")
+        val before = file.readText()
+        val text = (1..55_000).joinToString("\n") { "$it\n00:00:01,000 --> 00:00:02,000\nLine number $it of a long file\n" }
+        for (n in 1..3) {
+            File(host.documents, "$n.srt").writeText(text)
+            model.addSubtitles(host.document("$n.srt"))
+            waitFor("added") { draft.subtitleTracks.size == n }
+        }
+        model.saveProject()
+        waitFor("answer") { state.message != null || !state.hasUnsavedEdits }
+        assertTrue("${state.message}", state.message.orEmpty().startsWith("The project was not saved, as it would be too large"))
+        assertTrue(state.hasUnsavedEdits)
+        assertEquals("what was saved before", before, file.readText())
+
+        model.dismissMessage()
+        model.undo()
+        model.saveProject()
+        waitFor("saved") { !state.hasUnsavedEdits }
+        model.open(listOf(host.document("cut.avidmux")))
+        waitFor("opened again") { state.opening == null && state.draft?.subtitles?.size == 2 && !state.history!!.canUndo }
+
+        File(host.documents, "large.avidmux").writeText("{" + " ".repeat(10_000_000))
+        model.open(listOf(host.document("large.avidmux")))
+        waitFor("answer") { state.message != null }
+        assertEquals("This file is too large to be opened as a project.", state.message)
+    }
+
     @Test
     fun aMissingVideoHasToBeLocated() {
         makeEdit()

@@ -466,7 +466,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 )
             } catch (e: Exception) {
                 log.error("Saving a project", e)
-                if (e is IOException || e is SecurityException || e is IllegalArgumentException)
+                if (e is EngineException) say(explain(e))
+                else if (e is IOException || e is SecurityException || e is IllegalArgumentException)
                     say("The project could not be saved there. Choose another place with \"Save project as\".")
                 else throw e
             }

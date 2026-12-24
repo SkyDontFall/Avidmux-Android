@@ -21,6 +21,8 @@ typealias OpenVideo = Opened<VideoSource>
 typealias OpenSound = Opened<SoundSource>
 
 class VideoLoader(private val context: Context) {
+    private val library = MediaLibrary(context)
+
     /**
      * Opens and indexes a file. [progress] gets 0..1 on a background thread. [opened] gets the result even if
      * the caller was cancelled at the last moment, so that it can still be closed.
@@ -36,7 +38,7 @@ class VideoLoader(private val context: Context) {
         uri: Uri, progress: (Float) -> Unit, opened: (Opened<T>) -> Unit, open: (ParcelFileDescriptor, Progress) -> T,
     ): Opened<T> = withContext(Dispatchers.IO) {
         val scope = this
-        val lasting = keepPermission(uri)
+        val lasting = keepPermission(uri) || library.shows(uri)
         val name = displayName(uri)
         context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
             val source = open(file) { value ->

@@ -102,6 +102,18 @@ fun EditorScreen(model: EditorViewModel) {
     var about by rememberSaveable { mutableStateOf(false) }
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
+    val onPicked = { picking: Picking, uris: List<Uri> ->
+        when (picking) {
+            Picking.Open -> model.open(uris)
+            Picking.AddAtEnd -> model.append(uris)
+            Picking.AddBefore -> model.insert(uris)
+        }
+    }
+    WithMediaPicker(edit = state.origin, model::pause, onPicked) { Editor(state, model) { about = true } }
+}
+
+@Composable
+private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Unit) {
     val settings by model.settings.collectAsStateWithLifecycle()
     val zoom = remember { mutableStateOf(PictureZoom()) }
     LaunchedEffect(state.origin) { zoom.value = PictureZoom() }
@@ -112,7 +124,7 @@ fun EditorScreen(model: EditorViewModel) {
     var fullScreen by rememberSaveable { mutableStateOf(false) }
 
     // They keep their open sheets, dialogs and file choosers when turning the phone moves them to another place.
-    val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model) { about = true } } }
+    val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model, onAbout) } }
     val picture = remember(model) {
         movableContentOf<EditorState, Modifier, (() -> Unit)?, (() -> Unit)?> { s, modifier, onTap, onFullScreen ->
             Picture(s, model.player, zoom, modifier, onTap, onFullScreen)
@@ -239,15 +251,17 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     }
 }
 
-/** Offers the gallery and the file browser; only the latter shows every MKV, AVI and TS file. */
+/** Offers the app's own list, the gallery and the file browser; only the last one shows every MKV, AVI and TS file. */
 @Composable
 private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: () -> Unit) -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val list = LocalMediaPicker.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(onPicked) }
     val files = rememberLauncherForActivityResult(OpenDocument()) { it?.let(onPicked) }
     Box {
         button { menu = true }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            if (list != null) DropdownMenuItem(text = { Text("From this phone's videos") }, onClick = { menu = false; list(Picking.Open) })
             DropdownMenuItem(text = { Text("From gallery") }, onClick = {
                 menu = false
                 gallery.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly))
@@ -552,6 +566,7 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
     var menu by remember { mutableStateOf(false) }
     var atEnd by rememberSaveable { mutableStateOf(true) }
     val onPicked = { uris: List<Uri> -> if (atEnd) model.append(uris) else model.insert(uris) }
+    val list = LocalMediaPicker.current
     val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { onPicked(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { onPicked(it) }
     Box(modifier) {
@@ -559,6 +574,10 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             for (end in listOf(true, false)) {
                 val place = if (end) "At the end" else "Before this frame"
+                if (list != null) DropdownMenuItem(text = { Text("$place, from this phone's videos") }, onClick = {
+                    menu = false
+                    list(if (end) Picking.AddAtEnd else Picking.AddBefore)
+                })
                 DropdownMenuItem(text = { Text("$place, from gallery") }, onClick = {
                     menu = false
                     atEnd = end

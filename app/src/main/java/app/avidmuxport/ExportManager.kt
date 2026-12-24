@@ -98,12 +98,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (Build.VERSION.SDK_INT < 30) return@launch
         val pending = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.IS_PENDING} = 1")
+            // With access to all videos, Android also lists what other apps are writing right now.
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.IS_PENDING} = 1 AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(context.packageName))
         }
         for (collection in listOf(
             MediaStore.Video.Media.getContentUri(VOLUME), MediaStore.Images.Media.getContentUri(VOLUME), MediaStore.Audio.Media.getContentUri(VOLUME),
         )) {
-            // Without storage permission this lists only files this app made.
             val ids = context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), pending, null)
                 ?.use { rows -> buildList { while (rows.moveToNext()) add(rows.getLong(0)) } }.orEmpty()
             ids.forEach { context.contentResolver.delete(ContentUris.withAppendedId(collection, it), null, null) }

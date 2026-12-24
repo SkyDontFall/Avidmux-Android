@@ -15,7 +15,7 @@ It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 P
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.3.0. The video features (Phases 1 and 2) are tested on one phone. The audio features are built, but their check on a phone is not complete, so treat them as a preview. See [ROADMAP.md](ROADMAP.md).
+**Status:** version 0.3.0. All its features (Phases 1 to 3) are tested on one phone. [docs/phase-3-checks.md](docs/phase-3-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -38,7 +38,6 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - Re-encoding is limited to what the phone's encoder accepts, typically up to 4K and at most 100 Mbit/s.
-- The phone check of the audio features in version 0.3.0 has begun and found bugs, which are fixed, but it is not complete. [docs/phase-3-checks.md](docs/phase-3-checks.md) lists what is missing.
 - Converted sound has up to 6 channels; more are mixed down to stereo.
 - Copied sound consists of whole packets, so at a cut it can be off by up to one packet, always less than 50 ms. Converted sound is exact.
 - Moving a copied track can leave a part without sound at a cut. Players may skip such a hole, so the app converts the track and says so.

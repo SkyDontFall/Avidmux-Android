@@ -10,8 +10,8 @@ still be exported without re-encoding, exactly as today.
 `BUILD_PROMPT.md` covers the current phase, Phase 3. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
-**Where things stand:** Phases 1 and 2 are done. Phase 3 is built, but its check on a phone is not complete, so
-Phase 4 cannot start yet.
+**Where things stand:** Phases 1, 2 and 3 are done, on one phone. Phase 4 comes next. It starts with its brief, a new
+`BUILD_PROMPT.md`.
 
 What the headings say:
 
@@ -84,11 +84,19 @@ Known limits (`README.md` has all of them):
 
 **Last step:** the [phase check](docs/phase-check.md).
 
-## Phase 3: audio (built, phone check open)
+## Phase 3: audio (done, 24 December 2026)
 
-Version 0.3.0. The desktop tests passed when it was built. The phone check began and found bugs 8 to 13 (`BUGS.md`), all fixed
-since, but no full round without new bugs is recorded. The design check is open too.
-[docs/phase-3-checks.md](docs/phase-3-checks.md) lists what is missing. **Phase 4 waits until this is done.**
+All tests pass on a Xiaomi 23049PCD8I (Snapdragon 7+ Gen 2, Android 17), version 0.3.0.
+[docs/phase-3-checks.md](docs/phase-3-checks.md) lists what shows that each requirement is met, `BUGS.md` the bugs found on
+the way, and [docs/design-decisions.md](docs/design-decisions.md) what the design check found.
+
+Known limits (`README.md` has all of them):
+
+- Tested on one phone only. Encoders and decoders differ between phones.
+- Copied sound consists of whole packets, so at a cut it can be off by up to one packet, always less than 50 ms.
+- Moving a copied track can leave a part without sound at a cut. The app then converts the track and says so.
+- Converted sound has up to 6 channels; more are mixed down to stereo.
+- Android has no reader for AC3 and E-AC3 files without a container. The app warns before it saves one.
 
 - Pick, keep or remove audio tracks; track language labels.
 - Save only the audio track, copied without re-encoding where a suitable file type exists.
@@ -104,7 +112,7 @@ container, saving only the audio, and preview.
 **Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
 [release on GitHub](#after-the-phase-check-the-release-on-github), with the debug APK only.
 
-## Phase 4: formats and encoder settings (not started, waits for Phase 3)
+## Phase 4: formats and encoder settings (not started)
 
 Four parts, built in this order. Each has its own "done when" and leaves a working app to try out, but **a part is not
 released on its own.** The design check and the phase check come once, after the last part, and only then is there a release.
@@ -167,6 +175,15 @@ debug APK went as planned, without losing data unexpectedly.
   https://avidemux.org. Say that it inspired this app, and that none of its code is used (if still true).
 - **Choose the name of the exported file.** The export settings show a name field, already filled in with the
   original file's name, so the user can change it or export right away. Never overwrite an existing file.
+- **Markers at points in time, as in Avidemux.** The user chose this on 24 December 2026. It replaces the rule of
+  Phase 1, which includes the frame at the end marker.
+  - The current position and both markers are thin lines, without a box as wide as a frame. "Set start" and "Set end"
+    put the marker where the position line is, also when the two markers swap places.
+  - The marked part goes from the start marker up to the end marker. The frame at the end marker is not part of it. Both
+    markers at the same place mark nothing, and what needs a marked part is then switched off.
+  - On the last frame, "Set end" marks up to the end of the video, as that frame could not be marked otherwise.
+  - "Go to…", the "Marked" line, cut, copy, delete, "Keep only the marked part" and exports of the marked part follow the
+    new rule. Projects saved before open with the same frames marked.
 - **Choose how much the app may see: all videos or only some.** Today the app can read only the files the user picks, one
   selection at a time. In addition, the app gets its own media picker, which shows the videos it has access to.
   - Android asks the question, the first time the user opens the picker and not when the app starts: allow all, allow
@@ -193,6 +210,8 @@ debug APK went as planned, without losing data unexpectedly.
   measures it in dp, with the default settings, paused and with no message showing: a 16:9 and a 9:16 video, each on a
   screen of 360 x 800 dp and of 800 x 360 dp, with the same fixed system bars and no camera cutout before and after.
   The sizes in 0.3.0 are measured and written down before the work starts.
+- "Set start" at frame 4 and "Set end" at frame 6 mark frames 4 and 5, in whichever order the two are set and at every
+  zoom. A project from version 0.3.0 opens with the same frames marked.
 - Videos can be opened with full access, with limited access and with none. With limited access, the button adds more videos
   to the picker. Taking the access away in Android's settings does not crash the app or lose the edit.
 - In a test clip with a beep, the waveform shows the beep at its place, also after a cut and with a shifted track.

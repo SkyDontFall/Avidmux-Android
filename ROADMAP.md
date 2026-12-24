@@ -1,7 +1,11 @@
 # Long-term roadmap
 
 Goal: bring the useful parts of Avidemux's feature set to Android, as a new app rather than a code
-port. Each phase ships a working app. Start a phase only when the one before it passes on a real phone.
+port. Phases 5 and 6 go beyond Avidemux with effects and layers. Each phase ships a working app. Start a phase only when the
+one before it passes on a real phone.
+
+**Copying stays the core.** Effects and layers always re-encode the picture, and the app says so. An edit without them can
+still be exported without re-encoding, exactly as today.
 
 `BUILD_PROMPT.md` covers the current phase, Phase 3. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
@@ -35,6 +39,15 @@ phase check ends by testing this.
 document says so. Do not claim that hardware encoding or decoding works on phones in general before the phone tests
 have passed on phones with chips from at least two makers.
 
+## After the phase check: the release on GitHub
+
+When a phase is done, it is released on [GitHub](https://github.com/SkyDontFall/Avidmux-Android/releases), with the user's OK.
+The APKs are built from the commit that passed the phase check.
+
+- **Phase 3:** the debug APK only.
+- **From Phase 4 on:** always both, the debug and the shipping APK, in the same release and with the same version number.
+- **The shipping APK** is the signed release build. Phase 4 plans [its key and its tests](#signing-key-and-shipping-apk).
+
 ## Phase 1: the four basics (done, 23 December 2026, checked together with Phase 2)
 
 Lossless trim, frame-exact trim, insert with re-encode, frame grab, background export.
@@ -65,7 +78,7 @@ Known limits (`README.md` has all of them):
 - **Smart cut, as an experiment:** re-encode only the frames around each cut and copy the rest. It ships only if it
   works on several phones. Not in the app; see `docs/smart-cut.md`. **When this ends:** if `SmartCutTest` passes on
   phones with chips from at least two makers, plan it for the next phase. If that has not happened by the end of Phase
-  6, or it fails for a reason the app cannot detect beforehand, remove the experiment and list it under "Not planned".
+  7, or it fails for a reason the app cannot detect beforehand, remove the experiment and list it under "Not planned".
 
 **Done when:** a multi-cut edit exports losslessly and reopens from a saved project.
 
@@ -88,7 +101,8 @@ since, but no full round without new bugs is recorded. The design check is open 
 [docs/phase-3-checks.md](docs/phase-3-checks.md) has passed: track choice, added files, processing, each codec and
 container, saving only the audio, and preview.
 
-**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github), with the debug APK only.
 
 ## Phase 4: formats and encoder settings (not started, waits for Phase 3)
 
@@ -99,6 +113,21 @@ If a part gets stuck, or the finished ones should be released sooner, the user c
 to a later phase. `BUILD_PROMPT.md` then ends with the parts that are built, and both checks run on those before the
 release, as for any phase. After Part A, ask the user which they want, because the screen changes need none of the
 later parts.
+
+### Signing key and shipping APK
+
+This belongs to the phase as a whole, not to a part, so it cannot be moved to a later phase with one. The release of Phase 4 is the
+first with a shipping APK. The brief plans all of this before the work starts:
+
+- **The signing key:** the user makes it and keeps it safe, with a backup, outside the project. It never goes into Git. If it
+  is lost, no later version can update the installed app. The add-ons of Phases 8 and 9 need the same key.
+- **The data of the installed app:** an APK with another key cannot replace the installed app without deleting its data. The
+  brief decides how the data is kept when a phone changes from today's debug APK, and how the two APKs behave on one phone.
+- **Leaving out unused code (R8)** makes the APK much smaller: 14 MB instead of 42 MB, measured in Phase 3. The brief decides whether to use it.
+- **Tests:** the phone tests install only the debug build today. The brief says how the shipping APK itself is tested on the phone.
+
+**Done when:** the signed shipping APK is installed on the test phone and has passed the tests set in the brief, and the change from the
+debug APK went as planned, without losing data unexpectedly.
 
 ### Part A: screen and small changes
 
@@ -119,6 +148,15 @@ later parts.
   - Make the full-screen bar movable by a small handle. It remembers its place. Full screen only.
   - Pinching the timeline zooms it, as the zoom buttons do. This already works on the normal screen; keep it
     and make it work in full screen too.
+- **Waveform and small pictures on the timeline,** so that cuts can be found by eye. Each can be turned off.
+  - They are made in the background and only for the part on screen, so that opening a video does not get slower. They go
+    to the app's cache folder, with a size limit set in the brief.
+  - The waveform shows the selected audio track after its shift and gain, as it will be exported.
+  - The small pictures come from keyframes near their place, so they are a guide only. The still picture stays the exact one.
+- **Snapping:** while the user drags a marker or a segment, it snaps to cuts, markers, named markers and the current position when
+  it comes near, with a short vibration. It can be turned off, and never moves anything that the user does not drag.
+- **Named markers:** the user sets any number of points with a name, and jumps to them in "Go to…". They stay with their frame when
+  the edit is cut, are undo steps, and are saved in the project, which gets a new version number. Older projects still open.
 - **The "Saved to" message goes away by itself,** but only if it has nothing else to say. Today it stays after every
   export until the user dismisses it, and it shrinks the video the whole time.
   - A message with a note, such as clipped sound or a flat-looking HDR picture, stays until the user closes it. So
@@ -157,6 +195,7 @@ later parts.
   The sizes in 0.3.0 are measured and written down before the work starts.
 - Videos can be opened with full access, with limited access and with none. With limited access, the button adds more videos
   to the picker. Taking the access away in Android's settings does not crash the app or lose the edit.
+- In a test clip with a beep, the waveform shows the beep at its place, also after a cut and with a shifted track.
 
 ### Part B: formats
 
@@ -174,6 +213,17 @@ later parts.
 - **Change rotation or aspect ratio without re-encoding,** by setting it in the output file. Warn that some
   players ignore it. Offer only what the chosen container can store.
 - Media information screen (codec, color, HDR metadata).
+- **Chapters:** named markers can be saved as chapters in MP4, MOV and MKV. Chapters of an opened video become named markers.
+- **Subtitles as a track** that the viewer can turn off. The app reads SRT and ASS files and the text subtitles inside a video,
+  and saves them where the container can store them. If ASS styles are lost, as in MP4, the app says so before the export.
+  Subtitles follow the cuts. Picture subtitles, as on DVDs and Blu-rays, are named and left out.
+- **Remove private data:** a choice in the export settings, with a list of what was found, such as place, date, title and
+  comment. Today `copyMetadata` in `output.cpp` copies these into every video export, the place too. The brief decides whether the
+  place is left out by default. Also check data tracks and pictures, which can hold a place as well.
+- **Export a short part as GIF or animated WebP,** with size, frame rate and number of repeats. The app shows the expected size
+  and suggests a limit for the length. Neither has sound.
+- **Contact sheet:** one JPEG or PNG with many frames of the edit in a grid. The user sets columns and rows, and whether the times
+  are shown. The frames are the exact ones, as in frame grabs.
 - **Files without a picture to show.** Previews and frame grabs come from the engine's software decoders. If it has none
   for a video, the file is refused when it is opened, with the codec's name. If only some frames fail, the preview says
   which frame cannot be shown, and the rest can still be edited. Never show another frame in its place.
@@ -200,7 +250,13 @@ later do not reopen this part.
 ### Part C: encoder settings
 
 - Encoder controls: codec, bitrate or quality, keyframe interval, resolution.
+- **Export to a target file size,** such as "under 25 MB". The app works out the bitrate from the length, the sound and the
+  container. The file must not be larger than the target. If the picture would become too poor, the app says so before the
+  export and suggests a smaller resolution. Two-pass is the exact way; the brief measures how close the phone's encoder gets,
+  and what the app does if the result is too large.
 - Saved defaults for export settings.
+- **Compare the original and the export:** after an export, both are shown at the same frame, with a line to drag between them,
+  and can be zoomed together. Available as long as both files can be read.
 - x264 and x265 software encoding as a slower, more controllable choice, including two-pass.
 - AV1 and VP9 encoding (hardware where the phone has it, software otherwise). In software, SVT-AV1 for AV1 and libvpx
   for VP9, unless the brief finds a reason against them.
@@ -214,7 +270,8 @@ later do not reopen this part.
   is shown before the export.
 
 **Done when:** each encoder offered passes the checks of Part B in the containers offered for it, and the exported
-file shows the chosen codec, resolution and keyframe interval. How close the bitrate must be is set in the brief.
+file shows the chosen codec, resolution and keyframe interval. How close the bitrate must be is set in the brief. An export to
+a target size is never larger than the target.
 
 ### Part D: hardware decoding
 
@@ -256,14 +313,28 @@ result as defined above, a forced decoder failure leaves no file behind and offe
 difference is caught by the self-check. Containers need not be
 repeated, because decoders do not see them.
 
-**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github).
 
 ## Phase 5: video filters (not started)
 
 "First", "then" and "last" below are parts, with the same rules as in Phase 4. The brief gives each a "done when".
 
+- **First of all, the base for effects.** Everything else in this phase and in Phase 6 needs it:
+  - **Output size and frame rate belong to the edit,** no longer to the main video. They follow the main video until the user
+    changes them. Common shapes are offered: 16:9, 9:16, 1:1 and 4:5.
+  - **Effects are stored with the segment** they belong to. They move with it when it is cut, copied or moved, and every
+    change is an undo step. Projects get a new version number, and older ones still open unchanged.
+  - **Playing shows the effects.** Today ExoPlayer plays the original files, so it would show none of them. The brief compares
+    ExoPlayer's own effects with drawing by the engine, on the phone, before one is chosen. It must also be able to show two
+    videos at once, for Phase 6. If the phone cannot show an effect while playing, the app says so, as described under
+    "Preview" below, and the still picture stays exact.
 - First: crop (with automatic black-border detection), resize, rotate, flip, pad, frame-rate change,
-  deinterlace, fades.
+  deinterlace, fades (from and to black or white).
+- **Crop by hand,** as with a photo: drag the corners on the picture, with a free or a fixed shape.
+- **Pad** with black, a color, or a **blurred copy of the picture,** for vertical video in a wide frame and the reverse.
+- **Zoom in and out during the video:** the user sets the visible part at the start and at the end, and the picture moves
+  smoothly between them.
 - **Rotating** by the filter turns the pixels, by any angle, and every player shows it. Phase 4 only sets a tag, in steps of
   90 degrees. When a video with such a tag goes through any filter, the tag is applied to the pixels and removed, so that
   nothing is turned twice.
@@ -289,11 +360,30 @@ repeated, because decoders do not see them.
     offer to convert the whole export to SDR. Without that, today's warning about wrong colors stays.
   - **Tests:** gray and color patches of known brightness land within a tolerance set in the brief. Tags and bit depth are
     exact. A converted still and the same exported frame, before encoding, are identical.
-- Then: sound filters: compression (DRC), 3-band EQ, tempo and pitch change.
+- Then: sound filters: compression (DRC), 3-band EQ, tempo and pitch change, fade in and out, and a volume curve drawn on
+  the waveform. These change only the sound, so the picture can still be copied.
+- **Find silent parts,** with a loudness limit and a shortest length. The app marks them on the timeline and shows how much would
+  go. Nothing is removed until the user confirms, and it is one undo step. This is an edit, not a filter, so it also works
+  without re-encoding. The cuts then move to keyframes as always, and the app shows it.
 - Then: speed change (with matching audio; needs the tempo change above), area blur, logo
   removal, still image, color adjust, color lookup tables (LUT files), sharpen, denoise, logo and image overlay,
   burned-in subtitles (libass, which needs a font that ships with the app or comes from the phone).
-- Then: apply a filter to a time range only; before/after preview.
+- **Text and titles,** drawn by the same library as subtitles: font, size, color, outline, background, place on the picture, and
+  start and end time.
+- **Reverse playback** of a segment, with or without its sound. The engine decodes one group of pictures at a time from the
+  end. The brief sets a memory limit. A group that does not fit is decoded in several passes, never dropped.
+- **Freeze a frame:** the still image above, taken from the current frame and held for a chosen time. The sound pauses or runs on,
+  as the user chooses.
+- **Speed ramps:** the speed changes smoothly between points on the timeline, and the sound follows. Slow parts repeat frames;
+  making new ones in between is not planned.
+- **Shapes, arrows and drawing** on the picture, with color, thickness, and start and end time. They stay editable.
+- **Blur or pixelate something that moves:** the user marks a face or an object, and the area follows it through the video. The user
+  checks the result and corrects it at any frame, because a lost face would show what was meant to be hidden. The
+  app says where it lost track and never guesses there. The brief chooses the tracking code, which must fit the GPL.
+- **Find scene changes** and suggest cuts there, with a sensitivity setting. As with silent parts, nothing is cut until the user
+  confirms, and it also works without re-encoding.
+- Then: apply a filter to a time range only; before/after preview; **copy the effects** of one segment to others, all of them or
+  only chosen ones.
 - Last: stabilizer, and GPU processing for filters too slow on the CPU. Too slow means that the filter alone needs more
   than 125 ms for a 1080p frame on the test phone (8 frames per second), as the median over a clip. Decoding and
   encoding are not counted, because a slow encoder would hide how fast the filter is.
@@ -303,6 +393,7 @@ repeated, because decoders do not see them.
 **Filters that look at other frames,** in the still picture:
 
 - Fades and speed change need only the time of the frame.
+- An area that follows an object has to be tracked first, with progress and cancel. The result is saved in the project.
 - Deinterlacing and denoising also need neighboring frames, so the engine decodes those first. Prefer filters that look
   back a fixed number of frames, as only they can be exact. If one depends on all earlier frames, the brief sets how far to go
   back and the allowed difference, and the app calls the picture "nearly exact".
@@ -314,13 +405,70 @@ built like the others in `engine/ffmpeg/build.sh`. The brief for each part check
 their license,
 and the first one sets the size limit for this phase. Filters not listed in this phase wait for a later one.
 
-Any filter forces a video re-encode. The app must say so.
+Any picture filter forces a video re-encode. The app must say so.
 
 **Done when:** a filter chain previews and exports with matching results.
 
-**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github).
 
-## Phase 6: batch work (not started)
+## Phase 6: layers (not started)
+
+Until here, one picture is shown at a time. In this phase, several are shown and several sounds are heard at once. The base for
+effects from Phase 5 is needed first. The parts have the same rules as in Phase 4, and the brief gives each a "done when".
+
+### Part A: transitions and sound mixing
+
+- **Mix several sounds into one track.** Everything below needs it. The mix must not clip, and the app says if it was turned
+  down for that.
+- **Crossfade** between two segments, for picture and sound. Both play during the transition, so the edit gets shorter by its
+  length. The app shows that. A transition uses only frames inside the two segments, and cannot be longer than the shorter one.
+- More transitions: wipe, slide and zoom.
+- Cutting, moving or deleting a segment removes a transition that no longer fits, in the same undo step, and the app says so.
+- **Slideshow from photos:** the user picks photos, their order, the time for each and a transition, and can add a slow zoom.
+  The result is a normal edit that can be changed further. Photos are turned upright by their own rotation tag.
+
+### Part B: more than one picture
+
+- **Layer tracks** above the main track. A layer holds a video, an image, an animated image or text.
+- **Two videos at once.** The user moves and resizes a layer with the fingers on the picture, or enters exact numbers. Each has
+  its own crop, opacity, order, start and end, and volume.
+- **Split-screen templates:** side by side, top and bottom, and a grid of up to four. The borders between them can be dragged.
+- **Animated overlays:** GIF and APNG, with transparency, played once or repeated. The brief checks animated WebP.
+- **How many videos at once** depends on the phone. The brief measures it and sets the limit. If playing cannot keep up, the
+  app lowers the preview quality and says so. The export is never lowered.
+- **HDR and normal video in different layers** follow the rules for mixed edits in Phase 5.
+- **Line up two recordings of the same event by their sound,** for example two cameras, or a camera and a separate recorder. The
+  app shows how sure it is, and changes nothing if it finds no good match. Clocks that drift apart in long
+  recordings are measured and reported.
+- **Small stand-in copies** of large videos, so that editing and playing stay smooth. Made in the background if the user wants
+  them, kept in the cache folder with a size limit, and made again if Android deletes them. Exports, still pictures and
+  frame grabs always use the original.
+
+### Part C: movement and sound
+
+- **Movement:** position, size, rotation and opacity of a layer can change over time, with points set on the timeline.
+- **Green screen:** make a chosen color see-through, with strength and edge softness.
+- **Background music that gets quieter when someone speaks,** with the amount and the speed as settings.
+- **Find the beats in music** and show them on the timeline. Cuts and layers snap to them, with the snapping of Phase 4. The user
+  can shift the beats or set the tempo by hand, as it will not be right for all music.
+- **Record a voice** while the edit plays. Android's question about the microphone appears only when the user taps "Record".
+  Recording stops when the app is left. The recording is saved as its own file, so that a project can refer to it, and it is
+  placed where it was spoken, with the delay of the phone taken out.
+
+**Speed:** a layered export decodes several videos and draws them together, so it is slower than today. The brief measures it
+with two 1080p and two 4K videos before Part B is built, with both decoder choices of Phase 4. If drawing is the slow
+part, use the GPU, as in Phase 5.
+
+**Done when:** an edit with a crossfade, two videos at once, a moving animated overlay and quieter background music plays,
+exports with a matching result and stays in sync, and reopens from a saved project exactly as it was.
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github).
+
+## Phase 7: batch work and larger projects (not started)
+
+"Larger projects" at the end of this phase does not depend on the queue and can be built before it.
 
 - **Job queue** that runs in the background.
 - **Presets: how to export.** A preset holds export settings, sound processing and filter chains. It holds no times, files or
@@ -328,7 +476,7 @@ Any filter forces a video re-encode. The app must say so.
 - **Edit templates: which part to keep.** A separate feature that repeats the cuts of one edit on many videos, for example
   to remove the same intro and outro from a series. A preset can be added to it.
   - Only an edit of a single video, with its parts in their original order, can become a template. Edits with several
-    videos or added audio files cannot, and the app says why.
+    videos, layers or added audio files cannot, and the app says why.
   - Each cut is stored as a time, not a frame number, so frame rates may differ. The user chooses for each whether it
     counts from the start or from the end of the video. It falls on the first frame at or after that time; a lossless
     export then snaps it as always.
@@ -411,13 +559,86 @@ export then fails with a message (`ExportService.onTimeout`). The queue must do 
 - **Continue:** by itself as soon as the app is opened, never from the background, where Android refuses the start.
 - **Test:** the page above gives the `adb` commands that shorten the limit.
 
+**Larger projects:**
+
+- **Collect a project** and all its videos, sounds and pictures in one folder that the user picks, to keep it or move it to another
+  phone. Files are copied, never moved. The free space is checked first. On the other phone, the user picks the folder once, and
+  the project finds everything in it by name, size and length.
+- **Reusable intro, outro and watermark:** saved once and added to any edit with one tap, or by a preset to every job in the
+  queue. The app fits them to the size and shape of the edit. An intro in front of a copied video follows the rules
+  for joins, and the app says if it would force a re-encode.
+- **Automatic versions of a project:** the app keeps earlier states with their date, and the user can open one as a new project. They
+  hold only the edit, never the videos. The brief sets how many are kept.
+
 **Done when:** a queue of at least five jobs, one of them with a missing file, gets through each row of the table
 above and Android's time limit, with no job lost or done twice, and reports each job's result. A test ends the app at
 each of the four steps above. On Android 11 or newer, two force stops do not fail a job. Reaching the time limit twice
 does not fail one on any version. One template is applied to videos of different lengths and frame rates, one of them
 too short.
+A collected project with two videos, an added sound and an image opens on a second phone or after all app data is deleted, and
+exports the same result.
 
-**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md).
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github).
+
+## Phase 8: captions add-on, a separate app (not started)
+
+Automatic captions: the phone listens to the sound of the edit and writes down what is said, with times. The speech model is
+large, so this is **not part of the main app.** It is an add-on with its own APK, which the user installs only if they want it.
+
+- **The main app does not need it.** It does not grow by it, and everything else works without it. "Captions" in the menu says
+  whether the add-on is installed, and if not, what it does, how large it is and where to get it.
+- **What the two apps exchange:** the main app hands over only the sound of the edit, never the video or its name. The add-on
+  gives back text with times. It has no editor of its own.
+- **Only these two apps can talk to each other,** through a permission that Android gives only to apps signed with the same key.
+  So both need the same signing key, the one from Phase 4.
+- **Versions:** the exchange has a version number. If the two do not fit together, the app says which one to update.
+- **Everything stays on the phone.** The model is inside the add-on's APK, and neither app has network access.
+- **Progress and cancel** work as for exports. If the add-on crashes or Android ends it, the edit is not affected, and the app
+  explains it.
+- **The result** is a list of captions that the user can correct in the main app. It can be saved as an SRT file or burned into
+  the picture with the subtitles of Phase 5. Captions stay with what was said when the edit is cut afterwards.
+- **To decide in the brief:** the speech engine and model (whisper.cpp is the first candidate), after measuring size, speed, memory
+  and errors on the test phone; the languages; the licenses of engine and model; and the size limit of the place where
+  the add-on is offered.
+
+This phase needs only Phase 5 and the signing key from Phase 4, not Phases 6 and 7. The user can decide to build it earlier.
+
+**Done when:** with the add-on, a test clip with known speech gets captions within the limits for errors and timing set in the
+brief. Without it, with an old version of it, and when it is stopped in the middle, the main app works and says what is
+wrong. The APK of the main app contains no part of the speech engine.
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github), for both apps.
+
+## Phase 9: more add-ons, each a separate app (not started)
+
+Three more functions need large models. Each is its own app with its own APK, so that nobody installs a model they do not use.
+All rules of Phase 8 hold for them too: the main app works without them, only apps with the same signing key can talk to
+each other, nothing leaves the phone, versions are checked, and progress and cancel work. The add-ons come one after the
+other, in the order the user chooses, and each has its own "done when".
+
+| Add-on | The main app hands over | It gets back | Needs |
+|---|---|---|---|
+| **Remove background noise from speech** | The sound of one track | The cleaned sound, of exactly the same length | Phase 8 |
+| **Remove the background behind a person,** without a green screen | The pictures of one clip, made smaller, without its name | A mask for each frame: what is person and what is not | Phases 6 and 8 |
+| **Translate captions** | Text with times | The translated text with the same times | Phase 8 |
+
+- **Pictures leave the main app only for the second add-on,** and only for the clip the user chose. The app says so the first time.
+- **The original always stays.** The cleaned sound, the mask and the translation can be turned off again, and are undo steps.
+- **What they return is stored** beside the project, so that an export gives the same result without the add-on. Collecting a
+  project takes it along.
+- **Strength:** the user can mix the cleaned sound with the original, and soften the edge of the mask.
+- **Translation** is a draft that the user can correct next to the original. The app says that it may be wrong. Each language pair may
+  need its own model; the brief decides how they are packed.
+- **To decide in each brief:** engine and model, after measuring size, speed, memory and quality on the test phone, and their
+  licenses. If the noise filter turns out to be small, the user decides whether it belongs in the main app instead.
+
+**Done when,** for each add-on: its result on a test clip is within the limits set in the brief, sound and picture stay in sync,
+and the main app works and says what is wrong without the add-on, with an old version, and when it is stopped in the middle.
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
+[release on GitHub](#after-the-phase-check-the-release-on-github), for the main app and the add-on.
 
 ## Not planned
 
@@ -425,7 +646,7 @@ Not possible or not allowed on Android:
 
 | Avidemux feature | Why not | Instead |
 |---|---|---|
-| Downloadable plugins | Google Play does not allow apps to download native code | Features built in |
+| Downloadable plugins | Google Play does not allow apps to download native code | Features built in, or an add-on that the user installs as its own app (Phases 8 and 9) |
 | AviSynth, VapourSynth and avsproxy inputs | They depend on desktop programs | None |
 | NVENC, VA-API, VDPAU, DXVA2, VideoToolbox | Desktop or Apple only | Android MediaCodec |
 | Desktop audio output devices | Android handles output | None |
@@ -454,6 +675,7 @@ Open source, GPL-3.0-or-later. x264, x265 and FFmpeg's GPL filters (for example 
 
 Before a new library goes in, check that the license of the version used fits the GPL. Then add it to `NOTICE.md`, the
 license screen and its source links. Planned so far: x264, x265, SVT-AV1 and libvpx (Phase 4), and zimg, libass,
-FreeType, FriBidi, HarfBuzz and vid.stab (Phase 5).
+FreeType, FriBidi, HarfBuzz and vid.stab (Phase 5). Animated WebP needs libwebp (Phase 4).
+Each add-on of Phases 8 and 9 has its own list, with its engine and its model.
 
 Patent licensing for codecs is separate from the GPL and worth checking before wide distribution.

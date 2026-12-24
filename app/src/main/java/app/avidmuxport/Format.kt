@@ -28,7 +28,11 @@ fun formatTime(us: Long): String {
 fun decibels(db: Double): String =
     (if (db > 0.05) "+" else if (db < -0.05) "−" else "") + String.format(Locale.ROOT, "%.1f dB", abs(db))
 
-private fun kilohertz(rate: Int): String = String.format(Locale.ROOT, if (rate % 1000 == 0) "%.0f kHz" else "%.4g kHz", rate / 1000.0)
+/** Such as 48, 44.1 or -6.5. */
+fun plain(number: Double): String = if (number % 1 == 0.0) number.toInt().toString() else number.toString()
+
+/** Such as "44.1 kHz". */
+fun kilohertz(rate: Int): String = "${plain(rate / 1000.0)} kHz"
 
 /** Such as "AAC, stereo, 48 kHz". */
 val AudioTrack.label: String

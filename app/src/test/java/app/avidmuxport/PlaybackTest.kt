@@ -12,9 +12,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
+import java.lang.reflect.Proxy
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -95,6 +97,18 @@ class PlaybackTest {
         assertEquals(draft.timeline.lastFrame, seen.last())
         // The clock of the test runs in steps of 10 ms and the display follows every 33 ms.
         assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b - a <= 3 })
+    }
+
+    /** Else sound that fits into the player's buffer would never start (bug 18). */
+    @Test
+    fun aStopWaitsUntilTheSoundPlays() {
+        val calls = mutableListOf<String>()
+        val output = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AudioOutput::class.java)) { _, method, _ -> calls += method.name; null }
+        fun callsOf(use: StopAfterPlay.() -> Unit) = calls.apply { clear(); StopAfterPlay(output as AudioOutput).use() }.toList()
+        assertEquals("short", listOf("play", "stop"), callsOf { stop(); play() })
+        assertEquals("long", listOf("play", "stop", "pause"), callsOf { play(); stop(); pause() })
+        assertEquals("paused near the end", listOf("play", "pause", "play", "stop"), callsOf { play(); pause(); stop(); play() })
+        assertEquals("not stopped again", listOf("play", "stop", "pause", "play"), callsOf { stop(); play(); pause(); play() })
     }
 
     /** A tap on the current position stops playing too, and then the still has to be the frame it stopped at. */

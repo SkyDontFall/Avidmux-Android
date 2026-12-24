@@ -211,6 +211,21 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** The description rounded to four digits, the menu did not. Both use `kilohertz` now.
 - **Test:** `FormatTest.sampleRatesAreShownAsTheyAre` (failed before the fix)
 
+### 18. The last half second of an edit has no sound when playing starts there
+
+- **Status:** fixed. Reported by the user on 24 December 2026 as "the sound of a very short video sometimes does not play"
+- **Requirement:** Playing the edit uses its sound, and changes are heard without exporting (`BUILD_PROMPT.md`, "Hearing the result").
+- **Steps:** a) Cut a video with sound in the app until 4 frames are left (0.160 s) and play it several times. b) Go to the last 12 frames of
+  any video, or closer to its end, and play from there.
+- **Expected:** The sound is heard every time.
+- **Actual:** a) No sound in 19 of 20 plays. b) No sound in 20 of 20 plays, with 0.48 s or less left. With 0.56 s or more it always played.
+- **Cause:** Before ExoPlayer starts, it fills the buffer of the sound output, which holds half a second. If that is all there is, it says "play the
+  rest and stop" before it says "play". In Media3 1.11.2, and in its main branch on that day, `AudioTrackAudioOutput.play()` does nothing after
+  `stop()`, so Android's output never started. Which of the two came first was a race, therefore "sometimes". `StopAfterPlay` in `EditPlayer.kt`
+  now lets such a stop wait until the output plays.
+- **Test:** `PlayTest.veryShortSoundStartsEveryTime` (P, failed before the fix): Android itself says whether its output started, 40 times.
+  `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/phase-3-checks.md`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

@@ -2,7 +2,11 @@
 package app.avidmuxport
 
 import android.content.ContentValues
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModelProvider
@@ -14,6 +18,7 @@ import app.avidmuxport.engine.Channels
 import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.changed
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -140,6 +145,41 @@ class PlayTest {
         waitFor("added") { opening == null && soundTracks.size == 2 }
         model { hear(1) }
         playAll("added file")
+    }
+
+    /** All of such a short sound fits into the player's buffer before it starts. Android itself tells whether its sound output ran. */
+    @Test
+    fun veryShortSoundStartsEveryTime() {
+        open("h264_bf.mp4")
+        val audio = app.getSystemService(AudioManager::class.java)
+        val heard = AtomicBoolean()
+        val listener = object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+                if (configs.isNotEmpty()) heard.set(true)
+            }
+        }
+        audio.registerAudioPlaybackCallback(listener, Handler(Looper.getMainLooper()))
+        try {
+            fun silent(what: String, from: Int): String? {
+                val times = (1..20).filter {
+                    model { goTo(from) }
+                    waitFor("$what: quiet") { audio.activePlaybackConfigurations.isEmpty() }
+                    heard.set(false)
+                    model { togglePlay() }
+                    waitFor("$what: end") { !playing }
+                    Thread.sleep(300)
+                    !heard.get()
+                }
+                println("$what: no sound at ${times.size} of 20 plays: $times")
+                return if (times.isEmpty()) null else "$what: ${times.size} of 20"
+            }
+            val nearTheEnd = silent("the last 4 frames of 150", 146)
+            model { goTo(25); setStart(); goTo(28); setEnd(); keepMarked() }
+            assertEquals(4, model { state.value.draft!!.timeline.frameCount })
+            assertEquals("no sound", emptyList<String>(), listOfNotNull(nearTheEnd, silent("4 frames", 0)))
+        } finally {
+            audio.unregisterAudioPlaybackCallback(listener)
+        }
     }
 
     /** Whether or not this phone can play these, they can be edited and exported. */

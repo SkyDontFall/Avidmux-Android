@@ -1,6 +1,6 @@
 # Phase 3: what shows that each requirement is met
 
-The requirements are those of the Phase 3 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the
+The requirements are those of the Phase 3 brief (`git show f7c7edd:BUILD_PROMPT.md`). Tests marked (P) need a real phone, the
 others run on the desktop. `sound_test` is the engine's desktop test, with the part of it that applies. Results are at the end.
 
 **Status: done, 24 December 2026.** One full loop of the [phase check](phase-check.md) passed on commit `1bd4b2f` without a change of the code and

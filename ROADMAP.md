@@ -7,11 +7,10 @@ one before it passes on a real phone.
 **Copying stays the core.** Effects and layers always re-encode the picture, and the app says so. An edit without them can
 still be exported without re-encoding, exactly as today.
 
-`BUILD_PROMPT.md` covers the current phase, Phase 3. Lists of FFmpeg features and licenses below should
+`BUILD_PROMPT.md` covers the current phase, Phase 4. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
-**Where things stand:** Phases 1, 2 and 3 are done, on one phone. Phase 4 comes next. It starts with its brief, a new
-`BUILD_PROMPT.md`.
+**Where things stand:** Phases 1, 2 and 3 are done, on one phone. Phase 4 has started, with its brief in `BUILD_PROMPT.md`.
 
 What the headings say:
 
@@ -112,7 +111,7 @@ container, saving only the audio, and preview.
 **Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
 [release on GitHub](#after-the-phase-check-the-release-on-github), with the debug APK only.
 
-## Phase 4: formats and encoder settings (not started)
+## Phase 4: formats and encoder settings (started 24 December 2026)
 
 Four parts, built in this order. Each has its own "done when" and leaves a working app to try out, but **a part is not
 released on its own.** The design check and the phase check come once, after the last part, and only then is there a release.

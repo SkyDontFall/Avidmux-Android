@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.util.ReflectionHelpers
 
 /** An export beside its original. */
 class CompareTest : ScreenTest() {
@@ -131,6 +132,19 @@ class CompareTest : ScreenTest() {
         press("More")
         screen.onNodeWithText("Compare it with the original").performScrollTo().performClick()
         waitFor("comparison") { state.comparison != null && state.opening == null }
+    }
+
+    /** Each one that is open can keep up to 160 MB of pictures. */
+    @Test
+    fun noDecoderStaysOpen() {
+        open("h264_bf.mp4")
+        export(side = 240)
+        val comparison = compare()
+        compared(comparison, 10)
+        val decoders = ReflectionHelpers.getField<Map<*, *>>(ReflectionHelpers.getField(model, "comparedStills"), "decoders")
+        assertEquals("the original and the new file", 2, decoders.size)
+        model.endComparison()
+        waitFor("closed") { decoders.isEmpty() }
     }
 
     @Test

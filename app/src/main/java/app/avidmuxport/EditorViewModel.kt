@@ -877,7 +877,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun endComparison() {
         val result = state.value.comparison?.result ?: return
         _state.update { it.copy(comparison = null) }
-        comparedStills.release(result) { result.close() }
+        comparedStills.clear { result.close() }
     }
 
     /** Only for the main thread, on which comparisons also end. */

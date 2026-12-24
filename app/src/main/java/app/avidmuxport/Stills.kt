@@ -29,12 +29,16 @@ class Stills {
         then()
     }
 
-    /** Ends everything here after what is still waiting, then runs [then]. */
+    /** Lets go of all videos and their pictures after what is still waiting, then runs [then]. */
+    fun clear(then: () -> Unit = {}) = thread.executor.execute {
+        decoders.values.forEach { it.close() }
+        decoders.clear()
+        then()
+    }
+
+    /** The same, for good. */
     fun close(then: () -> Unit = {}) {
-        thread.executor.execute {
-            decoders.values.forEach { it.close() }
-            then()
-        }
+        clear(then)
         thread.close()
     }
 

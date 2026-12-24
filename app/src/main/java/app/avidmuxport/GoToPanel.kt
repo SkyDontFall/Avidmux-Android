@@ -4,6 +4,7 @@ package app.avidmuxport
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,9 +19,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Draft
@@ -38,7 +41,7 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Go to", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
             Text(
-                "${formatTime(timeline.startUs(frame))}  frame $frame", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                "${formatTime(timeline.startUs(frame))}  frame $frame", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             )
             IconAction(R.drawable.ic_close, "Close") { onClose() }
@@ -87,11 +90,14 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
 @Composable
 private fun Place(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
     FilledTonalButton(onClick, modifier, enabled, contentPadding = PaddingValues(horizontal = 4.dp)) {
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, textAlign = TextAlign.Center)
     }
 
 @Composable
-fun TimeJumps(draft: Draft, model: EditorViewModel) = Row(Modifier.fillMaxWidth()) {
+fun TimeJumps(draft: Draft, model: EditorViewModel) = FlowRow(
+    // With large text, eight of them do not fit side by side.
+    Modifier.fillMaxWidth(), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 4 else 8,
+) {
     for (seconds in listOf(-60, -4, -2, -1, 1, 2, 4, 60)) {
         val label = if (seconds < 0) "Back ${-seconds} s" else "Forward $seconds s"
         TextButton(

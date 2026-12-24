@@ -3,7 +3,7 @@
 The requirements are those of the Phase 4 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
 desktop. **Status: in work, started 24 December 2026.**
 
-**Phone results from before `3a25acd` no longer count.** The [design check](design-decisions.md) changed Kotlin code of the app after them (`7c3ad03`, `3a25acd`). All phone tests
+**Phone results from before the fix of [bug 28](../BUGS_FIXED.md) no longer count.** The [design check](design-decisions.md) and that fix changed Kotlin code of the app after them. All phone tests
 and all checks by hand are done again on the last commit.
 
 ## Measured before the work started
@@ -57,6 +57,7 @@ The brief lists what earlier phases built and what must not change. Their tests 
 | **The picture is larger** than in 0.3.0, or fills the screen | `PictureSizeTest`: 16:9 is 360 x 202.5 dp (fills the width) and 446 x 251 dp; 9:16 is 163 x 290 dp and 175.5 x 312 dp (fills the height). That is with the handle of A6 and the small pictures of A7 |
 | **A4** The panel covers only the controls and stays open | `LayoutTest.nothingMovesThePictureInPortrait`, `…InLandscape`, `EditingTest.movingAround` |
 | **A5** Messages, the panel and the progress of an export neither move nor cover the picture. Progress and its cancel button are visible wherever the controls are scrolled to | `LayoutTest.nothingMovesThePicture…` |
+| With text of 150 % on a screen of 339 x 734 dp, no word is broken and no label is cut off, in both directions | `LargeTextTest` ([bug 28](../BUGS_FIXED.md)) |
 | "Saved to…" goes away after 6 seconds; with a note, and after a failure, it stays; "More" opens the last saved file | `LayoutTest.savedGoesAwayByItselfButStaysReachable`, `.whatTheUserHasToKnowStays` |
 | **A6** Pinching zooms around the fingers, one finger moves the picture, and it stays so while stepping, until it is reset or another video is opened. The edit does not notice | `PictureViewTest.whatIsUnderTheFingersStaysThere`, `.pinchingEnlargesThePictureUntilItIsReset` |
 | The handle snaps to sizes, and each direction of the screen remembers its own | `PictureViewTest.theHandleResizesThePictureAndRemembersIt`, `.theHandleWorksOnAWideScreen` |

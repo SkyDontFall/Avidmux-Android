@@ -314,6 +314,18 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   message and leaves an earlier file as it was, and opening says that the file is too large.
 - **Test:** `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved`, which failed before the fix
 
+### 28. With large text on a small phone, buttons break inside words and texts are cut off
+
+- **Status:** fixed. In no released version
+- **Requirement:** Every function can be reached, and nothing is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text to 150 % on a phone with a screen of 339 dp. Open "From this phone's videos" and refuse the access. Open "Go to…".
+- **Expected:** Whole words, and room for the list of videos.
+- **Actual:** "Androi / d's / setting / s" in a tall button, and only a strip of the list. In "Go to…", the frame number, "−60s", "+60s", "Previous black frame"
+  and "Name this frame…" were cut off.
+- **Cause:** Rows with a fixed number of buttons, and texts held to one line. The explanation is now part of the list and moves with it, the buttons go to a second
+  line, and so do the texts. With text above 120 %, the time jumps take two rows.
+- **Test:** `LargeTextTest`, which failed before the fix. It opens the screens in both directions with text of 150 % and looks at every text on them
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

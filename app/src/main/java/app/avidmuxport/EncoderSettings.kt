@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Effort
 import app.avidmuxport.engine.NewPicture
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Quality
 import app.avidmuxport.engine.SIZE_TRIES
 import app.avidmuxport.engine.SizePlan
@@ -105,7 +106,7 @@ data class Decoding(val wanted: Boolean, val problem: String?, val isKnown: Bool
 /** How the picture is encoded, folded away behind what is chosen now. [usual] is what the app does with every video. */
 @Composable
 fun EncoderSettings(
-    now: VideoSettings, usual: VideoSettings, info: VideoInfo, decoding: Decoding,
+    now: VideoSettings, usual: VideoSettings, info: VideoInfo, output: OutputPicture?, decoding: Decoding,
     onChange: (VideoSettings) -> Unit, onUsual: (VideoSettings) -> Unit, onPhoneDecoder: (Boolean) -> Unit,
 ) =
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -155,7 +156,7 @@ fun EncoderSettings(
             Small("Slower makes ${if (now.kbps == null) "smaller files" else "better pictures"}.")
         }
 
-        val own = min(info.width, info.height)
+        val own = output?.size?.run { min(width, height) } ?: min(info.width, info.height)
         val sides = (USUAL_SIDES + now.side).filter { it in 1..<own }.distinct().sortedDescending()
         Setting("Size of the picture") {
             Picker(if (now.side in 1..<own) "${now.side}p" else "Unchanged", listOf(0) + sides, { if (it == 0) "Unchanged (${own}p)" else "${it}p" }) { onChange(now.copy(side = it)) }

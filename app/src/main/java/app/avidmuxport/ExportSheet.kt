@@ -139,7 +139,7 @@ fun ExportSheet(
             onSound = { onChoose(state.export.copy(sound = it)) },
             isReady = decoding.isKnown || !decoding.wanted,
             onExport = { onExport(it.copy(extras = extras(), phoneDecoder = decoding.byPhone), container) },
-            settings = { EncoderSettings(video, usual, info, decoding, { onChoose(state.export.copy(video = it)) }, onUsual, onPhoneDecoder) },
+            settings = { EncoderSettings(video, usual, info, output, decoding, { onChoose(state.export.copy(video = it)) }, onUsual, onPhoneDecoder) },
         ) {
             if (decoding.wanted) decoding.problem?.let {
                 Text("Decodes in software, as the phone's decoder cannot be used here. $it", style = MaterialTheme.typography.bodyMedium)
@@ -148,7 +148,8 @@ fun ExportSheet(
             if (others.isNotEmpty()) {
                 val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
                 Text(
-                    "Parts from other videos are fitted into the frame of ${main.name} without cropping." +
+                    (if (output == null) "Parts from other videos are fitted into the frame of ${main.name} without cropping."
+                    else "Parts in another shape than ${output.size} are fitted as you chose under Effects.") +
                         if (silent) " Parts without sound will be silent." else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )

@@ -185,7 +185,7 @@ private fun Side(
     val export by model.exportState.collectAsStateWithLifecycle()
     val settings by model.settings.collectAsStateWithLifecycle()
     val draft = state.draft
-    var goingTo by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var problemSeen by rememberSaveable { mutableStateOf<String?>(null) }
     val problem = when {
         state.playbackProblem?.source?.info?.isImages == true ->
@@ -205,18 +205,20 @@ private fun Side(
         max = with(LocalDensity.current) { needed.intValue.toDp() }.coerceAtMost(LocalConfiguration.current.screenHeightDp.dp * MAX_CONTROLS),
     )
     AskForNotifications(export is ExportState.Running)
-    BackHandler(goingTo && draft != null) { goingTo = false }
+    BackHandler(panel != null && draft != null) { panel = null }
     Box(Modifier.fillMaxWidth().then(height)) {
-        val covered = goingTo && draft != null
+        val covered = panel != null && draft != null
         Column(
             (if (covered) Modifier.clearAndSetSemantics {} else Modifier)
                 .verticalScroll(rememberScrollState()).then(underMessages).onSizeChanged { needed.intValue = it.height },
         ) {
             top()
-            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { goingTo = true }
+            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { panel = it }
         }
         if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) { GoToPanel(draft!!, model) { goingTo = false } }
+            Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) {
+                if (panel == Panel.GoTo) GoToPanel(draft!!, model) { panel = null } else EffectsPanel(state, draft!!, model) { panel = null }
+            }
         }
         Messages(
             state, export, problem.takeIf { it != problemSeen }, { problemSeen = problem }, model,
@@ -282,10 +284,14 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
     }
 }
 
+/** What can cover the controls, so that the picture stays visible. */
+private enum class Panel { GoTo, Effects }
+
 /** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
 @Composable
 private fun Controls(
-    state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit, onGoTo: () -> Unit,
+    state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit,
+    onPanel: (Panel) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = inset).padding(bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         val draft = state.draft
@@ -294,18 +300,25 @@ private fun Controls(
         var audio by remember { mutableStateOf(false) }
         if (audio && draft != null && main != null) SoundSheet(state, draft, model) { audio = false }
         val onAudio = { model.pause(); audio = true }
+        val onEffects = { model.pause(); onPanel(Panel.Effects) }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             draft == null || main == null || zoom == null -> Welcome(state, model)
             else -> {
-                Editing(state, draft, settings, zoom, model, onPlayProblem, onGoTo, onAudio)
+                Editing(state, draft, settings, zoom, model, onPlayProblem, { onPanel(Panel.GoTo) }, onAudio, onEffects)
                 EditButtons(state, draft, settings, zoom, model)
-                if (settings.showAll) OutlinedButton(onAudio, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text(state.soundText) }
+                if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onAudio, Modifier.weight(1f), contentPadding = Narrow) { Text(state.soundText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    OutlinedButton(onEffects, Modifier.weight(1f), contentPadding = Narrow) { Text(state.effectsText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
                 FileButtons(state, draft, settings, export, model)
             }
         }
     }
 }
+
+private val EditorState.effectsText: String
+    get() = "Effects: " + draft!!.timeline.segments.flatMap { it.effects.names }.distinct().ifEmpty { listOf("none") }.joinToString()
 
 private val EditorState.soundText: String
     get() = "Audio: " + when (val count = soundTracks.size) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${heardNumber + 1}" }
@@ -391,7 +404,7 @@ private fun Opening(progress: Float, onCancel: () -> Unit) {
 @Composable
 private fun Editing(
     state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel,
-    onPlayProblem: () -> Unit, onGoTo: () -> Unit, onAudio: () -> Unit,
+    onPlayProblem: () -> Unit, onGoTo: () -> Unit, onAudio: () -> Unit, onEffects: () -> Unit,
 ) {
     val timeline = draft.timeline
     val frame = draft.frame
@@ -445,7 +458,10 @@ private fun Editing(
         OutlinedButton(model::setStart, Modifier.weight(1f), contentPadding = Narrow) { Text("Set start") }
         OutlinedButton(model::setEnd, Modifier.weight(1f), contentPadding = Narrow) { Text("Set end") }
         OutlinedButton(onGoTo, Modifier.weight(1f), contentPadding = Narrow) { Text("Go to…") }
-        if (!settings.showAll) IconAction(R.drawable.ic_audio, state.soundText) { onAudio() }
+        if (!settings.showAll) {
+            IconAction(R.drawable.ic_effects, state.effectsText) { onEffects() }
+            IconAction(R.drawable.ic_audio, state.soundText) { onAudio() }
+        }
     }
 }
 

@@ -92,6 +92,35 @@ data class Draft(
         return if (after == before) this else copy(subtitles = after)
     }
 
+    /** The segments of which something is among these frames, as far as they come from the video [only]: their first and last frame there. */
+    private fun partsOf(frames: IntRange, only: Footage?): List<IntRange> = (timeline.segmentAt(frames.first)..timeline.segmentAt(frames.last))
+        .filter { only == null || timeline.segments[it].source == only }
+        .map { i -> timeline.framesOf(i).run { maxOf(first, frames.first)..minOf(last, frames.last) } }
+
+    /** The fade at the start of the first of these segments, or at the end of the last one. */
+    fun fadeOf(frames: IntRange, only: Footage?, isIn: Boolean): Fade? = partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() }
+        ?.let { timeline.segments[timeline.segmentAt(it.first)].effects.run { if (isIn) fadeIn else fadeOut } }
+
+    /**
+     * With such a fade, instead of all that these segments have there. The first or last frame is only the color. A fade takes
+     * no longer than its segment, and none at all for a length of 0 or a segment with a single frame.
+     */
+    fun withFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int): Draft {
+        val without = withEffects(frames, only) { if (isIn) it.effects.copy(fadeIn = null) else it.effects.copy(fadeOut = null) }
+        val part = without.partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() } ?: return without
+        return without.withEffects(part) { segment ->
+            val index = segment.source.index
+            val first = index.startUs(segment.frames.first)
+            val last = index.startUs(segment.frames.last)
+            val length = minOf(lengthUs, last - first)
+            when {
+                length <= 0 -> segment.effects
+                isIn -> segment.effects.copy(fadeIn = Fade(first, first + length, color))
+                else -> segment.effects.copy(fadeOut = Fade(last - length, last, color))
+            }
+        }
+    }
+
     /** The audio tracks of the result. Empty means no sound. */
     fun soundTracks(main: Footage): List<SoundTrack> =
         sound ?: SoundTrack.allOf(soundModel(main, timeline.segments).info.audio) { SoundFrom.Videos(it) }

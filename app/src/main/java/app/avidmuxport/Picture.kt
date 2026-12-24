@@ -67,6 +67,10 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
                 picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
             )
         }
+        if (state.playing && state.output != null) Text(
+            "Playing shows the original, without effects", Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),
+            Color.White, style = MaterialTheme.typography.bodySmall,
+        )
         // Black, as the player's view may still hold the last frame it played.
         if (!state.playing) state.pictureProblem?.let {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {

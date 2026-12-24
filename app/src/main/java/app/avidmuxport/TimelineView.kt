@@ -335,6 +335,12 @@ private fun DrawScope.drawTimeline(
         box(color, start, start + timeline.segments[i].durationUs, top + tall - strip, strip)
     }
 
+    // Parts with effects have a line above them.
+    for (i in shownSegments) if (!timeline.segments[i].effects.isNone) {
+        val start = timeline.startUsOf(i)
+        box(colors.tertiary, start, start + timeline.segments[i].durationUs, top, 3.dp.toPx())
+    }
+
     // Marks closer together than this would merge into a solid bar.
     if (visible.count() * 5.dp.toPx() < width) for (frame in visible)
         mark(colors.outline.copy(alpha = 0.5f), timeline.startUs(frame), middle + low * 0.8f, low * 0.2f, 1.dp)

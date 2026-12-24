@@ -564,6 +564,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Changes what is done to the pictures of these frames, as far as they come from the video [only]. */
     fun changeEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects) = edit { it.withEffects(frames, only, change) }
 
+    /** Fades the first of these segments in, or the last one out. A length of 0 takes the fade away. */
+    fun changeFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int) = edit { it.withFade(frames, only, isIn, lengthUs, color) }
+
     /** The size of the result, or null if it shall follow the main video. */
     fun chooseSize(size: PictureSize?) = edit { it.copy(canvas = size) }
 

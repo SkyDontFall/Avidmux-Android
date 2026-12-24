@@ -10,7 +10,7 @@ DIR=/sdcard/Android/data/app.avidmuxport.engine.test/files/clips
 # Android keeps apps out of folders that adb creates.
 "${ADB:-adb}" shell "chmod 777 $DIR/*/"
 # The app's own tests need only these.
-DIR=/sdcard/Android/data/app.avidmuxport/files/clips
+DIR=/sdcard/Android/data/app.avidmuxport.debug/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
 "${ADB:-adb}" push --sync "$OUT/h264_bf.mp4" "$OUT/insert.mp4" "$OUT/noaudio.mp4" "$OUT/size_3840x2160.mp4" \
     "$OUT/mpeg2_closed.mkv" "$OUT/xvid.avi" "$OUT/hdr10.mkv" "$OUT/sounds/surround.mkv" "$OUT/sounds/beep.mp3" "$DIR/" | tail -1

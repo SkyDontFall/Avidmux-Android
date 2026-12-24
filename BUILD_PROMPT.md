@@ -73,20 +73,20 @@ key.
   proof, so the user keeps it with the key.
 - **The way out if the proof does not work** on some phone: save the edit as a project, uninstall, install, open the
   project. The README says this, and that uninstalling deletes the current edit and the list of recent files.
-- **The test phone cannot prove this step.** On 24 December 2026 it accepted an update signed with an unrelated key,
-  which Android normally refuses. So prove it on an unchanged Android system image (the emulator counts here, as no
-  codec is involved): 0.3.0 → shipping APK keeps the data, and the control with an unrelated key is refused. On the
-  phone, make a copy of the user's data first.
-- **R8 is used** for the shipping APK, to remove and shrink code: 14 MB instead of 42 MB. The debug APK stays without
-  it. Keep what native code looks up by name. Keep the file that turns shortened names in crash reports back into the
-  real ones, outside Git, for each release.
-- **One script** builds both APKs from a clean commit, signs the shipping one with `apksigner`, which asks for the
-  passwords itself, checks certificate, version, ID and that it cannot be debugged, and puts both into `dist/`. It can
-  also sign with a throwaway key, for tests.
-- **Tests of the shipping APK itself,** on the phone, by a script that uses it like a person, through the screen: start,
-  open a clip, mark, delete, undo, export copied and exact, convert a track, save a frame, save and reopen a project,
-  and find the edit again after Android stopped the app. The exports are checked on the desktop, frame by frame. Its
-  native libraries are byte for byte those of the debug APK, which the other phone tests cover.
+- **The test phone cannot prove this step.** On 24 December 2026 it accepted an update signed with an unrelated key, which
+  Android normally refuses. An emulator does not run on this computer. So ask the code of Android's own package manager,
+  which the test library Robolectric contains, about the real APKs: it accepts the shipping APK over 0.3.0, and refuses the
+  way back and an APK without the proof. On the phone, make a copy of the user's data first.
+- **R8 is used** for the shipping APK, to remove and shrink code: 15 MB instead of 42 MB. Names are not shortened, as the
+  code is public and crash reports stay readable. The debug APK stays without R8. Keep what only native code uses.
+- **One script** (`tools/release.py`) builds both APKs from a clean commit, signs the shipping one with `apksigner`, which
+  asks for the password itself, checks certificate, version, ID and that it cannot be debugged, asks Android's code as
+  above, and puts both into `dist/`. It can also sign with a throwaway key, for tests.
+- **Tests of the shipping APK** (`testclips/shipping_tests.py`) use it on the phone like a person, through the screen:
+  start, open a clip, mark, delete, undo, export copied and exact, save the sound and a frame, save and reopen a project,
+  and find the edit again after Android stopped the app. The exports are checked on the desktop, frame by frame. They run
+  on a copy with an ID of its own, so that the user's edit is not touched, and prove that the signed APK holds the same
+  code, byte for byte. Its native libraries are those of the debug APK, which the other phone tests cover.
 
 **Done when** the APK signed with the user's key is on the test phone and has passed these tests, and the change from
 0.3.0 kept the edit.
@@ -291,8 +291,7 @@ cut, scripting, add-ons, accounts, ads, analytics and network access. Burned-in 
 - `testclips/make.py` makes a clip for each new input, with the frame number in the picture and a beep each second.
 - On the phone: each offered output is written, found and played there; the picker with all three kinds of access; the
   settings of each encoder.
-- Codecs need the real phone. An emulator counts only for the change of key and for the permission dialogs of other
-  Android versions.
+- Codecs need the real phone.
 - **Nothing in the project names the user's phone** by make or model: not files, commits, releases or test reports.
   Android's version is enough.
 - Write `docs/phase-4-checks.md` like `docs/phase-3-checks.md`. Bugs go to `BUGS.md`, starting with number 20, and once

@@ -29,14 +29,14 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parent.parent
 RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 APKS = {
-    "app.avidmuxport": "app/build/outputs/apk/debug/app-debug.apk",
-    "app.avidmuxport.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+    "app.avidmuxport.debug": "app/build/outputs/apk/debug/app-debug.apk",
+    "app.avidmuxport.debug.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
     "app.avidmuxport.engine.test": "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk",
 }
 # Test app, its code, and the class left out as an experiment.
 SUITES = [
     ("app.avidmuxport.engine.test", "engine/src/androidTest", "app.avidmuxport.engine.SmartCutTest"),
-    ("app.avidmuxport.test", "app/src/androidTest", None),
+    ("app.avidmuxport.debug.test", "app/src/androidTest", None),
 ]
 
 # What engine/ffmpeg/build.sh makes. It goes into the apps, but git ignores it. BUILD_INFO.txt is written last.
@@ -45,7 +45,7 @@ FFMPEG += ["engine/ffmpeg/out/BUILD_INFO.txt"]
 
 # Where push.sh puts the clips: all of them for the engine, some for the app.
 CLIPS = "/sdcard/Android/data/app.avidmuxport.engine.test/files/clips"
-APP_CLIPS = "/sdcard/Android/data/app.avidmuxport/files/clips"
+APP_CLIPS = "/sdcard/Android/data/app.avidmuxport.debug/files/clips"
 
 COMMENT_OR_STRING = re.compile(r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|/\*.*?\*/|//[^\n]*', re.S)
 TEST = re.compile(r"@(?:org\.junit\.)?Test\b")
@@ -158,18 +158,21 @@ def stop_if_changed(before, when):
 
 
 def check_ffmpeg():
-    """Stops if FFmpeg was not built, or not since its build script or a patch changed. Gradle only checks that it exists.
+    """Stops unless the libraries are those that the build script made from its present text and patches. Gradle only checks that they exist.
 
-    Building it here would need MSYS2 or Linux, and the internet.
+    Building them here would need MSYS2 or Linux, and the internet.
     """
     if missing := [f for f in FFMPEG if not (PROJECT / f).is_file()]:
         sys.exit(f"FFmpeg is not built completely: no {', '.join(missing)}. Run engine/ffmpeg/build.sh. No test was run.")
-    oldest = min((PROJECT / f).stat().st_mtime_ns for f in FFMPEG)
-    patches = PROJECT / "engine/ffmpeg/patches"  # The time of the folder shows a patch that was removed.
-    newer = [f for f in (PROJECT / "engine/ffmpeg/build.sh", patches, *patches.iterdir()) if f.stat().st_mtime_ns > oldest]
-    if newer:
-        sys.exit(f"FFmpeg is older than {', '.join(f.name for f in newer)}. Run engine/ffmpeg/build.sh. No test was run.")
-    print("FFmpeg is newer than its build script and patches:", *(PROJECT / FFMPEG[-1]).read_text("utf-8").splitlines()[:5], sep="\n  ")
+    info = (PROJECT / FFMPEG[-1]).read_text("utf-8")
+    noted = {name: digest for digest, name in re.findall(r"^([0-9a-f]{64}) +(\S+)$", info, re.M)}
+    script = PROJECT / "engine/ffmpeg"
+    files = [script / "build.sh", *sorted((script / "patches").glob("*.patch"))]
+    here = {f.relative_to(script).as_posix(): f for f in files} | {Path(f).name: PROJECT / f for f in FFMPEG[:-1]}
+    wrong = [n for n in sorted({*noted, *here}) if n not in here or hashlib.sha256(here[n].read_bytes()).hexdigest() != noted.get(n)]
+    if wrong:
+        sys.exit(f"FFmpeg was not built from this script, or was changed since: {', '.join(wrong)}. Run engine/ffmpeg/build.sh. No test was run.")
+    print("FFmpeg was built from this script and these patches:", *info.splitlines()[:5], sep="\n  ")
 
 
 def check_clips():
@@ -244,7 +247,7 @@ def main():
         sys.exit("No phone, or more than one. See: adb devices")
 
     print(f"Commit {before[0]}, uncommitted except documents: {before[1] or 'nothing'}")
-    print(f"Phone {adb('shell', 'getprop', 'ro.product.model')}, Android {adb('shell', 'getprop', 'ro.build.version.release')}")
+    print(f"Phone with Android {adb('shell', 'getprop', 'ro.build.version.release')}")
     build()
     stop_if_changed(before, "during the build. No test was run")
     print("Built from this code:")

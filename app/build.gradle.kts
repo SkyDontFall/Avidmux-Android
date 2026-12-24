@@ -14,16 +14,33 @@ android {
         applicationId = "app.avidmuxport"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.3.0"
+        versionCode = 6
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    buildTypes {
+        debug {
+            // An app of its own beside the shipping one, with a name and icon color from src/debug, so that tests never touch the user's edits.
+            applicationIdSuffix = ".debug"
+        }
+        release {
+            // tools/release.py signs it, so that no key or password is ever needed here.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // A copy with another ID, for testclips/shipping_tests.py.
+            if (providers.gradleProperty("checkId").isPresent) applicationIdSuffix = ".check"
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // A test of finished APKs, which only tools/release.py has.
+    val keyChange = providers.gradleProperty("keyChange")
+    if (keyChange.isPresent) sourceSets.getByName("test").kotlin.directories += "src/releaseTest/java"
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -32,6 +49,7 @@ android {
                 val host = file("src/test/jniLibs")
                 test.inputs.files(fileTree(host))
                 test.systemProperty("host", host.path)
+                keyChange.orNull?.let { test.systemProperty("keyChange", it) }
                 test.systemProperty("clips", rootDir.resolve("testclips/out").path)
                 // -PrequireHostTests: fail instead of skipping if one of these is missing or older than its source.
                 test.systemProperty("requireHostTests", providers.gradleProperty("requireHostTests").isPresent)

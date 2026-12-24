@@ -97,11 +97,9 @@ An old input can hide a new bug. Before the tests of each loop:
 
 - `python testclips/make.py --check` must report 0 problems. If not, run `make.py` without a name filter.
 - Run `run.sh library`. It builds only what changed.
-- The phone's FFmpeg must be complete, and newer than `engine/ffmpeg/build.sh` and its patches. `phone_tests.py` checks this first, also
-  without a phone, and stops if it is not so. Then run `engine/ffmpeg/build.sh`, as
-  [its README](../engine/ffmpeg/README.md) says. This compares file times. It does not prove what the library was made from, so the check
-  report states that limit, with other evidence. When `build.sh` next changes, make it also write the hashes of itself and
-  the patches into `BUILD_INFO.txt`, and make `phone_tests.py` compare those.
+- The phone's FFmpeg must be the one that `engine/ffmpeg/build.sh` makes from its present text and patches. The script writes its own
+  checksum, those of the patches and those of the libraries into `BUILD_INFO.txt`, and `phone_tests.py` compares them first, also
+  without a phone. It stops if one differs. Then run `engine/ffmpeg/build.sh`, as [engine/ffmpeg/README.md](../engine/ffmpeg/README.md) says.
 - Run `testclips/push.sh`. It copies only clips that changed. `phone_tests.py` checks the clips on the desktop as above, and compares the
   hashes of those on the phone with them. It stops if one differs.
 - The app and both test apps must come from the commit that is tested. `phone_tests.py` builds and installs them itself, so commit

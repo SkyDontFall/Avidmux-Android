@@ -23,7 +23,15 @@ captures/
 # Signing keys and secrets
 *.jks
 *.keystore
+*.p12
+*.proof
 keystore.properties
+
+# APKs and what belongs to them (tools/release.py)
+dist/
+
+# Python
+__pycache__/
 
 # OS files
 .DS_Store

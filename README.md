@@ -21,9 +21,13 @@ The idea of choosing between copying and re-encoding comes from [Avidemux](https
 
 Needs an arm64 phone or tablet with Android 10 or newer.
 
-1. Copy `app-debug.apk` to the phone and open it, or run `adb install -r app-debug.apk`.
-2. Allow installing from that source when Android asks. Play Protect may warn about an unknown debug app.
+From version 0.4.0 on, each [release](https://github.com/SkyDontFall/Avidmux-Android/releases) has two APKs. Take `AvidmuxPort-X.apk`. The one with `debug` in its name is for tests: it is larger and slower, and is installed as an app of its own, "AvidmuxPort debug".
+
+1. Copy the APK to the phone and open it, or run `adb install -r` with its name.
+2. Allow installing from that source when Android asks. Play Protect may warn about an unknown app.
 3. Allow notifications at the first export to see progress outside the app.
+
+If a version from 0.1 to 0.3 is installed, it becomes the new one and keeps its edit and the list of recent files. If a phone refuses that, save the edit as a project first, uninstall the old version, install the new one and open the project. Uninstalling deletes the current edit and the list.
 
 ## Known limitations
 
@@ -62,6 +66,8 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 2. `./gradlew :app:assembleDebug`
 3. The APK is `app/build/outputs/apk/debug/app-debug.apk`.
 
+`python tools/release.py` explains how both APKs of a release are built, signed and checked. The shipping APK, `app.avidmuxport`, has its own signing key, which is not in this project. The debug APK is `app.avidmuxport.debug`.
+
 `engine/` holds the native code and has no user interface. `app/` is the Compose interface.
 
 ## Test
@@ -74,6 +80,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
     testclips/push.sh                                     # copies the clips to the phone
     python testclips/phone_tests.py                       # builds and installs again if needed, runs both test apps, checks that every test ran and passed
+    python testclips/shipping_tests.py                    # uses a copy of the shipping APK through its screen, as R8 may remove too much from it
 
 `SmartCutTest` is an experiment, and a failure there does not concern the app. That is why `phone_tests.py` leaves it out. To run it alone:
 
@@ -85,7 +92,7 @@ These commands alone do not prove that a phase works, as they can run with old c
 
 Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips or the engine library are missing. With it they fail, also if one is older than its source.
 
-A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport`, and open the app from the recent apps. The edit must be back.
+A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport.debug`, and open the app from the recent apps. The edit must be back.
 
 [docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 

@@ -48,6 +48,9 @@ BIN="$ANDROID_NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 TARGET="aarch64-linux-android$API"
 [[ -x "$BIN/clang$EXE" ]] || die "no clang in $BIN"
 
+# What the libraries are made from. Taken now, as somebody could edit these files while this runs.
+MADE_FROM="$(cd "$HERE" && sha256sum build.sh patches/*.patch | tr -d '*')"
+
 mkdir -p "$WORK/dl" "$WORK/src"
 STAGE="$WORK/stage"
 
@@ -188,5 +191,8 @@ done
 { echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "NDK $NDK_REVISION"
   echo "sources: https://ffmpeg.org/releases/ https://downloads.videolan.org/pub/videolan/dav1d/"
   echo "  https://downloads.xiph.org/releases/opus/ https://sourceforge.net/projects/lame/files/lame/"
+  echo "SHA-256 of what they were made from, and of the libraries. testclips/phone_tests.py compares them:"
+  echo "$MADE_FROM"
+  (cd "$JNILIBS" && sha256sum lib*.so | tr -d '*')
 } > "$HERE/out/BUILD_INFO.txt"
 echo "Done. All LOAD segments are 16 KB aligned:"; ls -l "$JNILIBS"

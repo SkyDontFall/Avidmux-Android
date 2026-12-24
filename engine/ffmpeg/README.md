@@ -19,6 +19,8 @@ In an "MSYS" shell:
     pacman -S make diffutils patch pkgconf gcc meson ninja
     ANDROID_NDK="/c/path/to/ndk" engine/ffmpeg/build.sh
 
+The patches need `patch`, or `git` on the PATH of that shell.
+
 The Linux path of the script has not been run yet.
 
 Output: `engine/src/main/jniLibs/arm64-v8a/*.so` and `engine/ffmpeg/out/include` (both git-ignored).

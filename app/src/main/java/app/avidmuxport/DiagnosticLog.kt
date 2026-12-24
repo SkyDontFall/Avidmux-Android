@@ -59,7 +59,7 @@ class DiagnosticLog(private val context: Context) {
             .flatMap { c -> c.supportedTypes.filter { it.startsWith("video/") }.map { "${it.removePrefix("video/")} ${if (c.isEncoder) "encoder" else "decoder"} ${c.name}" } }
             .sorted()
         return buildString {
-            appendLine("AvidmuxPort ${app.versionName}")
+            appendLine("${context.getString(R.string.app_name)} ${app.versionName}")
             appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
             appendLine("Video codecs:")
             codecs.forEach { appendLine("  $it") }

@@ -109,7 +109,7 @@ desktop. **Status: in work, started 24 December 2026.**
 
 | Requirement | Test and result |
 |---|---|
-| **C1** The file is as the settings say: encoder, quality or bitrate, speed, size and keyframes | `encoder_test`, 34 parts with x264, x265, SVT-AV1 and libvpx; `EncoderTest.theFileIsAsTheSettingsSay` in the app |
+| **C1** The file is as the settings say: encoder, quality or bitrate, speed, size and keyframes | `encoder_test`, 42 parts with x264, x265, SVT-AV1 and libvpx; `EncoderTest.theFileIsAsTheSettingsSay` in the app |
 | Settings can be kept for every video, belong to the edit otherwise, and are saved in projects | `EncoderTest.settingsCanBeKeptForEveryVideo`, `.aProjectKeepsItsSettings`, `ProjectTest` |
 | What does not go together is said, and can be changed at the same place | `EncoderTest.whatDoesNotGoTogetherIsSaidAndCanBeChanged` |
 | **C2** (P) Each encoder in each file type that can hold its codec, also with a smaller picture: codec, size, every frame, and keyframes at least as often as chosen. The phone's own decoder shows the same frames | `EncoderTest.everyEncoderInEveryFileType` on the phone. The first run found that the phone's encoders made only one keyframe ([bug 24](../BUGS_FIXED.md)) |
@@ -117,5 +117,11 @@ desktop. **Status: in work, started 24 December 2026.**
 | Only encoders that the phone has are offered. AV1 and VP9 of a phone count only with a chip for them | `EncoderTest.onlyEncodersThatThePhoneHasAreOffered`. The test phone has none, so they are "untested" in [formats.md](formats.md) |
 | **C3** (P) The bitrate over 12 seconds is within 10 % in software and 15 % with the phone's encoders | `EncoderTest.theBitrateIsMet` on the phone: 6.2 % or less in software, 1.1 % or less with the phone's. Its H.264 encoder makes no less than 2 Mbit/s at 1080p, and the app says so before |
 | **C4** Two passes; their notes are gone after success, failure and cancelling, and when the app starts again | `encoder_test`, `EncoderTest.theFileIsAsTheSettingsSay`, `.notesFromAnExportThatWasKilledAreDeleted` |
+| **C5** The file is never larger than chosen, in every file type and with every encoder, with sound that is copied, converted or kept without loss | `FileSizeTest`, 5 tests: 81 to 99 % of the size, with files as small as 0.3 MB |
+| (P) The same with the phone's encoders | `EncoderTest.theFileIsNoLargerThanChosen` on the phone: 94 to 99 % of the size in the first try. H.264 cannot make 1 MB from 12 seconds at 1080p; the app says so before, and then saves nothing |
+| A size that leaves too little for the picture or the sound is said before, with a better resolution. Further tries are shown | `EncoderTest.aFileSizeCanBeChosen`, `FileSizeTest.soundThatLeavesNoRoomIsSaidBefore`, `.whatCannotBeMetIsNotSaved`, `FormatTest.furtherTriesAreCounted` |
+| **C6** Original and export show the same frame at the same place, also turned, reshaped or smaller, with a line to drag, zoomed together | `CompareTest`, 3 tests. They found that smaller pictures could get other colors ([bug 25](../BUGS_FIXED.md)) |
+| (P) The same with the phone's encoder | `ExportTest.aFileOfAChosenSizeCanBeComparedWithItsOriginal` on the phone |
+| (P) Smaller pictures keep their colors in Android's own decoder, with every encoder | `EncoderTest.colorsThatNoOneNamesStayTheSame` on the phone |
 | **C7** Size of the FFmpeg libraries | 24.5 MB, below the 25 MB of the brief. The four encoders add 13 MB |
 | An encoder that needs more memory than is free is not started without a question | `EncoderTest.anEncoderThatNeedsTooMuchMemoryIsNotStartedWithoutAsking`, `FormatTest.encodersThatNeedMuchMemory` |

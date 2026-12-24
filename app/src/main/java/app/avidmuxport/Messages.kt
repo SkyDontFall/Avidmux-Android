@@ -46,7 +46,7 @@ fun Messages(state: EditorState, export: ExportState, problem: String?, onProble
             ShortLived(it, model::dismissMessage)
             Message(it, MaterialTheme.colorScheme.secondaryContainer) { TextButton(model::dismissMessage) { Text("OK") } }
         }
-        ExportStatus(export, model)
+        ExportStatus(state, export, model)
     }
 }
 
@@ -56,15 +56,19 @@ fun Notice(text: String, onDismiss: () -> Unit) = Message(text, MaterialTheme.co
     TextButton(onDismiss) { Text("OK", color = MaterialTheme.colorScheme.onErrorContainer) }
 }
 
+/** With [many] buttons, these stand below the text, which would be too narrow beside them. */
 @Composable
-private fun Message(text: String, color: Color, buttons: @Composable () -> Unit) =
+private fun Message(text: String, color: Color, many: Boolean = false, buttons: @Composable () -> Unit) =
     Surface(shape = RoundedCornerShape(8.dp), color = color, shadowElevation = 6.dp) {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text, Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            buttons()
+        Column {
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text, Modifier.weight(1f).padding(top = 8.dp, bottom = if (many) 0.dp else 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (!many) buttons()
+            }
+            if (many) Row(Modifier.align(Alignment.End)) { buttons() }
         }
     }
 
@@ -84,7 +88,7 @@ private fun ShortLived(message: Any, onEnd: () -> Unit) {
 
 /** Progress and outcome of the current export. */
 @Composable
-private fun ExportStatus(state: ExportState, model: EditorViewModel) {
+private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorViewModel) {
     val context = LocalContext.current
     when (state) {
         ExportState.Idle -> {}
@@ -92,7 +96,7 @@ private fun ExportStatus(state: ExportState, model: EditorViewModel) {
         is ExportState.Running -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
-                    Text("Exporting ${state.title}, ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                    Text("Exporting ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
                 }
                 TextButton(model::cancelExport) { Text("Cancel") }
@@ -101,7 +105,9 @@ private fun ExportStatus(state: ExportState, model: EditorViewModel) {
         is ExportState.Saved -> {
             // A note is about the result, so the user has to see it.
             if (state.note == null) ShortLived(state, model::dismissExport)
-            Message("Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(), MaterialTheme.colorScheme.secondaryContainer) {
+            val canCompare = editor.canCompare(state)
+            Message("Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(), MaterialTheme.colorScheme.secondaryContainer, many = canCompare) {
+                if (canCompare) TextButton({ model.compare(state) }) { Text("Compare") }
                 TextButton({ if (!context.view(state)) model.cannotView(state) }) { Text("View") }
                 TextButton(model::dismissExport) { Text("OK") }
             }

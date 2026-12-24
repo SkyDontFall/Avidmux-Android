@@ -204,6 +204,36 @@ std::string colors(Encoder e) {
     return note + "of 255 apart";
 }
 
+/** A big video that does not name its colors, made so small that players guess other ones. Android needs all three facts. */
+std::string unnamedColors(Encoder e) {
+    const auto s = load(CLIPS + "encoders/moving.mp4");
+    VideoEncoding encoding;
+    encoding.encoder = e;
+    encoding.effort = 0;
+    encoding.quality = 3;
+    const int w = 160, h = 90;
+    std::string note;
+    for (int side : {360, 0}) {
+        encoding.side = side;
+        const Result r = encoded(*s, {{s, 60, 69}}, Container::Mp4, encoding, false);
+        FrameDecoder before(*s), after(*r.video);
+        const AVFrame *a = before.get(64), *b = after.get(4);
+        require(a->colorspace == AVCOL_SPC_UNSPECIFIED, "the clip names its matrix");
+        const AVCodecParameters* p = r.video->videoParams();
+        require(b->colorspace == (side ? AVCOL_SPC_BT709 : AVCOL_SPC_UNSPECIFIED), std::string("the matrix is ") + av_color_space_name(b->colorspace));
+        require(p->color_space == (side ? AVCOL_SPC_BT709 : AVCOL_SPC_UNSPECIFIED) && p->color_primaries == (side ? AVCOL_PRI_BT709 : AVCOL_PRI_UNSPECIFIED) &&
+                    p->color_trc == (side ? AVCOL_TRC_BT709 : AVCOL_TRC_UNSPECIFIED), "colors in the file");
+        std::vector<uint8_t> x(w * h * 4), y(w * h * 4);
+        renderRgba(a, 0, x.data(), w * 4, w, h);
+        renderRgba(b, 0, y.data(), w * 4, w, h);
+        double sum = 0;
+        for (size_t i = 0; i < x.size(); i++) sum += std::abs(x[i] - y[i]);
+        note += tenths(sum / double(x.size())) + " ";
+        require(sum / double(x.size()) < 3, "pictures differ by " + note);
+    }
+    return note + "of 255 apart";
+}
+
 VideoEncoding with(Encoder e, int64_t bitrate, bool twoPasses) {
     VideoEncoding encoding;
     encoding.encoder = e;
@@ -295,6 +325,7 @@ std::map<std::string, std::function<std::string()>> tests() {
         all[n + "_frames"] = [e] { return frames(e); };
         all[n + "_looks"] = [e] { return looks(e); };
         all[n + "_colors"] = [e] { return colors(e); };
+        all[n + "_unnamed_colors"] = [e] { return unnamedColors(e); };
         if (isPhones(e)) continue;
         all[n + "_quality"] = [e] { return quality(e); };
         all[n + "_bitrate"] = [e] { return once(e); };

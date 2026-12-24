@@ -53,6 +53,8 @@ public:
 
     int64_t size() const override;
     int fd() const { return fd_; }
+    /** Leaves nothing in the file. */
+    void empty();
     /** Bytes the app may still write to this file's storage, or -1 if unknown. */
     int64_t freeSpace() const;
 

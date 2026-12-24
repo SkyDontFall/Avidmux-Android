@@ -7,6 +7,7 @@
 #include <io.h>
 #include <windows.h>
 static int64_t fileSeek(int fd, int64_t off, int whence) { return _lseeki64(fd, off, whence); }
+static int cutFile(int fd, int64_t size) { return _chsize_s(fd, size); }
 /** Reads or writes at a place without using the file's position, which other threads may move. */
 template <class F, class B>
 static ssize_t transfer(F call, int fd, B* b, size_t n, int64_t at) {
@@ -29,6 +30,7 @@ static int64_t spaceFor(int fd) {
     return fstatvfs64(fd, &s) ? -1 : int64_t(s.f_bavail) * int64_t(s.f_frsize);
 }
 static int64_t fileSeek(int fd, int64_t off, int whence) { return lseek64(fd, off, whence); }
+static int cutFile(int fd, int64_t size) { return ftruncate64(fd, size); }
 static ssize_t readAt(int fd, void* b, size_t n, int64_t at) { return pread64(fd, b, n, at); }
 static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) {
     return pwrite64(fd, b, n, at);
@@ -109,6 +111,10 @@ FdIo::FdIo(int fd, bool writing) : Io(writing), fd_(dup(fd)) {
 FdIo::~FdIo() { close(fd_); }
 
 int64_t FdIo::size() const { return fileSeek(fd_, 0, SEEK_END); }
+
+void FdIo::empty() {
+    if (cutFile(fd_, 0)) throw Error("The output file cannot be written.");
+}
 
 int64_t FdIo::freeSpace() const { return spaceFor(fd_); }
 

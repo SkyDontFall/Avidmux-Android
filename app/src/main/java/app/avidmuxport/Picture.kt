@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -49,38 +51,12 @@ import java.util.Locale
 fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?) {
     val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
     val aspect = shown?.source?.info?.displayAspect?.toFloat()
-    var zoom by zoomed
-    val tap by rememberUpdatedState(onTap)
     Box(
         modifier.background(Color.Black).clipToBounds()
-            .then(if (state.playing) Modifier.keepScreenOn() else Modifier)
-            .pointerInput(aspect) {
-                if (aspect == null) return@pointerInput
-                detectTransformGestures { center, pan, by, _ ->
-                    val view = size.toSize()
-                    zoom = zoom.after(center - Offset(view.width / 2, view.height / 2), pan, by, PictureZoom.fit(aspect, view), view)
-                }
-            }
-            .pointerInput(aspect) {
-                if (aspect == null) return@pointerInput
-                detectTapGestures(
-                    onDoubleTap = { at ->
-                        val view = size.toSize()
-                        zoom = if (zoom.isZoomed) PictureZoom()
-                            else zoom.after(at - Offset(view.width / 2, view.height / 2), Offset.Zero, PictureZoom.TAPPED, PictureZoom.fit(aspect, view), view)
-                    },
-                ) { tap?.invoke() }
-            },
+            .then(if (state.playing) Modifier.keepScreenOn() else Modifier).zoomable(aspect, zoomed, onTap),
         Alignment.Center,
     ) {
-        if (aspect != null) Box(
-            Modifier.aspectRatio(aspect).graphicsLayer {
-                scaleX = zoom.scale
-                scaleY = zoom.scale
-                translationX = zoom.x * size.width
-                translationY = zoom.y * size.height
-            },
-        ) {
+        if (aspect != null) Box(Modifier.aspectRatio(aspect).enlarged(zoomed)) {
             AndroidView(
                 factory = { TextureView(it).also(player::setVideoTextureView) },
                 onRelease = player::clearVideoTextureView,
@@ -97,9 +73,7 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
                 Text(it, Modifier.padding(16.dp), Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (zoom.isZoomed) FilledTonalButton(
-            { zoom = PictureZoom() }, Modifier.align(Alignment.TopStart).padding(8.dp).semantics { contentDescription = "Show the whole picture" },
-        ) { Text(String.format(Locale.ROOT, "%.1f×  ✕", zoom.scale)) }
+        ZoomEnd(zoomed)
         if (onFullScreen != null) IconButton(onFullScreen, Modifier.align(Alignment.BottomEnd)) {
             Icon(
                 painterResource(R.drawable.ic_full_screen), "Full screen",
@@ -107,4 +81,43 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             )
         }
     }
+}
+
+/** Lets fingers enlarge and move what is in this view and has this shape, to [zoomed]. */
+@Composable
+fun Modifier.zoomable(aspect: Float?, zoomed: MutableState<PictureZoom>, onTap: (() -> Unit)? = null): Modifier {
+    var zoom by zoomed
+    val tap by rememberUpdatedState(onTap)
+    if (aspect == null) return this
+    return pointerInput(aspect) {
+        detectTransformGestures { center, pan, by, _ ->
+            val view = size.toSize()
+            zoom = zoom.after(center - Offset(view.width / 2, view.height / 2), pan, by, PictureZoom.fit(aspect, view), view)
+        }
+    }.pointerInput(aspect) {
+        detectTapGestures(
+            onDoubleTap = { at ->
+                val view = size.toSize()
+                zoom = if (zoom.isZoomed) PictureZoom()
+                    else zoom.after(at - Offset(view.width / 2, view.height / 2), Offset.Zero, PictureZoom.TAPPED, PictureZoom.fit(aspect, view), view)
+            },
+        ) { tap?.invoke() }
+    }
+}
+
+/** Draws a picture as [zoomed] says. */
+fun Modifier.enlarged(zoomed: State<PictureZoom>): Modifier = graphicsLayer {
+    val zoom = zoomed.value
+    scaleX = zoom.scale
+    scaleY = zoom.scale
+    translationX = zoom.x * size.width
+    translationY = zoom.y * size.height
+}
+
+/** Says how much the picture is enlarged, and ends it. */
+@Composable
+fun BoxScope.ZoomEnd(zoomed: MutableState<PictureZoom>) {
+    if (zoomed.value.isZoomed) FilledTonalButton(
+        { zoomed.value = PictureZoom() }, Modifier.align(Alignment.TopStart).padding(8.dp).semantics { contentDescription = "Show the whole picture" },
+    ) { Text(String.format(Locale.ROOT, "%.1f×  ✕", zoomed.value.scale)) }
 }

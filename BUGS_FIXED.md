@@ -278,6 +278,20 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   encoders make no more keyframes where a decoder can start. The encoder is now stopped and started again instead (`0003-mediacodecenc-keep-keyframes.patch`).
 - **Test:** `EncoderTest.everyEncoderInEveryFileType` (P, failed before the fix)
 
+### 25. A re-encoded picture of another size can get slightly different colors
+
+- **Status:** fixed. Found while Phase 4 was built, never released
+- **Requirement:** The picture looks the same after an export (`BUILD_PROMPT.md`, "Color tags always come from the file").
+- **Steps:** Take a video that does not say which colors its numbers mean, as many programs write them. Export it frame-exact with a
+  smaller picture, from 1080p to 480p, or as TS where the app has to turn the picture itself.
+- **Expected:** The same colors.
+- **Actual:** Greens and yellows looked a little darker or lighter.
+- **Cause:** Players guess colors that a video does not name from the size of its picture, and guess others for the new size. The file now
+  names what the original was taken for if the size changes. Android guesses each of the three facts by itself, and MP4 files get none unless all
+  are known, so all three are written.
+- **Test:** `encoder_test` (`unnamed_colors`), `CompareTest.bothShowTheSameFrameAtTheSamePlace`, `EncoderTest.colorsThatNoOneNamesStayTheSame` (P).
+  All failed before the fix
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

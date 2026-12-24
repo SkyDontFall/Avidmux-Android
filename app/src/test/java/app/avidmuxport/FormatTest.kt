@@ -47,6 +47,18 @@ class FormatTest {
     }
 
     @Test
+    fun typedFileSizes() {
+        for ((text, bytes) in mapOf("25" to 25_000_000L, "0.1" to 100_000L, "7.5" to 7_500_000L, "100000" to 100_000_000_000L)) assertEquals(bytes, parseFileSize(text))
+        for (wrong in listOf("", "0", "0.09", "100001", "-3", "NaN", "Infinity", "1e99", "x")) assertNull(wrong, parseFileSize(wrong))
+    }
+
+    @Test
+    fun furtherTriesAreCounted() {
+        assertEquals("", ExportState.Running("a", 0.5f).tryText)
+        assertEquals("try 2 of 3, ", ExportState.Running("a", 0.5f, 2).tryText)
+    }
+
+    @Test
     fun encodersThatNeedMuchMemory() {
         val large = NewPicture("av1", 3840, 2160)
         assertNull(memoryWarning(VideoEncoder.PhoneHevc, large, 0))
@@ -60,6 +72,7 @@ class FormatTest {
         assertEquals("Automatic", VideoSettings().summary())
         assertEquals("Automatic, 12.5 Mbit/s, 1080p", VideoSettings(kbps = 12_500, effort = Effort.Slow, side = 1080).summary())
         assertEquals("x264 (H.264), good quality", VideoSettings(VideoEncoder.X264).summary())
+        assertEquals("Automatic, at most 7.5 MB", VideoSettings(fileSize = 7_500_000).summary())
         assertEquals("SVT-AV1 (AV1), small file, slow, a keyframe every 10 seconds", VideoSettings(VideoEncoder.SvtAv1, quality = Quality.Small, effort = Effort.Slow, keyframes = 10).summary())
     }
 }

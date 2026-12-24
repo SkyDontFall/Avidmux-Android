@@ -10,7 +10,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 
 /** Exact preview pictures. All decoding happens on one thread. */
-class Stills : AutoCloseable {
+class Stills {
     private val thread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
     /** Each decoder keeps many decoded frames, so only the ones used last stay open. */
@@ -29,8 +29,12 @@ class Stills : AutoCloseable {
         then()
     }
 
-    override fun close() {
-        thread.executor.execute { decoders.values.forEach { it.close() } }
+    /** Ends everything here after what is still waiting, then runs [then]. */
+    fun close(then: () -> Unit = {}) {
+        thread.executor.execute {
+            decoders.values.forEach { it.close() }
+            then()
+        }
         thread.close()
     }
 

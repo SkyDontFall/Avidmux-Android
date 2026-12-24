@@ -61,10 +61,13 @@ import app.avidmuxport.engine.MovedCut
 import app.avidmuxport.engine.NewPicture
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SizePlan
 import app.avidmuxport.engine.Sound
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
 import app.avidmuxport.engine.VideoSettings
+import app.avidmuxport.engine.planSize
+import app.avidmuxport.engine.problem
 import app.avidmuxport.engine.storesChapters
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -373,7 +376,7 @@ private fun rawLimits(segments: List<Segment>): String {
 }
 
 /** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
-private class Reencoding(val picture: NewPicture, val problem: String?, val warnings: List<String>)
+private class Reencoding(val picture: NewPicture, val problem: String?, val warnings: List<String>, val size: SizePlan?)
 
 @Composable
 private fun ReencodeChoice(
@@ -381,12 +384,15 @@ private fun ReencodeChoice(
     onExport: (Edit) -> Unit, settings: @Composable () -> Unit, details: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val plan by produceState<Reencoding?>(null, edit, container) {
-        value = withContext(Dispatchers.Default) {
+    val plan by produceState<Reencoding?>(null, edit, container, wanted) {
+        value = withContext(Dispatchers.IO) {
             val picture = Exporter.newPicture(edit, container)
+            // Where the sound cannot be read, that is said anyway.
+            val size = try { Exporter.planSize(edit.copy(sound = wanted), container) } catch (_: EngineException) { null }
             Reencoding(
-                picture, Exporter.encodeProblem(edit, container),
-                Exporter.reencodeWarnings(edit, container) + listOfNotNull(memoryWarning(edit.video.encoder, picture, freeMemory(context))),
+                picture, Exporter.encodeProblem(edit, container) ?: size?.problem(edit.video.fileSize!!),
+                Exporter.reencodeWarnings(edit, container) + listOfNotNull(sizeWarning(size, picture, edit.video.encoder), memoryWarning(edit.video.encoder, picture, freeMemory(context))),
+                size,
             )
         }
     }
@@ -417,6 +423,7 @@ private fun ReencodeChoice(
         settings = { if (Exporter.encodeProblem(container) == null) settings() },
     ) {
         details()
+        plan?.size?.let { Text("For this size, the picture gets about ${bitrateLabel(it.kbps / 10 * 10)}.", style = MaterialTheme.typography.bodyMedium) }
         kept?.getOrNull()?.let { sound ->
             val copies = sound.any { it.format == null }
             if (untouched && copies) Chips(

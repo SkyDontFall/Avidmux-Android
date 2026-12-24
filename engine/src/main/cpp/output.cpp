@@ -21,6 +21,8 @@ static std::string readable(int64_t bytes) {
 Output::Output(int fd, Container container, double moveShare, const Progress& progress)
     : io_(fd, true), container_(container), moveShare_(isMp4(container) ? moveShare : 0),
       progress_(progress) {
+    // There can be an earlier try in it.
+    io_.empty();
     AVFormatContext* ctx = nullptr;
     check(avformat_alloc_output_context2(&ctx, nullptr, muxerName(container), nullptr), "Output file");
     ctx_.reset(ctx);

@@ -568,3 +568,22 @@ std::vector<int64_t> audioPacketHashes(const std::shared_ptr<const Media>& media
     }
     return hashes;
 }
+
+int64_t copiedBytes(const SoundTrack& track, const Layout& layout) {
+    int64_t bytes = 0;
+    const PacketPtr pkt = newPacket();
+    for (auto& p : piecesOf(track, layout)) {
+        if (!p.media) continue;
+        const AVStream* stream = p.media->soundStream(p.track);
+        const auto packets = SoundPackets::of(p.media, p.track);
+        packets->seek(p.from, p.from + p.length);
+        for (; packets->next(pkt.get()); av_packet_unref(pkt.get())) {
+            const int64_t time = packetTime(stream, pkt.get());
+            if (time == AV_NOPTS_VALUE) continue;
+            if (time >= p.from + p.length) break;
+            if (time + packetLength(stream, pkt.get()) > p.from) bytes += pkt->size;
+        }
+        av_packet_unref(pkt.get());
+    }
+    return bytes;
+}

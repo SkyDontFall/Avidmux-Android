@@ -20,6 +20,7 @@ import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.History
 import app.avidmuxport.engine.Languages
 import app.avidmuxport.engine.Level
+import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.NamedMarker
 import app.avidmuxport.engine.Project
@@ -105,7 +106,12 @@ data class EditorState(
     val unreadSubtitles: UnreadSubtitles? = null,
     /** Videos waiting for the user to say whether they may replace the current edit. */
     val received: List<Uri> = emptyList(),
+    /** An export beside its original, while the user looks at that. */
+    val comparison: Comparison? = null,
 ) {
+    /** All that this was made from must still be open. */
+    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.edit?.segments?.all { it.source in videos } == true
+
     val draft: Draft? get() = history?.present
 
     /** The video that sets size, colors and sound format of the result: the first one opened, while it is in use. */
@@ -149,6 +155,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProjectStore(app)
     private val log = (app as App).log
     private val stills = Stills()
+    /** Of its own, so that the editor keeps its decoders. */
+    private val comparedStills = Stills()
     /** What the timeline shows beside the segments. */
     val art = TimelineArt({ (app as App).artCache }, ::keyOf) { log.error("Drawing the timeline", it) }
     private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
@@ -265,6 +273,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         pause()
         cancelSearch()
         cancelMeasuring()
+        endComparison()
         val before = openJob
         openJob = viewModelScope.launch {
             // It closes what it opened when it ends.
@@ -341,7 +350,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         unusedSounds.forEach { close(it.source) }
     }
 
-    private fun close(source: VideoSource) = art.release(source) { stills.release(source) { exports.closeWhenIdle(source) } }
+    private fun close(source: VideoSource) = art.release(source) { stills.release(source) { comparedStills.release(source) { exports.closeWhenIdle(source) } } }
     private fun close(source: SoundSource) = art.release(source) { exports.closeWhenIdle(source) }
 
     /** What tells an open file from all others, or null if it is not open. */
@@ -840,6 +849,38 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         state.value.draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame)), frame, state.value.exportName!!, format)) }
     }
 
+    /** Shows this export beside its original. */
+    fun compare(saved: ExportState.Saved) = whileOpening {
+        val (edit, container) = saved.encoded ?: return@whileOpening
+        var opened: OpenVideo? = null
+        val result = try {
+            loader.load(saved.uri, { p -> _state.update { it.copy(opening = p) } }) { opened = it }.source
+        } catch (e: CancellationException) {
+            opened?.source?.close()
+            throw e
+        } catch (e: Exception) {
+            log.error("Opening an export", e)
+            return@whileOpening say(explain(e))
+        }
+        val original = Timeline.of(edit.segments)
+        if (state.value.canCompare(saved) && result.index.count == original.frameCount) {
+            _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result)) }
+        } else {
+            result.close()
+            say("The saved file or its original has changed since, so they cannot be compared.")
+        }
+    }
+
+    fun endComparison() {
+        val result = state.value.comparison?.result ?: return
+        _state.update { it.copy(comparison = null) }
+        comparedStills.release(result) { result.close() }
+    }
+
+    /** Only for the main thread, on which comparisons also end. */
+    suspend fun compared(comparison: Comparison, frame: Int, detail: Boolean) =
+        comparison.frame(frame, comparedStills, detail) { state.value.comparison === comparison }
+
     fun cancelExport() = exports.cancel()
     fun dismissExport() = exports.dismiss()
 
@@ -847,8 +888,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         editPlayer.release()
+        endComparison()
         state.value.videos.values.forEach { close(it.source) }
         state.value.sounds.values.forEach { close(it.source) }
-        art.close { stills.close() }
+        art.close { stills.close { comparedStills.close() } }
     }
 }

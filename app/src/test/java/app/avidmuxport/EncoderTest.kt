@@ -108,6 +108,43 @@ class EncoderTest : ScreenTest() {
         }
     }
 
+    @Test
+    fun aFileSizeCanBeChosen() {
+        open("h264_bf.mp4")
+        openSheet()
+        click("By file size")
+        says("With the sound, the file gets no larger than this.")
+        says("For this size, the picture gets about")
+        assertEquals(VideoSettings(fileSize = 25_000_000), state.export.video)
+        fun type(size: String) {
+            screen.onNode(hasSetTextAction() and hasText("File size", substring = true)).performScrollTo().performTextReplacement(size)
+            screen.onAllNodesWithText("Set").onLast().performScrollTo().performClick()
+        }
+        type("0.15")
+        says("is little for 640×360, so the picture will look blocky or blurred.")
+        picture("encoder_file_size")
+        pick("Automatic", "x264 (H.264)")
+        says("It looks at the whole video first, so it encodes twice.")
+        // The bitrate and the size exclude each other.
+        click("By bitrate")
+        assertEquals(VideoSettings(VideoEncoder.X264, kbps = 8000), state.export.video)
+        click("By file size")
+        type("0.6")
+        screen.onNodeWithText("Hide").performScrollTo().performClick()
+        says("x264 (H.264), at most 0.6 MB")
+        export().use { assertEquals(150, it.index.count) }
+        val saved = model.exportState.value as ExportState.Saved
+        val size = screen.activity.contentResolver.openFileDescriptor(saved.uri, "r")!!.use { it.statSize }
+        assertTrue("$size", size in 480_000..600_000)
+
+        open("sounds/surround.mkv")
+        openSheet()
+        click("By file size")
+        type("0.1")
+        says("there is no room for the picture")
+        screen.onNodeWithText("Re-encode and export").performScrollTo().assertIsNotEnabled()
+    }
+
     private fun openSheetSettings() {
         screen.onAllNodesWithText("Change").onLast().performScrollTo().performClick()
         screen.waitForIdle()

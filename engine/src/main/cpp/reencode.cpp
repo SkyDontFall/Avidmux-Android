@@ -271,12 +271,26 @@ private:
         // What the user chose is for all frames together.
         if (rate) fps = count_ / total_;
         else rate = usualRate(s, fps);
-        return {
+        VideoFormat format = {
             canvas_.width, canvas_.height, canvas_.aspect, timeBase_, fps, static_cast<int64_t>(rate), target_.tenBit,
             usual ? AVCOL_RANGE_MPEG : first->color_range, usual ? matrix_ : first->colorspace,
             usual && !hdr ? AVCOL_PRI_BT709 : first->color_primaries, usual && !hdr ? AVCOL_TRC_BT709 : first->color_trc,
             first->chroma_location, main_.videoParams(),
         };
+        if (canvas_.width != first->width || canvas_.height != first->height) nameColors(format);
+        return format;
+    }
+
+    /**
+     * Players guess the colors that a video does not name from its size, so another size could look different. Android
+     * guesses each fact by itself, so all three have to be there.
+     */
+    void nameColors(VideoFormat& f) const {
+        const bool sd = matrix_ == AVCOL_SPC_SMPTE170M || matrix_ == AVCOL_SPC_BT470BG, hd = matrix_ == AVCOL_SPC_BT709, wide = matrix_ == AVCOL_SPC_BT2020_NCL;
+        if (!sd && !hd && !wide) return;
+        f.matrix = matrix_;
+        if (f.primaries == AVCOL_PRI_UNSPECIFIED) f.primaries = hd ? AVCOL_PRI_BT709 : wide ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT470BG;
+        if (f.curve == AVCOL_TRC_UNSPECIFIED) f.curve = hd ? AVCOL_TRC_BT709 : wide ? AVCOL_TRC_BT2020_10 : AVCOL_TRC_SMPTE170M;
     }
 
     /** Enough bits per second to lose little, for the phone's encoders. */

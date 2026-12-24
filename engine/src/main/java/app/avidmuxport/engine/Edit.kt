@@ -248,10 +248,14 @@ object Exporter {
     /**
      * Writes the edit to an empty file opened for reading and writing, with the sound as [planSound] says. Blocks until
      * finished; throws [EngineException] on failure and CancellationException when [progress] returns false. Encoding in
-     * two passes needs an empty folder for [notes], which the caller deletes in the end.
+     * two passes and to a size needs an empty folder for [notes], which the caller deletes in the end. [onTry] hears the number of each
+     * further try to meet the size of the file, and the progress starts again.
      */
-    fun export(edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null, notes: File? = null): ExportReport =
-        write(edit, planSound(edit, container), progress) { flat, rest ->
+    fun export(
+        edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null, notes: File? = null, onTry: (Int) -> Unit = {},
+    ): ExportReport =
+        if (edit.mode == ExportMode.Reencode && edit.video.fileSize != null) exportToSize(edit, container, output, progress, notes!!, onTry)
+        else write(edit, planSound(edit, container), progress) { flat, rest ->
             val tags = edit.main.info.tagsFor(container, edit.extras.leaveOut).flatMap { listOf(it.key, it.value) }.toTypedArray()
             val names = Fact.Title !in edit.extras.leaveOut
             val chapters = edit.extras.chapters.takeIf { container.storesChapters }.orEmpty()

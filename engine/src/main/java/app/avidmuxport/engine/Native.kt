@@ -55,6 +55,8 @@ internal object Native {
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, progress: Progress?,
     ): Double
+    /** What all these tracks have in packets if they are copied. */
+    external fun soundBytes(sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>): Long
     external fun exportCopy(
         sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,

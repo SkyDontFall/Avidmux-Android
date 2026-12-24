@@ -38,6 +38,7 @@ None.
 - [22](BUGS_FIXED.md#22-sound-tracks-that-ffmpeg-cannot-read-count-as-audio-tracks). Sound tracks that FFmpeg cannot read count as audio tracks
 - [23](BUGS_FIXED.md#23-the-last-frame-of-a-vp9-video-in-mp4-can-get-a-wrong-length). The last frame of a VP9 video in MP4 can get a wrong length
 - [24](BUGS_FIXED.md#24-a-re-encoded-video-can-be-cut-without-re-encoding-only-at-its-start). A re-encoded video can be cut without re-encoding only at its start
+- [25](BUGS_FIXED.md#25-a-re-encoded-picture-of-another-size-can-get-slightly-different-colors). A re-encoded picture of another size can get slightly different colors
 
 Not a bug: 19, the markers include the frame at the end marker, not as in Avidemux. That is the rule of the Phase 1
 brief. On 24 December 2026 the user decided to change the rule in Phase 4, Part A.

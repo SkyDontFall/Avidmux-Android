@@ -51,9 +51,9 @@ private fun Image.barcode(turned: Int = 0): Int {
 
 /**
  * Plays the video track through MediaCodec as a player would. Returns the times of all pictures, and puts the numbers
- * drawn on them into [codes] if given.
+ * drawn on them into [codes] if given. [onFormat] hears what the decoder says about them at the end.
  */
-fun phoneDecodes(file: File, codes: MutableList<Int>? = null): List<Long> {
+fun phoneDecodes(file: File, codes: MutableList<Int>? = null, onFormat: (MediaFormat) -> Unit = {}): List<Long> {
     val extractor = MediaExtractor()
     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { extractor.setDataSource(it.fileDescriptor) }
     val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/") }
@@ -86,7 +86,7 @@ fun phoneDecodes(file: File, codes: MutableList<Int>? = null): List<Long> {
             if (info.size > 0) times += info.presentationTimeUs
             if (info.size > 0 && codes != null) codes += codec.getOutputImage(output)!!.use { it.barcode() }
             codec.releaseOutputBuffer(output, false)
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return times
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return times.also { onFormat(codec.outputFormat) }
         }
     } finally {
         codec.release()

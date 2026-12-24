@@ -127,6 +127,8 @@ MPG files are therefore only for copies of MPEG-1 and MPEG-2 video. The app cann
 - TS, MPG, FLV and raw streams cannot say that a picture is turned. Copies of such videos are refused there, and re-encoding turns the picture itself.
 - MKV files can say it, but Android's own reader ignores that. The app warns.
 - Colors are kept wherever the video itself describes them, which is the usual case. What only the old file says about them gets lost in TS, MPG, FLV and raw copies.
+- If a video names no colors, players guess them from the size of the picture. When a re-encoded picture gets another size, the new file names what
+  the original was taken for, so that it looks the same.
 
 ### Audio codecs by container
 
@@ -219,4 +221,7 @@ asked for. The app warns before the export. Its HEVC encoder has no such limit.
 
 - H.264 stays 8-bit, as few devices play more.
 - With a bitrate, x265 and libvpx always look at the whole video first, and x264 does if the user wants that.
+- With a file size, the file is never larger than chosen. On the test phone, one try was enough with every encoder: 1 to 15 MB from 12 seconds at
+  1080p with the phone's, 2 MB at 480p with the others, 94 to 99 % of the size. If a file gets too large, the app tries again, at most three times in
+  all, and then saves nothing and says so. That happens if the size is below what the phone's H.264 encoder can make (b), and the app says so before.
 - If an encoder needs more memory for a picture than the phone has free, the app says so before the export.

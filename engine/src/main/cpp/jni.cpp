@@ -467,6 +467,15 @@ JNI(jdouble, peak)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jobject progress) {
     });
 }
 
+JNI(jlong, soundBytes)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
+    return guard(env, [&] {
+        const Layout layout = Layout::of(segmentsFrom(env, sources, ranges), NANO, start);
+        int64_t all = 0;
+        for (auto& track : tracksFrom(env, longs, ints, gains, languages)) all += copiedBytes(track, layout);
+        return jlong(all);
+    });
+}
+
 /** Writes a file with the first track only. Returns the number of clipped samples, as the other exports do. */
 JNI(jlong, saveSound)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jint container, jint fd, jobject progress) {
     return guard(env, [&] {

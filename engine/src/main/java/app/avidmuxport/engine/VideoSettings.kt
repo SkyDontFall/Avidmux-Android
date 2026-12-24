@@ -67,17 +67,26 @@ data class VideoSettings(
     val keyframes: Int = 2,
     /** The shorter side of the picture, or 0 for that of the main video. Pictures never get larger. */
     val side: Int = 0,
+    /** Instead of a bitrate: how many bytes the whole file may have at most. */
+    val fileSize: Long? = null,
 ) {
     init {
-        require((kbps == null || kbps in MIN_KBPS..MAX_KBPS) && keyframes in 1..MAX_KEYFRAMES && (side == 0 || side in MIN_SIDE..MAX_SIDE)) { "bad settings $this" }
+        require(
+            (kbps == null || kbps in MIN_KBPS..MAX_KBPS) && keyframes in 1..MAX_KEYFRAMES && (side == 0 || side in MIN_SIDE..MAX_SIDE) &&
+                (fileSize == null || kbps == null && fileSize in MIN_FILE_SIZE..MAX_FILE_SIZE),
+        ) { "bad settings $this" }
     }
 
-    /** With a bitrate, x265 and libvpx always look at the whole video first. */
+    /** With a bitrate, x265 and libvpx always look at the whole video first. x264 does it to meet the size of a file. */
     val canChoosePasses get() = encoder == VideoEncoder.X264 && kbps != null
-    val takesTwoPasses get() = kbps != null && (encoder == VideoEncoder.X265 || encoder == VideoEncoder.Vpx || canChoosePasses && twoPasses)
+    val takesTwoPasses get() = when (encoder) {
+        VideoEncoder.X264 -> fileSize != null || kbps != null && twoPasses
+        VideoEncoder.X265, VideoEncoder.Vpx -> fileSize != null || kbps != null
+        else -> false
+    }
 
     fun toJson(): JSONObject = JSONObject().put("encoder", encoder.name.lowercase()).put("kbps", kbps).put("quality", quality.name.lowercase())
-        .put("effort", effort.name.lowercase()).put("twoPasses", twoPasses).put("keyframes", keyframes).put("side", side)
+        .put("effort", effort.name.lowercase()).put("twoPasses", twoPasses).put("keyframes", keyframes).put("side", side).put("fileSize", fileSize)
 
     internal fun toNative() = longArrayOf(
         encoder.ordinal.toLong(), (kbps ?: 0) * 1000L, quality.ordinal.toLong(), effort.ordinal.toLong(),
@@ -90,6 +99,8 @@ data class VideoSettings(
         const val MAX_KEYFRAMES = 60
         const val MIN_SIDE = 64
         const val MAX_SIDE = 8192
+        const val MIN_FILE_SIZE = 100_000L
+        const val MAX_FILE_SIZE = 100_000_000_000L
 
         /** Throws [JSONException] or [IllegalArgumentException] if that is no such text. An encoder it does not know becomes [VideoEncoder.Auto]. */
         fun fromJson(json: JSONObject) = VideoSettings(
@@ -98,6 +109,7 @@ data class VideoSettings(
             Quality.entries.find { it.name.lowercase() == json.getString("quality") } ?: throw JSONException("unknown quality"),
             Effort.entries.find { it.name.lowercase() == json.getString("effort") } ?: throw JSONException("unknown effort"),
             json.getBoolean("twoPasses"), json.getInt("keyframes"), json.getInt("side"),
+            if (json.isNull("fileSize")) null else json.getLong("fileSize"),
         )
     }
 }

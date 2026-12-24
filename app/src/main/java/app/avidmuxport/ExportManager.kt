@@ -21,6 +21,7 @@ import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Progress
+import app.avidmuxport.engine.SIZE_TRIES
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SourceFrame
@@ -91,11 +92,15 @@ enum class PictureFormat(val label: String, val extension: String, val mimeType:
 
 sealed interface ExportState {
     data object Idle : ExportState
-    data class Running(val title: String, val progress: Float) : ExportState
-    /** [note] says anything the user should know about the result. */
-    data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String) : ExportState
+    /** [attempt] counts from 1. More than one is needed only to meet the size of a file. */
+    data class Running(val title: String, val progress: Float, val attempt: Int = 1) : ExportState
+    /** [note] says anything the user should know about the result. [encoded] is what a video was made from that can be compared with it. */
+    data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String, val encoded: ExportJob.Video? = null) : ExportState
     data class Failed(val message: String) : ExportState
 }
+
+/** Such as "try 2 of 3, ", or nothing in the first one. */
+val ExportState.Running.tryText: String get() = if (attempt > 1) "try $attempt of $SIZE_TRIES, " else ""
 
 /** Runs one export at a time, independent of any screen. [ExportService] keeps the app alive meanwhile. */
 class ExportManager(private val context: Context, private val log: DiagnosticLog) {
@@ -148,14 +153,18 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         ExportService.start(context)
         job = scope.launch {
             val created = mutableListOf<Uri>()
+            var attempt = 1
             val progress = Progress { value ->
-                _state.value = ExportState.Running(work.title, value.toFloat())
+                _state.value = ExportState.Running(work.title, value.toFloat(), attempt)
                 isActive
             }
             _state.value = try {
                 cleanUp.join()
                 when (work) {
-                    is ExportJob.Video -> saveVideo(work, created, progress)
+                    is ExportJob.Video -> saveVideo(work, created, progress) {
+                        log.add("The file got too large. Try $it")
+                        attempt = it
+                    }
                     is ExportJob.Audio -> saveAudio(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
                     is ExportJob.Moving -> saveImage(work.title, work.animation.type.mimeType, created) { work.animation.write(work.segments, it, progress) }
@@ -193,7 +202,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (!isRunning) _state.value = ExportState.Idle
     }
 
-    private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
+    private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress, onTry: (Int) -> Unit): ExportState.Saved {
         val type = work.container.mimeType
         // Android does not take a raw stream for a video.
         val (collection, folder) = if (work.container.isRaw) MediaStore.Downloads.getContentUri(VOLUME) to RAW_FOLDER
@@ -203,11 +212,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         val passes = File(notes, System.nanoTime().toString())
         val report = try {
             if (!passes.mkdirs()) throw IOException("There is no room for temporary files.")
-            context.contentResolver.openFileDescriptor(uri, "rw")!!.use { Exporter.export(work.edit, work.container, it, progress, passes) }
+            context.contentResolver.openFileDescriptor(uri, "rw")!!.use { Exporter.export(work.edit, work.container, it, progress, passes, onTry) }
         } finally {
             passes.deleteRecursively()
         }
-        return ExportState.Saved("$folder/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
+        // This app does not open raw streams.
+        val encoded = work.takeIf { it.edit.mode == ExportMode.Reencode && !it.container.isRaw }
+        return ExportState.Saved("$folder/${publish(uri, work.title) ?: work.title}", report.note(), uri, type, encoded)
     }
 
     private fun saveAudio(work: ExportJob.Audio, created: MutableList<Uri>, progress: Progress): ExportState.Saved {

@@ -22,14 +22,20 @@ import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Effort
 import app.avidmuxport.engine.NewPicture
 import app.avidmuxport.engine.Quality
+import app.avidmuxport.engine.SIZE_TRIES
+import app.avidmuxport.engine.SizePlan
+import app.avidmuxport.engine.USUAL_SIDES
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoInfo
 import app.avidmuxport.engine.VideoSettings
 import kotlin.math.min
 
-private val SIDES = listOf(2160, 1440, 1080, 720, 540, 480, 360, 240)
 private val KEYFRAMES = listOf(1, 2, 3, 5, 10)
 private const val USUAL_KBPS = 8000
+private const val USUAL_FILE_SIZE = 25_000_000L
+
+/** What decides how many bits the picture gets. */
+private enum class Rate { Quality, Bitrate, FileSize }
 
 private val VideoEncoder.about: String
     get() = when (this) {
@@ -48,6 +54,7 @@ private val VideoEncoder.about: String
 fun VideoSettings.summary(): String = listOfNotNull(
     encoder.label,
     when {
+        fileSize != null -> "at most ${megabytes(fileSize!!)}"
         kbps != null -> bitrateLabel(kbps!!) + if (takesTwoPasses) " in two passes" else ""
         encoder.isPhones -> null
         else -> quality.label.replaceFirstChar { it.lowercase() } + if (quality == Quality.Small || quality == Quality.Highest) "" else " quality"
@@ -59,11 +66,25 @@ fun VideoSettings.summary(): String = listOfNotNull(
 
 private fun seconds(n: Int) = if (n == 1) "second" else "$n seconds"
 
-private fun bitrateLabel(kbps: Int) = "${plain(kbps / 1000.0)} Mbit/s"
+fun bitrateLabel(kbps: Int) = "${plain(kbps / 1000.0)} Mbit/s"
+
+private fun megabytes(bytes: Long) = "${plain(bytes / 1000 / 1000.0)} MB"
+
+/** Reads megabytes, which have 1,000,000 bytes. */
+fun parseFileSize(text: String): Long? =
+    text.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toLong() * 1000 }?.takeIf { it in VideoSettings.MIN_FILE_SIZE..VideoSettings.MAX_FILE_SIZE }
 
 /** Reads a bitrate in Mbit/s. */
 fun parseBitrate(text: String): Int? =
     text.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toLong() }?.takeIf { it in VideoSettings.MIN_KBPS..VideoSettings.MAX_KBPS }?.toInt()
+
+/** Says so if the size of a file leaves little for the picture, and what would look better. */
+fun sizeWarning(plan: SizePlan?, picture: NewPicture, encoder: VideoEncoder): String? {
+    if (plan == null || !plan.isPossible || plan.looksGood) return null
+    return "About ${bitrateLabel(plan.kbps / 10 * 10)} is little for ${picture.width}×${picture.height}, so the picture will look blocky or blurred. " +
+        (plan.betterSide?.let { "${it}p suits this file size better: choose it under \"Size of the picture\"." } ?: "A shorter part or a larger file looks better.") +
+        if (picture.codec == "h264" && encoder.isPhones) " The phone's H.264 encoder may not get that small at all. The export then stops without a file." else ""
+}
 
 fun freeMemory(context: Context): Long =
     ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.availMem
@@ -93,11 +114,26 @@ fun EncoderSettings(now: VideoSettings, usual: VideoSettings, info: VideoInfo, o
         Picker(now.encoder.label, encoders, { it.label }) { onChange(now.copy(encoder = it)) }
         Small(now.encoder.about)
 
-        Text(if (now.encoder.isPhones) "Bitrate" else "Quality", style = MaterialTheme.typography.bodyMedium)
-        // Null stands for a bitrate that the user types.
-        if (now.encoder.isPhones) Chips(listOf(false, true), now.kbps != null, { if (it) "Choose" else "Automatic" }) { onChange(now.copy(kbps = if (it) now.kbps ?: USUAL_KBPS else null)) }
-        else Chips(Quality.entries + null, now.quality.takeIf { now.kbps == null }, { it?.label ?: "By bitrate" }) {
-            onChange(if (it == null) now.copy(kbps = now.kbps ?: USUAL_KBPS) else now.copy(kbps = null, quality = it))
+        Text("Quality", style = MaterialTheme.typography.bodyMedium)
+        val qualities = if (now.encoder.isPhones) listOf(null) else Quality.entries
+        val rate = when { now.fileSize != null -> Rate.FileSize; now.kbps != null -> Rate.Bitrate; else -> Rate.Quality }
+        Chips(
+            qualities.map { Rate.Quality to it } + (Rate.Bitrate to null) + (Rate.FileSize to null),
+            rate to now.quality.takeIf { rate == Rate.Quality && !now.encoder.isPhones },
+            { (by, quality) -> when (by) { Rate.Quality -> quality?.label ?: "Automatic"; Rate.Bitrate -> "By bitrate"; Rate.FileSize -> "By file size" } },
+        ) { (by, quality) ->
+            onChange(
+                now.copy(
+                    kbps = if (by == Rate.Bitrate) now.kbps ?: USUAL_KBPS else null, fileSize = if (by == Rate.FileSize) now.fileSize ?: USUAL_FILE_SIZE else null,
+                    quality = quality ?: now.quality,
+                ),
+            )
+        }
+        now.fileSize?.let { size ->
+            NumberSetting("File size", "MB", plain(size / 1000 / 1000.0), "With the sound, the file gets no larger than this. 1 MB is 1,000,000 bytes.", ::parseFileSize) {
+                onChange(now.copy(fileSize = it))
+            }
+            Small((if (now.takesTwoPasses) "It looks at the whole video first, so it encodes twice. " else "") + "If the file still gets too large, the app tries again, at most $SIZE_TRIES times in all.")
         }
         now.kbps?.let { kbps ->
             NumberSetting("Bitrate", "Mbit/s", plain(kbps / 1000.0), "This decides the size: 8 Mbit/s make 1 MB for each second.", ::parseBitrate) { onChange(now.copy(kbps = it)) }
@@ -112,7 +148,7 @@ fun EncoderSettings(now: VideoSettings, usual: VideoSettings, info: VideoInfo, o
         }
 
         val own = min(info.width, info.height)
-        val sides = (SIDES + now.side).filter { it in 1..<own }.distinct().sortedDescending()
+        val sides = (USUAL_SIDES + now.side).filter { it in 1..<own }.distinct().sortedDescending()
         Setting("Size of the picture") {
             Picker(if (now.side in 1..<own) "${now.side}p" else "Unchanged", listOf(0) + sides, { if (it == 0) "Unchanged (${own}p)" else "${it}p" }) { onChange(now.copy(side = it)) }
         }

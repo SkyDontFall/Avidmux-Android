@@ -35,9 +35,10 @@ class ProjectTest {
         }
         for (export in listOf(ExportChoices(leaveOut = emptySet()), ExportChoices(leaveOut = Fact.entries.toSet(), chapters = false)))
             assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
-        for (video in VideoEncoder.entries.map { VideoSettings(it) } + VideoSettings(VideoEncoder.X264, 2500, Quality.Small, Effort.Slow, true, 10, 720))
+        for (video in VideoEncoder.entries.map { VideoSettings(it) } + VideoSettings(VideoEncoder.X264, 2500, Quality.Small, Effort.Slow, true, 10, 720) + VideoSettings(fileSize = 25_000_000))
             assertEquals(video, Project.fromJson(project.copy(export = ExportChoices(video = video)).toJson()).export.video)
         assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("video", VideoSettings().toJson().put("side", -1)) }))
+        assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("video", VideoSettings().toJson().put("fileSize", 99_999)) }))
         assertEquals("an encoder of a newer version", VideoSettings(side = 720), Project.fromJson(
             changed { getJSONObject("export").put("video", VideoSettings(side = 720).toJson().put("encoder", "x266")) }).export.video)
         val old = changed { getJSONObject("export").apply { remove("leaveOut"); remove("chapters") } }

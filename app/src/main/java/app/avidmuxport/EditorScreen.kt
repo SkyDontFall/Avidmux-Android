@@ -138,6 +138,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     }
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
+    state.comparison?.let { return CompareScreen(it, { frame, detail -> model.compared(it, frame, detail) }, model::endComparison) }
     val draft = state.draft
     if (fullScreen && draft != null && timelineZoom != null) return FullScreen(state, draft, settings, timelineZoom, model, { fullScreen = false }) { modifier, onTap ->
         picture(state, modifier, onTap, null)
@@ -537,6 +538,7 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
                     about = state.videos[draft.timeline.sourceFrame(draft.frame).source]
                 }
                 item("Open the last saved file", saved != null) { saved?.let { if (!context.view(it)) model.cannotView(it) } }
+                item("Compare it with the original", state.canCompare(saved)) { saved?.let(model::compare) }
                 @Composable
                 fun choice(label: String, on: Boolean, change: (Settings) -> Settings) = DropdownMenuItem(
                     text = { Text(label) }, trailingIcon = { Checkbox(on, null) },

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import android.media.MediaFormat
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -21,12 +22,12 @@ class EncoderTest {
     }
 
     /** With a folder for the notes of two passes. */
-    private fun <T> encoded(edit: Edit, container: Container, use: (VideoSource, File) -> T): T {
+    private fun <T> encoded(edit: Edit, container: Container, onTry: (Int) -> Unit = {}, use: (VideoSource, File) -> T): T {
         val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val file = File.createTempFile("out", "." + container.extension, cache)
         val notes = File(cache, "passes").apply { deleteRecursively(); mkdirs() }
         try {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { Exporter.export(edit, container, it, null, notes) }
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { Exporter.export(edit, container, it, null, notes, onTry) }
             return Clips.open(file).use { use(it, file) }
         } finally {
             file.delete()
@@ -81,6 +82,52 @@ class EncoderTest {
                     assertEquals("the phone's decoder", want, phoneCodes(file))
                     "${out.info.bitDepth} bits, ${out.info.transfer}"
                 }
+            }
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    /** The large clip does not name its colors, so Android guesses them from the size. The small ones have to look the same. */
+    @Test
+    fun colorsThatNoOneNamesStayTheSame() {
+        fun matrix(file: File): Int {
+            var found = 0
+            phoneDecodes(file) { found = it.getInteger(MediaFormat.KEY_COLOR_STANDARD, 0) }
+            return found
+        }
+        val original = matrix(Clips.file("encoders/moving.mp4"))
+        assertEquals("the guess for the original", MediaFormat.COLOR_STANDARD_BT709, original)
+        Clips.open("encoders/moving.mp4").use { source ->
+            for (encoder in encoders) for (c in listOf(Container.Mp4, Container.Mkv, Container.Ts)) {
+                val edit = Edit(source, listOf(Segment(source, 0..19)), ExportMode.Reencode, video = VideoSettings(encoder, effort = Effort.Fast, side = 360))
+                if (Exporter.encodeProblem(edit, c) != null || !c.androidFinds(encoder.codec!!)) continue
+                attempt("$encoder in ${c.label}") { encoded(edit, c) { _, file -> matrix(file).let { assertEquals("matrix", original, it); "$it" } } }
+            }
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    /** What the encoder cannot make small enough is not saved, and the app says before that this may happen. */
+    @Test
+    fun theFileIsNoLargerThanChosen() {
+        Clips.open("encoders/moving.mp4").use { source ->
+            val whole = listOf(Segment(source, 0..source.index.lastFrame))
+            for (encoder in encoders) for (size in if (encoder.isPhones) listOf(1_000_000L, 4_000_000L, 15_000_000L) else listOf(2_000_000L)) attempt("$encoder, $size bytes") {
+                val video = VideoSettings(encoder, effort = Effort.Fast, side = if (encoder.isPhones) 0 else 480, fileSize = size)
+                val edit = Edit(source, whole, ExportMode.Reencode, video = video)
+                val plan = Exporter.planSize(edit, Container.Mp4)!!
+                var tries = 1
+                val made = try {
+                    encoded(edit, Container.Mp4, { tries = it }) { out, file ->
+                        assertEquals("frames", source.index.count, out.index.count)
+                        file.length()
+                    }
+                } catch (e: EngineException) {
+                    assertTrue("${e.message}", !plan.looksGood && "Nothing was saved" in e.message!!)
+                    return@attempt "not possible after $tries tries, as the app says before"
+                }
+                assertTrue("$made", made <= size && made > size * 0.85)
+                "%.1f %% of it, %d tries".format(100.0 * made / size, tries)
             }
         }
         assertEquals(emptyList<String>(), problems)

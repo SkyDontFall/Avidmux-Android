@@ -2,6 +2,17 @@
 package app.avidmuxport
 
 import org.robolectric.annotation.Config
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsEnabled
@@ -17,6 +28,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
 import android.net.Uri
+import androidx.activity.compose.setContent
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import app.avidmuxport.engine.Channels
@@ -93,6 +105,53 @@ class SoundScreenTest : ScreenTest() {
         picture("landscape_channels_end")
         screen.onNodeWithText("Use").assertIsDisplayed()
     }
+
+    /** The keyboard of the phone on which this was found leaves 93 dp below the status bar. */
+    @Test
+    @Config(qualifiers = "w800dp-h393dp-land-xxhdpi")
+    fun aTallKeyboardLeavesRoomForWhatOneTypesInto() {
+        open("sounds/surround.mp4")
+        openAudio()
+        tap("Settings")
+        val field = screen.onNodeWithContentDescription("Volume in dB").performScrollTo()
+        keyboard(300)
+        field.performScrollTo()
+        picture("landscape_keyboard_volume")
+        for (node in listOf(field, screen.onAllNodesWithText("Set").onLast())) {
+            val all = node.getUnclippedBoundsInRoot()
+            assertEquals(all, node.getBoundsInRoot())
+            assertTrue("$all", all.bottom <= 93.dp)
+        }
+        keyboard(0)
+        shows("0 leaves it as it is").assertIsDisplayed()
+    }
+
+    /** What is in the dialogs, without the dialogs: with a text field in a dialog, Compose never gets idle on the desktop. */
+    @Test
+    @Config(qualifiers = "w800dp-h393dp-land-xxhdpi")
+    fun dialogsForTypingFitAboveATallKeyboard() {
+        var time = 0L
+        var language = ""
+        fun show(content: @Composable () -> Unit) {
+            screen.runOnUiThread { screen.activity.setContent { MaterialTheme { Box(Modifier.size(560.dp, 93.dp)) { content() } } } }
+            screen.waitForIdle()
+        }
+        show { TimeEntry(5_000_000, true, {}) { time = it } }
+        screen.onNode(hasSetTextAction()).performTextReplacement("0:03")
+        picture("landscape_keyboard_time")
+        for (text in listOf("Cancel", "Go")) screen.onNodeWithText(text).assertWhole()
+        choose("Go")
+        assertEquals(3_000_000, time)
+
+        show { LanguageEntry(true, {}) { language = it } }
+        screen.onNode(hasSetTextAction()).performTextReplacement("ger")
+        picture("landscape_keyboard_language")
+        for (text in listOf("Cancel", "German (deu)")) screen.onNodeWithText(text).assertWhole()
+        choose("German (deu)")
+        assertEquals("deu", language)
+    }
+
+    private fun SemanticsNodeInteraction.assertWhole() = assertIsDisplayed().run { assertEquals(getUnclippedBoundsInRoot(), getBoundsInRoot()) }
 
     /** The activity stays when the phone turns, and so does everything in it. */
     @Test

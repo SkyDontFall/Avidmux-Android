@@ -406,31 +406,38 @@ private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier)
             )
         }
     }
-    if (typing) TimeDialog(timeline.durationUs, { typing = false }) { typing = false; model.goToTime(it) }
+    if (typing) TypingDialog({ typing = false }) { tight ->
+        TimeEntry(timeline.durationUs, tight, { typing = false }) { typing = false; model.goToTime(it) }
+    }
 }
 
+/** What is in the dialog for typing a time. */
 @Composable
-private fun TimeDialog(durationUs: Long, onDismiss: () -> Unit, onTime: (Long) -> Unit) {
+fun TimeEntry(durationUs: Long, tight: Boolean, onDismiss: () -> Unit, onTime: (Long) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val time = parseTime(text)?.takeIf { it <= durationUs }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Go to time") },
-        text = {
+    val buttons = @Composable {
+        TextButton(onDismiss) { Text("Cancel") }
+        TextButton({ time?.let(onTime) }, enabled = time != null) { Text("Go") }
+    }
+    Column(Modifier.padding(horizontal = 24.dp, vertical = if (tight) 8.dp else 24.dp)) {
+        if (!tight) Text("Go to time", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Always in this place, as the keyboard would close if it moved to another one.
             OutlinedTextField(
-                text, { text = it }, Modifier.focusRequester(focus), singleLine = true, isError = text.isNotBlank() && time == null,
-                label = { Text("Minutes:seconds") },
-                supportingText = { Text("Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.") },
+                text, { text = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, isError = text.isNotBlank() && time == null,
+                label = { Text("Minutes:seconds" + if (tight) ", up to ${formatTime(durationUs)}" else "", maxLines = 1) },
+                supportingText = if (tight) null else ({ Text("Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.") }),
                 // Number keyboards of some phones have no colon.
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { time?.let(onTime) }),
             )
-        },
-        confirmButton = { TextButton({ time?.let(onTime) }, enabled = time != null) { Text("Go") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+            if (tight) buttons()
+        }
+        if (!tight) Row(Modifier.align(Alignment.End).padding(top = 16.dp)) { buttons() }
+    }
 }
 
 /** What can be done with the marked part and the segments. */

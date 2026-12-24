@@ -12,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.IdlingPolicies
 import java.io.File
@@ -98,6 +101,15 @@ abstract class ScreenTest {
         } else screen.activityRule.scenario.recreate()
         screen.waitForIdle()
         assertEquals("land" in qualifiers, screen.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    }
+
+    /** Tells every window that a keyboard of this height is open. */
+    protected fun keyboard(heightDp: Int) {
+        val height = (heightDp * screen.activity.resources.displayMetrics.density).toInt()
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
+            .setVisible(WindowInsetsCompat.Type.ime(), height > 0).build()
+        screen.runOnUiThread { for (view in WindowInspector.getGlobalWindowViews()) ViewCompat.dispatchApplyWindowInsets(view, insets) }
+        screen.waitForIdle()
     }
 
     /** The source frames of the edit, as file name and range. */

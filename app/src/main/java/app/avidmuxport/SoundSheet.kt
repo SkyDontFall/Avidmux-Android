@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,8 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.avidmuxport.engine.AudioTrack
 import app.avidmuxport.engine.Channels
 import app.avidmuxport.engine.Container
@@ -294,7 +292,9 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
         )
     }
 
-    if (choosingLanguage) LanguageDialog({ choosingLanguage = false }) { code -> choosingLanguage = false; change { it.copy(language = code) } }
+    if (choosingLanguage) TypingDialog({ choosingLanguage = false }) { tight ->
+        LanguageEntry(tight, { choosingLanguage = false }) { code -> choosingLanguage = false; change { it.copy(language = code) } }
+    }
     if (mapping) MappingDialog(track, source, codec?.maxChannels ?: 6, { mapping = false }) { inputs ->
         mapping = false
         change { it.copy(channels = Channels.Map(inputs)) }
@@ -342,7 +342,8 @@ private fun <T : Any> NumberSetting(name: String, unit: String, now: String, hin
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         OutlinedTextField(
             text, { text = it }, Modifier.weight(1f).semantics { contentDescription = "$name in $unit" }, singleLine = true,
-            isError = text != now && value == null, label = { Text("$name ($unit)") }, supportingText = { Text(hint) },
+            isError = text != now && value == null, label = { Text("$name ($unit)") },
+            supportingText = if (keyboardIsTight()) null else ({ Text(hint) }),
             // Number keyboards of some phones have no minus.
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { value?.let(onSet) }),
         )
@@ -362,24 +363,26 @@ private fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier
     }
 }
 
+/** What is in the dialog for choosing a language. */
 @Composable
-private fun LanguageDialog(onDismiss: () -> Unit, onChoose: (String) -> Unit) {
+fun LanguageEntry(tight: Boolean, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     val found = remember(text) { Languages.search(text) }
-    // Shrinks when the keyboard shows, instead of being covered by it. In landscape only a few lines are left then, so there is no title.
-    Dialog(onDismiss, DialogProperties(decorFitsSystemWindows = false)) {
-        Surface(Modifier.safeDrawingPadding(), RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language, by name or code") })
-                    TextButton(onDismiss) { Text("Cancel") }
-                }
-                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 400.dp)) {
-                    items(found, { it.code }) { TextButton({ onChoose(it.code) }, Modifier.fillMaxWidth()) { Text("${it.name} (${it.code})", Modifier.weight(1f)) } }
-                    if (found.isEmpty()) item { Small("No language matches.") }
-                }
-            }
+    val position = rememberLazyListState()
+    val languages: @Composable (Modifier) -> Unit = { modifier ->
+        LazyColumn(modifier, position) {
+            items(found, { it.code }) { TextButton({ onChoose(it.code) }, Modifier.fillMaxWidth()) { Text("${it.name} (${it.code})", Modifier.weight(1f)) } }
+            if (found.isEmpty()) item { Small("No language matches.") }
         }
+    }
+    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Always in this place, as the keyboard would close if it moved to another one.
+            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language, by name or code", maxLines = 1) })
+            if (tight) languages(Modifier.weight(1f).heightIn(max = 72.dp))
+            TextButton(onDismiss) { Text("Cancel") }
+        }
+        if (!tight) languages(Modifier.weight(1f, fill = false).heightIn(max = 400.dp))
     }
 }
 

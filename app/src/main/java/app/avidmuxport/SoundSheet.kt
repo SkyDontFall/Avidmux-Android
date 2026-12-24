@@ -260,7 +260,7 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
     }
     Setting("Sample rate") {
         val rates = SoundTrack.RATES.filter { codec == null || codec.takesRate(it) }
-        fun name(rate: Int?) = rate?.let { "${plain(it / 1000.0)} kHz" } ?: "As it is"
+        fun name(rate: Int?) = rate?.let(::kilohertz) ?: "As it is"
         Picker(name(track.rate), listOf<Int?>(null) + rates, ::name) { rate -> change { it.copy(rate = rate) } }
     }
     Setting("Format") {
@@ -320,8 +320,6 @@ private fun canPlay(codec: SoundCodec): Boolean {
     }
     return MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c -> !c.isEncoder && c.supportedTypes.any { it.equals(type, ignoreCase = true) } }
 }
-
-private fun plain(number: Double): String = if (number % 1 == 0.0) number.toInt().toString() else number.toString()
 
 @Composable
 fun Small(text: String) =

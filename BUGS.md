@@ -30,6 +30,8 @@ None.
 - [13](BUGS_FIXED.md#13-adding-an-audio-file-closes-the-audio-sheet). Adding an audio file closes the audio sheet
 - [14](BUGS_FIXED.md#14-an-export-can-lose-its-end-and-still-report-success-if-its-file-cannot-be-read-any-more). An export can lose its end and still report success, if its file cannot be read any more
 - [15](BUGS_FIXED.md#15-the-app-crashes-when-export-is-tapped-after-a-video-can-no-longer-be-read). The app crashes when "Export…" is tapped after a video can no longer be read
+- [16](BUGS_FIXED.md#16-in-landscape-a-tall-keyboard-covers-what-belongs-to-the-field-one-types-into). In landscape, a tall keyboard covers what belongs to the field one types into
+- [17](BUGS_FIXED.md#17-the-sample-rate-in-the-description-of-a-track-is-not-the-one-in-its-menu). The sample rate in the description of a track is not the one in its menu
 
 Before this list began, without a number (see the
 [table](BUGS_FIXED.md#fixed-before-this-list-began)):

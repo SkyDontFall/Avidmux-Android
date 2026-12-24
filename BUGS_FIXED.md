@@ -201,6 +201,16 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Test:** `SoundScreenTest.aTallKeyboardLeavesRoomForWhatOneTypesInto` (failed before the fix), `dialogsForTypingFitAboveATallKeyboard`
   (what is in the two dialogs). The dialogs themselves by hand, rows L6 and L11
 
+### 17. The sample rate in the description of a track is not the one in its menu
+
+- **Status:** fixed
+- **Requirement:** The audio sheet says what will happen to each track.
+- **Steps:** In the settings of an audio track, choose the sample rate 44.1 kHz. Read the description of the track.
+- **Expected:** "Converted to AAC, stereo, 44.1 kHz".
+- **Actual:** "44.10 kHz". A track with 11025 Hz would be shown as "11.03 kHz", which is wrong.
+- **Cause:** The description rounded to four digits, the menu did not. Both use `kilohertz` now.
+- **Test:** `FormatTest.sampleRatesAreShownAsTheyAre` (failed before the fix)
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

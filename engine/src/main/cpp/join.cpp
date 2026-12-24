@@ -50,13 +50,7 @@ bool sameBytes(const AVCodecParameters* a, const AVCodecParameters* b) {
     return a->extradata_size == b->extradata_size && (!a->extradata_size || !memcmp(a->extradata, b->extradata, a->extradata_size));
 }
 
-std::vector<const AVCodecParameters*> sounds(const Source& s) {
-    std::vector<const AVCodecParameters*> v;
-    const AVFormatContext* ctx = s.format().ctx.get();
-    for (unsigned i = 0; i < ctx->nb_streams; i++)
-        if (ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) v.push_back(ctx->streams[i]->codecpar);
-    return v;
-}
+}  // namespace
 
 std::string soundDifference(const AVCodecParameters* a, const AVCodecParameters* b) {
     if (a->codec_id != b->codec_id) return differs("the sound format", displayName(b->codec_id), displayName(a->codec_id));
@@ -74,8 +68,6 @@ std::string soundDifference(const AVCodecParameters* a, const AVCodecParameters*
     }
     return sameBytes(a, b) ? "" : "the sound has another codec setup";
 }
-
-}  // namespace
 
 std::string joinProblem(const Source& first, const Source& other) {
     if (&first == &other) return "";
@@ -100,12 +92,6 @@ std::string joinProblem(const Source& first, const Source& other) {
     if (a->color_space != b->color_space)
         return differs("the color matrix", text(av_color_space_name(b->color_space)), text(av_color_space_name(a->color_space)));
     if (!hasNals(a) && !sameBytes(a, b)) return "the video has another codec setup";
-
-    const auto from = sounds(first), to = sounds(other);
-    if (from.size() != to.size())
-        return differs("the number of audio tracks", std::to_string(to.size()), std::to_string(from.size()));
-    for (size_t i = 0; i < from.size(); i++)
-        if (auto problem = soundDifference(from[i], to[i]); !problem.empty()) return problem;
     return "";
 }
 

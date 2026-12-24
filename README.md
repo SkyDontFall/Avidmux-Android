@@ -3,15 +3,19 @@
 A small video editor for Android that copies wherever it can and re-encodes only when you ask for it.
 
 - **Edit on a timeline.** Mark a range, then cut, copy, paste, delete or keep it. Append or insert other videos and move parts around. Undo, redo and reset are there, and the preview plays the edit.
-- **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos that do not fit together are refused with the reason.
-- **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is if all parts come from one video.
+- **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos whose pictures do not fit together are refused with the reason. If only the sound differs, the picture is still copied and the sound converted.
+- **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
+- **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus or FLAC, in MP4 also AC3, and in MKV also PCM. Playing the edit lets you hear all of that.
+- **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
 - **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
 
-It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 Part 2, VP9 or AV1 video, and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has no network access.
+It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 Part 2, VP9 or AV1 video, and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has no network access.
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
+
+**Status:** version 0.3.0. All its features (Phases 1 to 3) are tested on one phone. [docs/phase-3-checks.md](docs/phase-3-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -34,7 +38,15 @@ Needs an arm64 phone or tablet with Android 10 or newer.
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - Re-encoding is limited to what the phone's encoder accepts, typically up to 4K and at most 100 Mbit/s.
-- Re-encoded sound is AAC with up to 6 channels; more channels are mixed down to stereo.
+- Converted sound has up to 6 channels; more are mixed down to stereo.
+- Copied sound consists of whole packets, so at a cut it can be off by up to one packet, always less than 50 ms. Converted sound is exact.
+- Moving a copied track can leave a part without sound at a cut. Players may skip such a hole, so the app converts the track and says so.
+- An added audio file starts with the edited video and is not cut with it. When a lossless export moves its first cut to a keyframe, the file stays in step with the picture.
+- AAC (`.aac`), AC3 and E-AC3 files without a container cannot say how much silence their encoder put in front. Their sound is late by that much: 21 ms for AAC, 5 ms for AC3. A track converted to AC3 starts with a fade of 5 ms.
+- Converting to AC3 is offered only in MP4, and to PCM only in MKV. Android's own reader does not find them in the other one. The same goes for AC3 tracks that are copied into an MKV file.
+- Android's own reader cannot open AC3 and E-AC3 files (`.ac3`, `.eac3`), so apps that rely on it cannot play them. The app warns before saving one.
+- Many phones cannot decode AC3. The app warns if this one cannot.
+- One track is heard at a time while playing. Tracks cannot be mixed together.
 - Subtitles, chapters, attachments and extra video tracks are not exported.
 - Files whose timestamps jump backwards by more than a second, such as joined recordings, are refused.
 - Some H.264 keyframes cannot start a lossless cut because later frames need earlier ones. The app then uses the previous keyframe that can.
@@ -54,21 +66,28 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
 ## Test
 
-    python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips
-    ./gradlew :engine:testDebugUnitTest                   # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test
+    python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
+    ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
-    ./gradlew :app:testDebugUnitTest
+    ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest
     testclips/push.sh                                     # copies the clips to the phone
-    adb shell am instrument -w app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
-    adb shell am instrument -w app.avidmuxport.test/androidx.test.runner.AndroidJUnitRunner
+    python testclips/phone_tests.py                       # builds and installs again if needed, runs both test apps, checks that every test ran and passed
 
-`SmartCutTest` is an experiment, and a failure there does not concern the app. `ReencodeTest` expects a phone whose HEVC encoder takes 10-bit video.
+`SmartCutTest` is an experiment, and a failure there does not concern the app. That is why `phone_tests.py` leaves it out. To run it alone:
+
+    adb shell am instrument -w -e class app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
+
+`ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
+
+These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. For a phase check, follow "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md) as well. `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
+
+Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips or the engine library are missing. With it they fail, also if one is older than its source.
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.avidmuxport`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-2-checks.md](docs/phase-2-checks.md) says which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far.
+[docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

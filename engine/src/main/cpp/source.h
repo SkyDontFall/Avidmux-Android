@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <mutex>
 #include <unordered_map>
 
 #include "bitstream.h"
@@ -36,19 +37,53 @@ struct Format {
     int video = -1;
 
     AVStream* videoStream() const { return ctx->streams[video]; }
+    /** av_read_frame(), but throws if the storage fails. Damage inside the file is left to FFmpeg. */
+    int read(AVPacket* pkt) const {
+        const int err = av_read_frame(ctx.get(), pkt);
+        io->requireReadable();
+        return err;
+    }
 };
 
-/** An opened input file and its frame index. Immutable once built, so threads can share it. */
-class Source {
+constexpr AVRational NANO{1, 1000000000};
+
+/** When a track's sound starts and ends, in nanoseconds on the file's clock. */
+struct Extent {
+    int64_t start, end;
+};
+
+/** An opened input file with audio tracks. Immutable once built, so threads can share it. */
+class Media {
 public:
-    Source(int fd, const Progress& progress);
-    ~Source();
-    Source(const Source&) = delete;
+    virtual ~Media();
+    Media(const Media&) = delete;
 
     /** Opens the file again with an independent read position. */
-    Format open() const;
-
+    virtual Format open() const = 0;
     const Format& format() const { return format_; }
+
+    int soundTracks() const;
+    /** Null if there is no such track. Counts audio tracks only. */
+    const AVStream* soundStream(int track) const;
+    virtual Extent extent(int track) const = 0;
+
+protected:
+    explicit Media(int fd);
+    /** Reads the file from its start. */
+    std::unique_ptr<FdIo> openFile() const;
+    int fd_;
+    int64_t size_ = 0;  // when it was opened first
+    Format format_;
+};
+
+/** An opened video and its frame index. */
+class Source : public Media {
+public:
+    Source(int fd, const Progress& progress);
+
+    Format open() const override;
+    Extent extent(int track) const override;
+
     const AVStream* video() const { return format_.videoStream(); }
     /** Codec parameters matching the packets a PacketReader returns. */
     const AVCodecParameters* videoParams() const { return videoParams_.get(); }
@@ -85,8 +120,8 @@ private:
     void orderFrames(const std::vector<int64_t>& order);
     void findCutPoints();
 
-    int fd_;
-    Format format_;
+    mutable std::mutex extentsLock_;
+    mutable std::unordered_map<int, Extent> extents_;
     ParamsPtr videoParams_;
     bool unpackBFrames_ = false, byteSeek_ = false;
     std::vector<PacketEntry> packets_;
@@ -98,7 +133,8 @@ private:
 /** Reads packets of a Source from any point, keeping track of which indexed packet each one is. */
 class PacketReader {
 public:
-    PacketReader(const Source& source, bool allStreams);
+    /** With onlySound, the number of a stream, all other sound is left out. */
+    PacketReader(const Source& source, bool allStreams, int onlySound = -1);
 
     /** Moves so that the next video packet is at or before the given one. */
     void seek(int packetIndex);
@@ -118,6 +154,7 @@ private:
 
     const Source& source_;
     bool allStreams_;
+    int onlySound_;
     Format format_;
     BsfPtr unpack_;
     int nextIndex_ = 0;

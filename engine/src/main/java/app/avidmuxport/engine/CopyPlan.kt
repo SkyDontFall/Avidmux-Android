@@ -19,6 +19,13 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
     /** Cuts that would no longer cut anything, because the frames between them all stay. */
     val vanished: Int get() = chosen.size - segments.size
 
+    /**
+     * When in the edited video the copy begins, given when the chosen part does. Before the edited video, if its first cut
+     * moves outward, so that added audio files stay where they are against the picture.
+     */
+    fun startUs(chosenUs: Long): Long =
+        chosenUs + moves.filter { it.segment == 0 && !it.isEnd }.sumOf { m -> chosen[0].source.index.run { startUs(m.possible) - startUs(m.chosen) } }
+
     companion object {
         /**
          * Moves each cut that is not clean to the nearest place that is. A single segment instead grows, so

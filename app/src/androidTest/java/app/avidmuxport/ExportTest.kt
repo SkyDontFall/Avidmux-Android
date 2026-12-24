@@ -12,7 +12,13 @@ import android.provider.MediaStore
 import androidx.test.platform.app.InstrumentationRegistry
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.Encoding
+import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.ExportMode
+import app.avidmuxport.engine.SoundCodec
+import app.avidmuxport.engine.SoundFrom
+import app.avidmuxport.engine.SoundSource
+import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.VideoSource
 import app.avidmuxport.engine.whole
 import java.io.File
@@ -58,8 +64,9 @@ class ExportTest {
 
     private fun pendingFiles(): Int {
         val pending = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY) }
-        val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        return app.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID), pending, null)!!.use { it.count }
+        return listOf(
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+        ).sumOf { files -> app.contentResolver.query(files, arrayOf(MediaStore.MediaColumns._ID), pending, null)!!.use { it.count } }
     }
 
     private fun finishedFiles(): Int = app.contentResolver.query(
@@ -143,6 +150,37 @@ class ExportTest {
         }
     }
 
+    private fun soundJob(source: VideoSource, times: Int, encoding: Encoding?): ExportJob.Audio {
+        val edit = Edit(source, List(times) { source.whole() }, ExportMode.Copy, tracks = listOf(SoundTrack(SoundFrom.Videos(0), encoding = encoding)))
+        return ExportJob.Audio(edit, 0, Exporter.planSoundFile(edit, 0).second, "avidmux_test")
+    }
+
+    /** Copied and converted, every kind of file is accepted by Android's list of music. */
+    @Test
+    fun onlyTheSoundIsSaved() {
+        open("h264_bf.mp4").use { source ->
+            for (codec in listOf(null) + SoundCodec.entries) {
+                val result = run(soundJob(source, 1, codec?.let { Encoding(it) }))
+                assertTrue("$codec: $result", result is ExportState.Saved && result.place.startsWith("Music/AvidmuxPort/"))
+                app.contentResolver.openFileDescriptor((result as ExportState.Saved).uri, "r")!!.use { file ->
+                    SoundSource.open(file).use { assertEquals("$codec", 6.0, it.durationUs / 1e6, 0.06) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun cancellingASoundLeavesNothingBehind() {
+        open("h264_bf.mp4").use { source ->
+            val result = run(soundJob(source, 300, Encoding(SoundCodec.Opus))) {
+                exports.state.first { it !is ExportState.Running || it.progress > 0.1f }
+                exports.cancel()
+            }
+            assertEquals(ExportState.Idle, result)
+            assertEquals(0, pendingFiles())
+        }
+    }
+
     /** Android numbers files of the same name, but gives up after some. */
     @Test
     fun theSameVideoCanBeExportedManyTimes() {
@@ -190,7 +228,9 @@ class ExportTest {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             app.contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-            assertEquals(1, pendingFiles())
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, "avidmux_leftover.mp3")
+            app.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+            assertEquals(2, pendingFiles())
             ExportManager(app, app.log)
             waitFor("leftover removed") { pendingFiles() == 0 }
             app.contentResolver.openFileDescriptor(saved.single(), "r")!!.close()

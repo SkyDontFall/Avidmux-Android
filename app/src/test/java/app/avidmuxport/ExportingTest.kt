@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import app.avidmuxport.engine.VideoSource
+import java.io.File
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,12 +74,25 @@ class ExportingTest : ScreenTest() {
     }
 
     @Test
-    fun differentFormatsAreRefusedWithTheReason() {
-        open("h264_bf.mp4", "pairs/other_layout.mp4")
+    fun differentPicturesAreRefusedWithTheReason() {
+        open("h264_bf.mp4", "pairs/other_size.mp4")
         openSheet()
         picture("refused")
-        shows("other_layout.mp4 cannot follow h264_bf.mp4 without re-encoding: the sound's channel layout is mono instead of stereo.")
+        shows("other_size.mp4 cannot follow h264_bf.mp4 without re-encoding: the resolution is 640×352 instead of 640×360.")
         screen.onNodeWithText("Export without re-encoding").assertIsNotEnabled()
+    }
+
+    @Test
+    fun whenOnlyTheSoundDiffersThePictureIsStillCopied() {
+        open("h264_bf.mp4", "pairs/other_layout.mp4")
+        openSheet()
+        picture("sound_converted")
+        shows("The picture is copied exactly, the sound is converted.")
+        shows("The parts have different sound: the sound's channel layout is mono instead of stereo.")
+        export("Copy picture, convert sound").use {
+            assertEquals(250, it.index.count)
+            assertEquals(2, it.info.audio.single().channels)
+        }
     }
 
     @Test
@@ -106,6 +121,35 @@ class ExportingTest : ScreenTest() {
         openSheet()
         shows("The sound will be converted to AAC. The parts come from different videos, so their sound has to be converted to match.")
         screen.onNodeWithText("Keep original sound").assertDoesNotExist()
+    }
+
+    /** Opens a video of which only this share is left afterwards, as if its storage had failed. */
+    private fun openAndShorten(share: Double, before: () -> Unit) {
+        model.open(listOf(host.document("mine.mp4", "h264_bf.mp4")))
+        waitFor("opened") { state.opening == null && state.draft != null }
+        before()
+        RandomAccessFile(File(host.documents, "mine.mp4"), "rw").use { it.setLength((it.length() * share).toLong()) }
+    }
+
+    @Test
+    fun aVideoThatCanNoLongerBeReadIsNotExported() {
+        openAndShorten(0.7) { openSheet() }
+        screen.onNodeWithText("Export without re-encoding").performScrollTo().assertIsEnabled().performClick()
+        waitFor("stopped") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
+        val result = model.exportState.value
+        assertTrue("$result", result is ExportState.Failed && "could not be read to its end" in result.message)
+        assertTrue("nothing stays behind", host.media.entries.isEmpty())
+    }
+
+    @Test
+    fun theSheetSaysThatAVideoCanNoLongerBeRead() {
+        openAndShorten(0.1) { mark(33..86); press("Delete marked part") }
+        openSheet()
+        picture("unreadable")
+        // Both ways to export a video. Copying a single part would read its file only when it is exported.
+        waitFor("message") { screen.onAllNodesWithText("could not be read to its end", substring = true).fetchSemanticsNodes().size == 2 }
+        screen.onNodeWithText("Move 2 cuts and export").assertIsNotEnabled()
+        screen.onNodeWithText("Re-encode and export").assertIsNotEnabled()
     }
 
     @Test

@@ -9,11 +9,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
+import java.lang.reflect.Proxy
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -56,8 +59,9 @@ class PlaybackTest {
     private val state get() = model.state.value
     private val draft get() = state.draft!!
 
+    /** The limit is generous, as Windows may sleep three times as long as asked. */
     private fun waitFor(what: String, each: () -> Unit = {}, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + 12_000
+        val end = System.currentTimeMillis() + 30_000
         while (!condition()) {
             assertTrue("Timed out: $what at ${state.draft?.frame}, ${state.message}, ${state.unplayable.size}", System.currentTimeMillis() < end)
             // No faster than real time, or the decoders fall behind and skip frames.
@@ -95,6 +99,18 @@ class PlaybackTest {
         assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b - a <= 3 })
     }
 
+    /** Else sound that fits into the player's buffer would never start (bug 18). */
+    @Test
+    fun aStopWaitsUntilTheSoundPlays() {
+        val calls = mutableListOf<String>()
+        val output = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AudioOutput::class.java)) { _, method, _ -> calls += method.name; null }
+        fun callsOf(use: StopAfterPlay.() -> Unit) = calls.apply { clear(); StopAfterPlay(output as AudioOutput).use() }.toList()
+        assertEquals("short", listOf("play", "stop"), callsOf { stop(); play() })
+        assertEquals("long", listOf("play", "stop", "pause"), callsOf { play(); stop(); pause() })
+        assertEquals("paused near the end", listOf("play", "pause", "play", "stop"), callsOf { play(); pause(); stop(); play() })
+        assertEquals("not stopped again", listOf("play", "stop", "pause", "play"), callsOf { stop(); play(); pause(); play() })
+    }
+
     /** A tap on the current position stops playing too, and then the still has to be the frame it stopped at. */
     @Test
     fun goingToTheCurrentFrameWhilePlayingShowsThatFrame() {
@@ -125,6 +141,8 @@ class PlaybackTest {
                 // The stand-in decoder does not sort B-frames, but nothing comes before a keyframe.
                 val start = if ("nobf" in name) 40 else draft.timeline.keyframeAfter(30)!!
                 model.goTo(start)
+                // Else the picture it gets ready with, before it is asked for this one, may still come.
+                waitFor("$name ready") { model.player.playbackState == Player.STATE_READY || state.unplayable.isNotEmpty() }
                 val shown = AtomicLong(-1)
                 (model.player as ExoPlayer).setVideoFrameMetadataListener { us, _, _, _ -> shown.compareAndSet(-1, us) }
                 model.togglePlay()

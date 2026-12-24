@@ -7,6 +7,7 @@ on the left). Frame n is shown n/25 s after the start, also in the variable-rate
 beeps for the first 100 ms of every second, so A/V sync can be measured.
 
 Usage: python make.py [--ffmpeg path] [--font path.ttf] [--jobs n] [name-filter]
+       python make.py --check     makes nothing; fails if a clip is missing or older than this script
 """
 import argparse
 import os
@@ -19,10 +20,11 @@ p = argparse.ArgumentParser()
 p.add_argument("--ffmpeg", default="ffmpeg")
 p.add_argument("--font", default="C:/Windows/Fonts/arial.ttf")
 p.add_argument("--jobs", type=int, default=6)
+p.add_argument("--check", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "pairs"):
+for folder in ("black", "pairs", "sounds"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -140,12 +142,51 @@ clips["pairs/other_rate.mp4"] = PAIR + x264(3) + AAC + ["-ar", "44100"]
 clips["pairs/other_layout.mp4"] = PAIR + x264(3) + AAC + ["-ac", "1"]
 clips["pairs/other_sound.mp4"] = PAIR + x264(3) + ["-c:a", "ac3"]
 clips["pairs/other_number.mp4"] = PAIR + x264(3) + ["-an"]
+# Audio files to add to an edit: 8 s that beep at 3000 Hz, unlike the videos.
+SOUND = beep(3000, seconds=8)
+for name, opts in {
+    "beep.mp3": ["-c:a", "libmp3lame", "-b:a", "128k"], "beep.aac": AAC, "beep.m4a": AAC, "beep.flac": ["-c:a", "flac"],
+    "beep.wav": ["-c:a", "pcm_s16le"], "beep24.wav": ["-c:a", "pcm_s24le"], "beep.ogg": OPUS, "beep.ac3": ["-c:a", "ac3"],
+    "beep.eac3": ["-c:a", "eac3"], "beep.mka": ["-c:a", "aac"], "vorbis.ogg": ["-c:a", "libvorbis"],
+}.items():
+    clips[f"sounds/{name}"] = SOUND + opts
+# Never as loud as a beep, but it changes how many bits a second needs.
+NOISE = "0.04*(random(0)-0.5)*lt(mod(t,20),10)"
+clips["sounds/vbr.mp3"] = lavfi(f"aevalsrc='0.5*sin(2*PI*3000*t)*lt(mod(t,1),0.1)+{NOISE}':s=44100:c=stereo:d=660") + ["-c:a", "libmp3lame", "-q:a", "6"]
+clips["sounds/long.mp4"] = (lavfi(f"testsrc2=s=320x180:r=25:d=640,{marks(320, 180)}") + beep(1000, seconds=640)
+                            + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "35", "-pix_fmt", "yuv420p", "-g", "50"] + AAC)
+# A tone of its own on each channel: 400, 600, 800, 60, 1000 and 1200 Hz.
+TONES = "|".join(f"0.2*sin(2*PI*{hz}*t)" for hz in (400, 600, 800, 60, 1000, 1200))
+SURROUND = lavfi(f"aevalsrc='{TONES}':s=48000:c=5.1:d=4")
+clips["sounds/surround.wav"] = SURROUND + ["-c:a", "pcm_s16le"]
+clips["sounds/surround.mp4"] = lavfi(f"testsrc2=s=640x360:r=25:d=4,{marks(640, 360)}") + SURROUND + x264(3) + ["-c:a", "aac", "-b:a", "384k"]
+clips["sounds/surround.mkv"] = lavfi(f"testsrc2=s=640x360:r=25:d=4,{marks(640, 360)}") + SURROUND + x264(3) + ["-c:a", "ac3", "-b:a", "448k"]
+for name, peak in (("quiet", 0.02), ("loud", 0.98)):
+    clips[f"sounds/{name}.mp4"] = (lavfi(f"testsrc2=s=640x360:r=25:d=4,{marks(640, 360)}")
+                                   + lavfi(f"aevalsrc='{peak}*sin(2*PI*1000*t)*lt(mod(t,1),0.1)':s=48000:c=stereo:d=4")
+                                   + x264(3) + ["-c:a", "aac", "-b:a", "256k"])
+# Three tracks with languages, the second one the default.
+clips["sounds/languages.mkv"] = VIDEO + beep(1000) + beep(2000) + beep(3000) + [
+    "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a"] + x264(3) + AAC + [
+    "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=ger", "-disposition:a:0", "0", "-disposition:a:1", "default",
+    "-disposition:a:2", "0"]
 # Made from other clips: a rotation flag, and an edit list that hides frames before the start.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
     "pairs/other_rotation.mp4": ["-display_rotation", "90", "-i", str(OUT / "pairs/h264_same.mp4"), "-c", "copy"],
     "editlist.mp4": ["-ss", "1.48", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
 }
+
+
+if args.check:
+    made = Path(__file__).stat().st_mtime
+    names = [*clips, *derived]
+    bad = [f"missing {n}" for n in names if not (OUT / n).exists()]
+    bad += [f"old {n}" for n in names if (OUT / n).exists() and (OUT / n).stat().st_mtime < made]
+    # The tests use every file in the folder, also one that this script no longer makes.
+    bad += [f"unknown {n}" for f in sorted(OUT.rglob("*")) if f.is_file() and (n := f.relative_to(OUT).as_posix()) not in names]
+    print("\n".join([*bad, f"{len(names)} clips, {len(bad)} problems"]))
+    sys.exit(1 if bad else 0)
 
 
 def make(item):

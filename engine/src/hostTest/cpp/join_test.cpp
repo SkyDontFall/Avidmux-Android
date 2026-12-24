@@ -9,7 +9,10 @@
 
 static bool test(const std::string& path) {
     const std::string name = path.substr(path.rfind('/') + 1);
-    if (name == "rot90.mp4" || name.starts_with("size_")) return true;  // barcode turned; nothing new
+    if (name == "rot90.mp4" || name.starts_with("size_")) {
+        printf("n/a  %-22s barcode turned, or nothing new\n", name.c_str());
+        return true;
+    }
     const auto s = load(path);
     const auto all = codes(*s);
     const int tracks = audioTracks(*s), n = s->frameCount();
@@ -36,12 +39,13 @@ static bool test(const std::string& path) {
             const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/join_" + name +
                                     (copy ? "_c" : "_r") + (c == Container::Mp4 ? ".mp4" : ".mkv");
             std::string why;
-            if (copy ? !copyProblem(*s, c).empty() : !soundProblem(*s, c).empty()) continue;
+            if (!problemOf(*s, segments, c, !copy).empty() || (!copy && !tracks)) continue;
             try {
                 int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-                if (copy) copySegments(segments, c, fd, nullptr);
-                else reencodeSegments(*s, segments, true, c, fd, nullptr);
-                Source r(fd, nullptr);
+                if (copy) copySegments(segments, tracksOf(*s), 0, c, fd, nullptr);
+                else reencodeSegments(*s, segments, tracksOf(*s), 0, c, fd, nullptr);
+                const auto opened = std::make_shared<Source>(fd, nullptr);
+                const Source& r = *opened;
                 close(fd);
 
                 std::vector<int> want, starts;
@@ -73,9 +77,9 @@ static bool test(const std::string& path) {
                     notes += line;
                     if (std::max(worst[0], worst[1]) >= 0.05) why = "sound is off:" + std::string(line);
                     // Every packet must come from the source.
-                    auto from = audioPacketHashes(*s, t);
+                    auto from = audioPacketHashes(s, t);
                     std::sort(from.begin(), from.end());
-                    for (auto h : audioPacketHashes(r, t))
+                    for (auto h : audioPacketHashes(opened, t))
                         if (!std::binary_search(from.begin(), from.end(), h)) why = "sound was changed";
                 }
             } catch (const std::exception& e) {
@@ -87,11 +91,11 @@ static bool test(const std::string& path) {
         }
 
     // Cancelling while the index moves to the front.
-    if (copyProblem(*s, Container::Mp4).empty()) {
+    if (problemOf(*s, groups, Container::Mp4, false).empty()) {
         FILE* f = tmpfile();
         bool moving = false, stopped = false;
         try {
-            copySegments(groups, Container::Mp4, fileno(f), [&](double p) { return !(moving = p > 0.65); });
+            copySegments(groups, tracksOf(*s), 0, Container::Mp4, fileno(f), [&](double p) { return !(moving = p > 0.65); });
         } catch (const Cancelled&) {
             stopped = moving;
         }

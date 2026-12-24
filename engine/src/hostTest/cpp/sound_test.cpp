@@ -1,0 +1,854 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Desktop check of audio tracks: sound_test <test>... Without names it lists the tests. Results are decoded here with
+// FFmpeg alone, not with the engine's own reader.
+#include <functional>
+#include <map>
+#include <random>
+
+#include "helpers.h"
+#include "reencode.h"
+#include "soundwrite.h"
+
+namespace {
+
+const std::string CLIPS = "../../../testclips/out/";
+const std::string TEMP = getenv("TEMP") ? getenv("TEMP") : "/tmp";
+constexpr int64_t MS = 1000000, SECOND = 1000 * MS;
+
+using FilePtr = std::shared_ptr<SoundFile>;
+
+int openFd(const std::string& path, int flags = O_RDONLY) {
+    const int fd = open(path.c_str(), flags | O_BINARY, 0644);
+    if (fd < 0) throw Error("cannot open " + path);
+    return fd;
+}
+
+FilePtr loadSound(const std::string& name) {
+    const int fd = openFd(name.find('/') == 0 || name.find(':') != std::string::npos ? name : CLIPS + "sounds/" + name);
+    auto s = std::make_shared<SoundFile>(fd, nullptr);
+    close(fd);
+    return s;
+}
+
+void require(bool ok, const std::string& what) {
+    if (!ok) throw Error(what);
+}
+
+std::string ms(double seconds) {
+    char s[32];
+    snprintf(s, sizeof s, "%.1f ms", seconds * 1000);
+    return s;
+}
+
+/** A decoded track. Samples are placed by their time stamps, as a player that follows them would. */
+struct Decoded {
+    int rate = 0;
+    double start = 0;                    // seconds
+    double worstJump = 0;                // between the time stamps and the count of samples
+    std::vector<std::vector<float>> ch;
+    double end() const { return start + double(ch.at(0).size()) / rate; }
+};
+
+float sampleOf(const AVFrame* f, int c, int i) {
+    const bool planar = av_sample_fmt_is_planar(static_cast<AVSampleFormat>(f->format));
+    const uint8_t* d = f->extended_data[planar ? c : 0];
+    const int at = planar ? i : i * f->ch_layout.nb_channels + c;
+    switch (av_get_packed_sample_fmt(static_cast<AVSampleFormat>(f->format))) {
+        case AV_SAMPLE_FMT_S16: return float(reinterpret_cast<const int16_t*>(d)[at] / 32768.);
+        case AV_SAMPLE_FMT_S32: return float(reinterpret_cast<const int32_t*>(d)[at] / 2147483648.);
+        case AV_SAMPLE_FMT_FLT: return reinterpret_cast<const float*>(d)[at];
+        default: throw Error("unexpected sample format");
+    }
+}
+
+Decoded decode(const Media& m, int track) {
+    Format f = m.open();
+    const int stream = m.soundStream(track)->index;
+    AVStream* st = f.ctx->streams[stream];
+    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+    CodecPtr c(avcodec_alloc_context3(codec));
+    check(avcodec_parameters_to_context(c.get(), st->codecpar), "decoder");
+    c->pkt_timebase = st->time_base;
+    check(avcodec_open2(c.get(), codec, nullptr), "decoder");
+    PacketPtr p = newPacket();
+    FramePtr fr = newFrame();
+    Decoded d;
+    for (bool eof = false;;) {
+        int err = avcodec_receive_frame(c.get(), fr.get());
+        if (err == AVERROR(EAGAIN) && !eof) {
+            err = av_read_frame(f.ctx.get(), p.get());
+            if (err < 0) eof = true, avcodec_send_packet(c.get(), nullptr);
+            else if (p->stream_index == stream) check(avcodec_send_packet(c.get(), p.get()), "decoding");
+            av_packet_unref(p.get());
+            continue;
+        }
+        if (err == AVERROR_EOF) break;
+        check(err, "decoding");
+        const double t = fr->best_effort_timestamp * av_q2d(st->time_base);
+        if (d.ch.empty()) {
+            d.rate = fr->sample_rate;
+            d.start = t;
+            d.ch.resize(fr->ch_layout.nb_channels);
+        }
+        require(int(d.ch.size()) == fr->ch_layout.nb_channels && d.rate == fr->sample_rate, "the format changes on the way");
+        const double jump = t - d.end();
+        d.worstJump = std::max(d.worstJump, std::abs(jump));
+        // Joined copies overlap or leave holes of less than a packet.
+        const auto at = std::max<int64_t>(0, std::llrint((t - d.start) * d.rate));
+        for (size_t k = 0; k < d.ch.size(); k++) {
+            if (std::abs(jump) > 0.002) d.ch[k].resize(at);
+            for (int i = 0; i < fr->nb_samples; i++) d.ch[k].push_back(sampleOf(fr.get(), int(k), i));
+        }
+    }
+    require(!d.ch.empty(), "no sound came out");
+    return d;
+}
+
+double peak(const std::vector<float>& v) {
+    float p = 0;
+    for (float x : v) p = std::max(p, std::abs(x));
+    return p;
+}
+
+/** How strong a tone is, as its amplitude. */
+double tone(const Decoded& d, int channel, double hz, double from = 0.5, double to = 3.5) {
+    double re = 0, im = 0;
+    const int64_t a = int64_t(from * d.rate), b = std::min<int64_t>(int64_t(to * d.rate), d.ch[channel].size());
+    for (int64_t i = a; i < b; i++) {
+        const double w = 2 * M_PI * hz * double(i) / d.rate, window = 0.5 - 0.5 * cos(2 * M_PI * double(i - a) / double(b - a));
+        re += d.ch[channel][i] * cos(w) * window;
+        im += d.ch[channel][i] * sin(w) * window;
+    }
+    return 4 * std::hypot(re, im) / double(b - a);
+}
+
+/** When beeps start and how high they are. */
+struct Beep {
+    double at, hz;
+};
+
+std::vector<Beep> beepsOf(const Decoded& d, int channel = 0, float loud = 0.1f) {
+    std::vector<Beep> all;
+    const auto& v = d.ch[channel];
+    int64_t last = -d.rate;
+    int64_t begun = -1, crossings = 0, crossingsTillLast = 0;
+    auto close = [&] {
+        if (begun >= 0 && last > begun) all.back().hz = double(crossingsTillLast) / 2 * d.rate / double(last - begun);
+    };
+    for (int64_t i = 0; i < int64_t(v.size()); i++) {
+        if (i && (v[i] > 0) != (v[i - 1] > 0) && begun >= 0 && i - last < d.rate / 200) crossings++;
+        if (std::abs(v[i]) <= loud) continue;
+        if (i - last > d.rate * 6 / 100) {
+            close();
+            all.push_back({d.start + double(i) / d.rate, 0});
+            begun = i;
+            crossings = 0;
+        }
+        last = i;
+        crossingsTillLast = crossings;
+    }
+    close();
+    return all;
+}
+
+/** Where each beep of the result has to be, worked out from the edit without the engine's own mapping. */
+struct Expected {
+    std::vector<double> beeps;
+    std::vector<double> cuts;  // near these, a beep may be cut
+    double length = 0;
+};
+
+double timeOf(const Source& s, int64_t pts) { return pts * av_q2d(s.video()->time_base); }
+
+/** contentAt(source, first) is the time of a segment's first frame counted by what the beeps mark. */
+Expected expect(const std::vector<Segment>& segments, double shift, const std::function<double(const Segment&)>& contentAt) {
+    Expected e;
+    for (auto& g : segments) {
+        const double length = timeOf(*g.source, g.source->frameEnd(g.last)) - timeOf(*g.source, g.source->frame(g.first).pts);
+        const double from = contentAt(g) - shift, begin = contentAt(g) - timeOf(*g.source, g.source->frame(g.first).pts - g.source->frame(0).pts);
+        const double end = begin + timeOf(*g.source, g.source->frameEnd(g.source->frameCount() - 1) - g.source->frame(0).pts);
+        for (double k = std::ceil(from - 1e-6); k < from + length - 1e-6; k++)
+            if (k > begin - 0.01 && k < end - 0.01) e.beeps.push_back(e.length + k - from);
+        e.cuts.push_back(e.length);
+        e.length += length;
+    }
+    e.cuts.push_back(e.length);
+    return e;
+}
+
+/** The largest error of any beep. Throws if one is missing or was not expected. */
+double compare(const Expected& e, const std::vector<Beep>& found, double limit, double hz = 0) {
+    double worst = 0;
+    auto nearCut = [&](double t, double before) {
+        return std::any_of(e.cuts.begin(), e.cuts.end(), [&](double c) { return t > c - before && t < c + 0.15; });
+    };
+    int checked = 0;
+    for (double want : e.beeps) {
+        if (nearCut(want, 0.15)) continue;
+        double best = 9;
+        for (auto& b : found) {
+            if (std::abs(b.at - want) < std::abs(best)) best = b.at - want;
+            if (std::abs(b.at - want) < limit && hz > 0) require(std::abs(b.hz / hz - 1) < 0.05, "a beep of " + std::to_string(b.hz) + " Hz");
+        }
+        require(std::abs(best) < limit, "the beep due at " + std::to_string(want) + " s is off by " + ms(best));
+        worst = std::max(worst, std::abs(best));
+        checked++;
+    }
+    for (auto& b : found) {
+        const bool known = std::any_of(e.beeps.begin(), e.beeps.end(), [&](double w) { return std::abs(w - b.at) < limit; });
+        require(known || nearCut(b.at, 0.06), "there is a beep at " + std::to_string(b.at) + " s that does not belong there");
+    }
+    require(checked > 0, "no beep was checked");
+    return worst;
+}
+
+struct Result {
+    SourcePtr video;
+    int64_t clipped = 0;
+    std::string path;
+};
+
+int counter = 0;
+
+Result write(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, Container c, bool copyPicture = true, double startSeconds = 0) {
+    Result r;
+    r.path = TEMP + "/sound_" + std::to_string(getpid()) + "_" + std::to_string(counter++) + (c == Container::Mp4 ? ".mp4" : ".mkv");
+    const int fd = openFd(r.path, O_RDWR | O_CREAT | O_TRUNC);
+    const auto start = std::llrint(startSeconds * 1e9);
+    r.clipped = copyPicture ? copySegments(segments, tracks, start, c, fd, nullptr)
+                            : reencodeSegments(*segments[0].source, segments, tracks, start, c, fd, nullptr);
+    close(fd);
+    r.video = load(r.path);
+    if (!copyPicture) return r;
+    std::vector<int64_t> packets;
+    for (auto& g : segments) {
+        auto h = videoPacketHashes(*g.source, g.first, g.last);
+        packets.insert(packets.end(), h.begin(), h.end());
+    }
+    require(packets == videoPacketHashes(*r.video, 0, r.video->frameCount() - 1), "the picture's packets differ");
+    return r;
+}
+
+void done(Result& r) {
+    r.video.reset();
+    remove(r.path.c_str());
+}
+
+SoundTrack converted(SoundCodec codec, int rate = 48000, int channels = 2, int track = 0) {
+    SoundTrack t;
+    t.track = track;
+    t.codec = codec;
+    t.rate = rate;
+    t.channels = channels;
+    t.bitrate = codec == SoundCodec::Flac || codec == SoundCodec::Pcm ? 0 : codec == SoundCodec::Mp3 ? 192000 : channels == 6 ? 448000 : 96000 * channels;
+    return t;
+}
+
+SoundTrack copied(int track = 0) {
+    SoundTrack t;
+    t.track = track;
+    return t;
+}
+
+Segment whole(const SourcePtr& s) { return {s, 0, s->frameCount() - 1}; }
+
+/** Sound ends with the picture, within one packet. */
+void checkEnd(const Decoded& d, double length, double packet = 0.05) {
+    require(std::abs(d.end() - length) <= packet, "the sound ends " + ms(d.end() - length) + " after the picture");
+}
+
+double ownContent(const Segment& g) { return timeOf(*g.source, g.source->frame(g.first).pts - g.source->frame(0).pts); }
+
+std::string report(double worst) { return "worst error " + ms(worst); }
+
+// The tests. Each returns a note on what it measured, or throws.
+
+std::string selection() {
+    const auto s = load(CLIPS + "sounds/languages.mkv");
+    for (Container c : {Container::Mp4, Container::Mkv}) {
+        SoundTrack a = copied(2), b = copied(0), twice = copied(2);
+        a.ownLanguage = b.ownLanguage = twice.ownLanguage = false;
+        a.language = "fra", b.language = "und", twice.language = "jpn";
+        b.isDefault = true;
+        auto r = write({whole(s)}, {a, b, twice}, c);
+        require(r.video->soundTracks() == 3, "wrong number of tracks");
+        const char* languages[] = {"fra", "", "jpn"};
+        const double hz[] = {3000, 1000, 3000};
+        const int from[] = {2, 0, 2};
+        for (int t = 0; t < 3; t++) {
+            const AVStream* st = r.video->soundStream(t);
+            auto* l = av_dict_get(st->metadata, "language", nullptr, 0);
+            std::string is = l ? l->value : "";
+            if (is == "und") is = "";
+            require(is == languages[t], "track " + std::to_string(t) + " has the language " + is);
+            require(bool(st->disposition & AV_DISPOSITION_DEFAULT) == (t == 1), "wrong default track in " + std::string(label(c)));
+            const auto mine = audioPacketHashes(r.video, t), all = audioPacketHashes(s, from[t]);
+            // MKV files cannot start within a packet, so the first one may be missing there.
+            require(std::equal(mine.rbegin(), mine.rend(), all.rbegin()) && mine.size() + (c == Container::Mkv) >= all.size(), "the sound's packets differ");
+            require(std::abs(beepsOf(decode(*r.video, t)).at(0).hz / hz[t] - 1) < 0.05, "track " + std::to_string(t) + " is another one");
+        }
+        done(r);
+        r = write({whole(s)}, {}, c);
+        require(r.video->soundTracks() == 0, "there is sound although all tracks were removed");
+        done(r);
+        // Untouched, each track keeps the language the file gives it.
+        r = write({whole(s)}, tracksOf(*s), c);
+        require(!strcmp(av_dict_get(r.video->soundStream(1)->metadata, "language", nullptr, 0)->value, "ger"), "the language was lost");
+        done(r);
+    }
+    return "order, languages, default track and packets are right";
+}
+
+/** The same edit of two videos everywhere: 24 segments. Those of the second one count frames from 1000 on. */
+std::vector<Segment> manySegments(const SourcePtr& a, const SourcePtr& b, bool copyPicture, bool roomAtEnds) {
+    std::vector<Segment> v;
+    for (int i = 0; i < 24; i++) {
+        const SourcePtr& s = i % 3 == 1 ? b : a;
+        if (copyPicture) {
+            const auto &st = s->joinStarts(), &en = s->copyEnds();
+            const size_t usable = st.size() - (roomAtEnds ? 2 : 0);
+            const int first = st[(roomAtEnds ? 1 : 0) + size_t(i * 5 + i / 4) % usable];
+            v.push_back({s, first, *std::lower_bound(en.begin(), en.end(), first)});
+        } else {
+            const int low = roomAtEnds ? 15 : 0, room = s->frameCount() - 2 * low - 45;
+            const int first = low + (i * 37 + 11) % room;
+            v.push_back({s, first, first + 28 + i % 11});
+        }
+    }
+    return v;
+}
+
+double pairContent(const SourcePtr& b, const Segment& g) { return ownContent(g) + (g.source == b ? 40 : 0); }
+
+/** The scenario that ends the phase: many segments from two videos and one shifted track. */
+std::string manyShifted(bool copyPicture) {
+    const auto a = load(CLIPS + "pairs/h264_first.mp4"), b = load(CLIPS + "pairs/h264_same.mp4");
+    std::string notes;
+    for (int shift : {0, 300, -450}) {
+        const auto segments = manySegments(a, b, copyPicture, shift != 0);
+        const auto e = expect(segments, shift / 1e3, [&](const Segment& g) { return pairContent(b, g); });
+        for (Container c : {Container::Mp4, Container::Mkv}) {
+            SoundTrack copy = copied(), aac = converted(SoundCodec::Aac), plain = copied();
+            copy.shift = aac.shift = shift * MS;
+            const auto layout = Layout::of(segments, NANO);
+            if (auto p = copyProblem(copy, layout, c, false); !p.empty()) throw Error("shift " + std::to_string(shift) + ": " + p);
+            auto r = write(segments, {copy, aac, plain}, c, copyPicture);
+            const Decoded d = decode(*r.video, 0), exact = decode(*r.video, 1);
+            const double copyError = compare(e, beepsOf(d), 0.05, 1000), exactError = compare(e, beepsOf(exact), 0.005, 1000);
+            // The other track must not move along.
+            compare(expect(segments, 0, [&](const Segment& g) { return pairContent(b, g); }), beepsOf(decode(*r.video, 2)), 0.05);
+            checkEnd(d, e.length);
+            checkEnd(exact, e.length);
+            require(exact.worstJump < 0.002, "the converted sound has gaps");
+            notes += " " + std::to_string(shift) + " ms " + label(c) + ": copied " + ms(copyError) + ", converted " + ms(exactError) + ";";
+            done(r);
+        }
+    }
+    return notes;
+}
+std::string manyCopied() { return manyShifted(true); }
+std::string manyReencoded() { return manyShifted(false); }
+
+/** A copy with a shift holds the source's own packets, and one that would leave a hole is refused. */
+std::string shiftedPackets() {
+    const auto s = load(CLIPS + "h264_bf.mp4");
+    for (int shift : {0, 500, -700}) {
+        SoundTrack t = copied();
+        t.shift = shift * MS;
+        const auto &st = s->copyStarts(), &en = s->copyEnds();
+        auto r = write({{s, st[1], en[en.size() - 2]}}, {t}, Container::Mp4);
+        const auto mine = audioPacketHashes(r.video, 0), all = audioPacketHashes(s, 0);
+        require(std::search(all.begin(), all.end(), mine.begin(), mine.end()) != all.end(), "the packets are not a run of the source's");
+        done(r);
+    }
+    SoundTrack late = copied(), early = copied();
+    late.shift = 300 * MS, early.shift = -300 * MS;
+    const auto two = Layout::of({whole(s), whole(s)}, NANO), one = Layout::of({whole(s)}, NANO);
+    require(copyProblem(late, two, Container::Mp4, false).find("without sound at a cut") != std::string::npos, "a hole at a cut was not noticed");
+    require(copyProblem(early, one, Container::Mp4, false).find("before the picture") != std::string::npos, "sound that ends early was not noticed");
+    require(copyProblem(late, one, Container::Mp4, false).empty(), "sound may start late: " + copyProblem(late, one, Container::Mp4, false));
+    // At the start of the file, the first packet comes late, but at the right time.
+    auto r = write({whole(s)}, {late}, Container::Mp4);
+    const double e = compare(expect({whole(s)}, 0.3, ownContent), beepsOf(decode(*r.video, 0)), 0.05);
+    done(r);
+    return report(e);
+}
+
+std::string gains() {
+    std::string notes;
+    const auto quiet = load(CLIPS + "sounds/quiet.mp4"), loud = load(CLIPS + "sounds/loud.mp4"), none = load(CLIPS + "noaudio.mp4");
+    auto run = [&](const SourcePtr& s, SoundTrack t, int64_t* clipped = nullptr) {
+        auto r = write({whole(s)}, {t}, Container::Mkv);
+        const double p = peak(decode(*r.video, 0).ch[0]);
+        if (clipped) *clipped = r.clipped;
+        done(r);
+        return 20 * log10(p);
+    };
+    for (double db : {-30., -6., 0., 12., 30.}) {
+        SoundTrack t = converted(SoundCodec::Pcm);
+        t.bits = 24;
+        const double before = run(quiet, t);
+        t.gain = pow(10, db / 20);
+        const double change = run(quiet, t) - before;
+        require(std::abs(change - db) < 0.05, "asked for " + std::to_string(db) + " dB, got " + std::to_string(change));
+    }
+    int64_t clipped = 0;
+    SoundTrack over = converted(SoundCodec::Pcm);
+    over.gain = 4;
+    run(loud, over, &clipped);
+    require(clipped > 1000, "clipping was not reported");
+    run(loud, converted(SoundCodec::Pcm), &clipped);
+    require(clipped == 0, "clipping was reported without gain");
+    for (auto& s : {quiet, loud})
+        for (SoundCodec codec : {SoundCodec::Pcm, SoundCodec::Flac, SoundCodec::Aac}) {
+            SoundTrack t = converted(codec);
+            const double p = peakOf(t, Layout::of({whole(s)}, NANO), nullptr);
+            t.gain = pow(10, -1. / 20) / p;
+            const double is = run(s, t, &clipped);
+            notes += " " + std::to_string(is).substr(0, 6);
+            require(std::abs(is + 1) < (codec == SoundCodec::Aac ? 1.0 : 0.05), "the peak is at " + std::to_string(is) + " dBFS");
+            require(clipped == 0, "normalizing clipped");
+        }
+    require(peakOf(converted(SoundCodec::Pcm), Layout::of({whole(none)}, NANO), nullptr) == 0, "silence has a peak");
+    // The peak of a part is not that of the whole: between the beeps there is nothing.
+    require(peakOf(converted(SoundCodec::Pcm), Layout::of({{loud, 8, 20}}, NANO), nullptr) < 0.01, "the peak is not that of the part");
+    return "normalized to" + notes + " dBFS";
+}
+
+std::string rates() {
+    double worst = 0;
+    const auto s = load(CLIPS + "h264_bf.mp4"), other = load(CLIPS + "insert.mp4");
+    for (int rate : {32000, 44100, 48000, 96000})
+        for (auto& clip : {s, other}) {
+            auto r = write({whole(clip)}, {converted(SoundCodec::Flac, rate)}, Container::Mkv);
+            const Decoded d = decode(*r.video, 0);
+            require(d.rate == rate, "the rate is " + std::to_string(d.rate));
+            worst = std::max(worst, compare(expect({whole(clip)}, 0, ownContent), beepsOf(d), 0.005, clip == s ? 1000 : 3000));
+            checkEnd(d, timeOf(*clip, clip->frameEnd(clip->frameCount() - 1) - clip->frame(0).pts), 0.001);
+            done(r);
+        }
+    return report(worst);
+}
+
+std::string channels() {
+    constexpr double HZ[] = {400, 600, 800, 60, 1000, 1200}, A = 0.2;
+    for (const char* name : {"surround.mp4", "surround.mkv"}) {
+        const auto s = load(CLIPS + "sounds/" + name);
+        auto run = [&](SoundTrack t, const std::vector<std::vector<double>>& want) {  // for each output channel, the strength of each input
+            t.inputs = 6;
+            auto r = write({whole(s)}, {t}, Container::Mkv);
+            const Decoded d = decode(*r.video, 0);
+            require(d.ch.size() == want.size(), "there are " + std::to_string(d.ch.size()) + " channels");
+            for (size_t c = 0; c < want.size(); c++)
+                for (int i = 0; i < 6; i++)
+                    if (const double is = tone(d, int(c), HZ[i]) / A; std::abs(is - want[c][i]) > 0.03)
+                        throw Error(std::string(name) + ": input " + std::to_string(i) + " is at " + std::to_string(is) + " in channel " + std::to_string(c) +
+                                    " of " + std::to_string(want.size()) + ", not " + std::to_string(want[c][i]));
+            done(r);
+        };
+        // Left + 0.707 center + 0.707 surround, scaled so that full scale everywhere stays full scale.
+        const double h = M_SQRT1_2, n = 1 / (1 + 2 * h);
+        run(converted(SoundCodec::Pcm, 48000, 2), {{n, 0, h * n, 0, h * n, 0}, {0, n, h * n, 0, 0, h * n}});
+        const double m = 1 / (2 * h + 1 + 2 * 0.5);
+        run(converted(SoundCodec::Pcm, 48000, 1), {{h * m, h * m, m, 0, 0.5 * m, 0.5 * m}});
+        std::vector<std::vector<double>> same(6, std::vector<double>(6));
+        for (int i = 0; i < 6; i++) same[i][i] = 1;
+        run(converted(SoundCodec::Flac, 48000, 6), same);
+        SoundTrack t = converted(SoundCodec::Pcm, 48000, 6);
+        t.map = {1, 0, -1, 3, 5, 4};  // left and right swapped, no center
+        run(t, {same[1], same[0], std::vector<double>(6), same[3], same[5], same[4]});
+        t = converted(SoundCodec::Pcm, 48000, 1);
+        t.map = {2};
+        run(t, {same[2]});
+        t = converted(SoundCodec::Pcm, 48000, 2);
+        t.map = {4, -1};
+        run(t, {same[4], std::vector<double>(6)});
+    }
+    // A mix can be louder than its parts, but not than full scale.
+    const auto loud = load(CLIPS + "sounds/loud.mp4");
+    for (int channels : {1, 2, 6}) {
+        auto r = write({whole(loud)}, {converted(SoundCodec::Pcm, 48000, channels)}, Container::Mkv);
+        const Decoded d = decode(*r.video, 0);
+        for (auto& c : d.ch) require(peak(c) < 0.9999, "mixing clipped");
+        require(channels != 6 || peak(d.ch[2]) < 0.001, "stereo leaked into the center");
+        done(r);
+    }
+    return "mixes, maps and full scale are right";
+}
+
+const char* const SOUNDS[] = {"beep.mp3", "beep.aac", "beep.m4a", "beep.flac", "beep.wav", "beep24.wav",
+                              "beep.ogg", "beep.ac3", "beep.eac3", "beep.mka", "vorbis.ogg", "vbr.mp3"};
+
+/** Files of raw packets cannot say how much their encoder put in front. */
+double hiddenDelay(const std::string& name) { return name == "beep.ac3" || name == "beep.eac3" ? 256 / 48e3 : name == "beep.aac" ? 1024 / 48e3 : 0; }
+
+std::string added() {
+    const auto s = load(CLIPS + "h264_bf.mp4");
+    std::string notes;
+    const auto &st = s->joinStarts(), &en = s->copyEnds();
+    // Cuts in the video do not cut the file.
+    const std::vector<Segment> cut{{s, st[2], en[3]}, {s, st[0], en[1]}, {s, st[1], en[1]}};
+    double length = 0;
+    for (auto& g : cut) length += timeOf(*s, s->frameEnd(g.last) - s->frame(g.first).pts);
+    for (const char* name : SOUNDS) {
+        const auto file = loadSound(name);
+        double worst[2] = {0, 0};
+        for (double start : {0., 1.4})
+            for (int shift : {0, 250, -600}) {
+                SoundTrack copy = copied(), aac = converted(SoundCodec::Aac);
+                copy.file = aac.file = file;
+                copy.shift = aac.shift = shift * MS;
+                Expected e;
+                e.length = length;
+                e.cuts = {0, length};
+                for (double k = std::ceil(start - shift / 1e3 - 1e-6); k - start + shift / 1e3 < length; k++)
+                    if (k >= 0 && k < 8) e.beeps.push_back(k - start + shift / 1e3 + hiddenDelay(name));
+                std::vector<SoundTrack> tracks{aac};
+                const auto layout = Layout::of(cut, NANO, std::llrint(start * 1e9));
+                const std::string problem = copyProblem(copy, layout, Container::Mkv, false);
+                if (problem.empty()) tracks.push_back(copy);
+                else throw Error(std::string(name) + ": " + problem);
+                auto r = write(cut, tracks, Container::Mkv, true, start);
+                for (size_t t = 0; t < tracks.size(); t++) {
+                    const Decoded d = decode(*r.video, int(t));
+                    try {
+                        worst[t] = std::max(worst[t], compare(e, beepsOf(d), t ? 0.05 : 0.005, 3000));
+                    } catch (const std::exception& x) {
+                        throw Error(std::string(name) + (t ? " copied" : " converted") + " from " + ms(start) + " shifted " + std::to_string(shift) + ": " + x.what());
+                    }
+                    checkEnd(d, length, 0.1);
+                }
+                done(r);
+            }
+        notes += std::string(" ") + name + " " + ms(worst[0]) + "/" + ms(worst[1]);
+    }
+    // It ends before the picture: silence when converted, a reason when copied.
+    const auto file = loadSound("beep.mp3");
+    SoundTrack t = converted(SoundCodec::Aac), copy = copied();
+    t.file = copy.file = file;
+    const std::vector<Segment> longer{whole(s), whole(s)};
+    require(!copyProblem(copy, Layout::of(longer, NANO), Container::Mkv, false).empty(), "a copy cannot be filled with silence");
+    auto r = write(longer, {t}, Container::Mkv);
+    const Decoded d = decode(*r.video, 0);
+    checkEnd(d, 12);
+    require(beepsOf(d).size() == 8 && beepsOf(d).back().at < 7.1, "the end is not silent");
+    done(r);
+    return "converted/copied:" + notes;
+}
+
+std::string longVideo() {
+    const auto s = load(CLIPS + "sounds/long.mp4");
+    const auto file = loadSound("vbr.mp3");
+    std::string notes;
+    const auto &st = s->copyStarts();
+    const int late = *std::lower_bound(st.begin(), st.end(), 15000);
+    for (int first : {0, late}) {
+        const std::vector<Segment> part{{s, first, s->frameCount() - 1}};
+        SoundTrack copy = copied(), aac = converted(SoundCodec::Aac), own = copied();
+        copy.file = aac.file = file;
+        const double start = first / 25.;
+        if (auto p = copyProblem(copy, Layout::of(part, NANO, std::llrint(start * 1e9)), Container::Mp4, false); !p.empty()) throw Error(p);
+        auto r = write(part, {copy, aac, own}, Container::Mp4, true, start);
+        const auto e = expect(part, 0, ownContent);
+        notes += " from " + std::to_string(int(start)) + " s copied " + ms(compare(e, beepsOf(decode(*r.video, 0)), 0.05, 3000));
+        notes += ", converted " + ms(compare(e, beepsOf(decode(*r.video, 1)), 0.005, 3000));
+        notes += ", own sound " + ms(compare(e, beepsOf(decode(*r.video, 2)), 0.05, 1000)) + ";";
+        done(r);
+    }
+    return notes;
+}
+
+struct Kind {
+    SoundCodec codec;
+    const char* name;
+    AVCodecID id;
+    std::vector<int> channels, rates;
+};
+const std::vector<Kind> KINDS = {
+    {SoundCodec::Aac, "AAC", AV_CODEC_ID_AAC, {1, 2, 6}, {32000, 44100, 48000, 96000}},
+    {SoundCodec::Ac3, "AC3", AV_CODEC_ID_AC3, {1, 2, 6}, {32000, 44100, 48000}},
+    {SoundCodec::Flac, "FLAC", AV_CODEC_ID_FLAC, {1, 2, 6}, {32000, 44100, 48000, 96000}},
+    {SoundCodec::Pcm, "PCM", AV_CODEC_ID_PCM_S16LE, {1, 2, 6}, {32000, 44100, 48000, 96000}},
+    {SoundCodec::Opus, "Opus", AV_CODEC_ID_OPUS, {1, 2, 6}, {48000}},
+    {SoundCodec::Mp3, "MP3", AV_CODEC_ID_MP3, {1, 2}, {32000, 44100, 48000}}};
+
+std::string codecs() {
+    std::string notes;
+    const auto a = load(CLIPS + "pairs/h264_first.mp4"), b = load(CLIPS + "pairs/h264_same.mp4");
+    const std::vector<Segment> segments{{a, 0, 89}, {b, 30, 99}, {a, 30, 99}};
+    const auto e = expect(segments, 0, [&](const Segment& g) { return pairContent(b, g); });
+    for (Container c : {Container::Mp4, Container::Mkv})
+        for (auto& k : KINDS) {
+            double worst = 0;
+            for (int n : k.channels)
+                for (int rate : k.rates) try {
+                        auto r = write(segments, {converted(k.codec, rate, n)}, c);
+                        require(r.video->soundStream(0)->codecpar->codec_id == k.id, "another codec");
+                        const Decoded d = decode(*r.video, 0);
+                        require(int(d.ch.size()) == n && d.rate == rate, "another format");
+                        // Mono goes to the center of 5.1 only in other decoders; the left channel has the beeps here.
+                        worst = std::max(worst, compare(e, beepsOf(d), 0.005, 1000));
+                        checkEnd(d, e.length);
+                        done(r);
+                    } catch (const std::exception& x) {
+                        throw Error(std::string(k.name) + " in " + label(c) + ", " + std::to_string(n) + " channels at " + std::to_string(rate) + ": " + x.what());
+                    }
+            notes += std::string(" ") + label(c) + "/" + k.name + " " + ms(worst) + ";";
+        }
+    return notes;
+}
+
+Decoded save(const SoundTrack& t, const Layout& layout, Container c, std::string* path, FilePtr* file) {
+    *path = TEMP + "/soundfile_" + std::to_string(getpid()) + "_" + std::to_string(counter++) + "." + label(c);
+    const int fd = openFd(*path, O_RDWR | O_CREAT | O_TRUNC);
+    saveSound(t, layout, c, fd, nullptr);
+    close(fd);
+    *file = loadSound(*path);
+    Decoded d = decode(**file, 0);
+    // These files hold no times. Players count from the first sample they play; FFmpeg from the encoder's delay.
+    if (!hasTimes(c)) d.start = 0;
+    return d;
+}
+
+/** The parts of a FLAC file's header that a cut must not leave as they were. */
+void checkFlac(const std::string& path, int64_t samples) {
+    FILE* f = fopen(path.c_str(), "rb");
+    uint8_t h[42] = {};
+    const size_t n = fread(h, 1, sizeof h, f);
+    fclose(f);
+    require(n == sizeof h && !memcmp(h, "fLaC", 4), "no FLAC header");
+    const int64_t length = int64_t(h[21] & 15) << 32 | int64_t(h[22]) << 24 | h[23] << 16 | h[24] << 8 | h[25];
+    require(length == samples, "the header says " + std::to_string(length) + " samples instead of " + std::to_string(samples));
+    require(std::all_of(h + 26, h + 42, [](uint8_t b) { return !b; }), "the header has a checksum of other sound");
+}
+
+std::string copiedFiles() {
+    std::string notes;
+    const auto s = load(CLIPS + "h264_bf.mp4");
+    // The video's own sound, in one part and in several.
+    for (auto& segments : std::vector<std::vector<Segment>>{{{s, 33, 121}}, {{s, 70, 140}, {s, 5, 64}, {s, 66, 131}}}) {
+        const auto layout = Layout::of(segments, NANO);
+        std::string path;
+        FilePtr f;
+        if (auto p = copyProblem(copied(), layout, Container::M4a, segments.size() == 1); !p.empty()) throw Error(p);
+        const Decoded d = save(copied(), layout, Container::M4a, &path, &f);
+        notes += " M4A " + ms(compare(expect(segments, 0, ownContent), beepsOf(d), 0.05, 1000));
+        checkEnd(d, double(layout.length) / 1e9);
+        f.reset();
+        remove(path.c_str());
+    }
+    const std::map<std::string, Container> types = {
+        {"beep.mp3", Container::Mp3}, {"beep.aac", Container::M4a}, {"beep.m4a", Container::M4a}, {"beep.flac", Container::Flac}, {"beep.wav", Container::Wav},
+        {"beep24.wav", Container::Wav}, {"beep.ogg", Container::Ogg}, {"beep.ac3", Container::Ac3}, {"beep.eac3", Container::Eac3},
+        {"beep.mka", Container::M4a}, {"vorbis.ogg", Container::Ogg}, {"vbr.mp3", Container::Mp3}};
+    for (const char* name : SOUNDS) try {
+            const auto file = loadSound(name);
+            const Container c = soundFileFor(file->soundStream(0)->codecpar->codec_id);
+            require(c == types.at(name), std::string("would become ") + label(c));
+            SoundTrack t = copied();
+            t.file = file;
+            for (double start : {0., 1.32, 1.62}) {
+                const auto layout = Layout::of({{s, 0, 99}}, NANO, std::llrint(start * 1e9));
+                if (auto p = copyProblem(t, layout, c, false); !p.empty()) throw Error(p);
+                std::string path;
+                FilePtr f;
+                const Decoded d = save(t, layout, c, &path, &f);
+                Expected e;
+                e.length = 4, e.cuts = {0, 4};
+                for (double k = std::ceil(start); k < start + 4; k++) e.beeps.push_back(k - start + hiddenDelay(name));
+                // The headers of these say exactly where the sound starts.
+                const double worst = compare(e, beepsOf(d), c == Container::Mp3 || name == std::string("beep.ogg") ? 0.002 : 0.05, 3000);
+                checkEnd(d, 4, c == Container::Wav ? 0.05 : 0.1);
+                if (c == Container::Flac) checkFlac(path, int64_t(d.ch[0].size()));
+                notes += std::string(" ") + name + " " + ms(worst);
+                f.reset();
+                remove(path.c_str());
+            }
+        } catch (const std::exception& x) {
+            throw Error(std::string(name) + ": " + x.what());
+        }
+    return notes;
+}
+
+std::string convertedFiles() {
+    std::string notes;
+    const auto s = load(CLIPS + "h264_bf.mp4");
+    const std::vector<Segment> segments{{s, 70, 140}, {s, 5, 64}, {s, 66, 131}};
+    const auto layout = Layout::of(segments, NANO);
+    const Container types[] = {Container::M4a, Container::Ac3, Container::Flac, Container::Wav, Container::Ogg, Container::Mp3};
+    for (size_t i = 0; i < KINDS.size(); i++)
+        for (int n : KINDS[i].channels) try {
+                std::string path;
+                FilePtr f;
+                const Decoded d = save(converted(KINDS[i].codec, 48000, n), layout, types[i], &path, &f);
+                const auto e = expect(segments, 0, ownContent);
+                notes += std::string(" ") + KINDS[i].name + " " + ms(compare(e, beepsOf(d), 0.005, 1000));
+                checkEnd(d, e.length);
+                if (types[i] == Container::Flac) {
+                    FILE* h = fopen(path.c_str(), "rb");
+                    uint8_t b[26];
+                    require(fread(b, 1, 26, h) == 26, "short file");
+                    fclose(h);
+                    const int64_t length = int64_t(b[21] & 15) << 32 | int64_t(b[22]) << 24 | b[23] << 16 | b[24] << 8 | b[25];
+                    require(length == int64_t(d.ch[0].size()), "the header has a wrong length");
+                }
+                f.reset();
+                remove(path.c_str());
+            } catch (const std::exception& x) {
+                throw Error(std::string(KINDS[i].name) + ", " + std::to_string(n) + " channels: " + x.what());
+            }
+    return notes;
+}
+
+/** What the player gets is what exports encode, wherever it starts. */
+std::string preview() {
+    const auto a = load(CLIPS + "pairs/h264_first.mp4"), b = load(CLIPS + "insert.mp4");
+    const std::vector<Segment> segments{{a, 13, 61}, {b, 5, 50}, {a, 0, 99}, {a, 30, 44}};
+    double worst = 0;
+    std::mt19937 random(1);
+    for (int kind = 0; kind < 4; kind++) {
+        SoundTrack t = converted(SoundCodec::Pcm, kind == 1 ? 44100 : 48000);
+        t.shift = (kind - 1) * 120 * MS;
+        t.gain = kind == 2 ? 0.5 : 1;
+        if (kind == 3) t.file = loadSound("beep.mp3");
+        const auto layout = Layout::of(segments, NANO);
+        SoundStream all(t, layout), some(t, layout);
+        const auto n = static_cast<int>(all.length());
+        std::vector<std::vector<float>> full(2, std::vector<float>(n)), part(2, std::vector<float>(5000));
+        float *whole[2] = {full[0].data(), full[1].data()}, *piece[2] = {part[0].data(), part[1].data()};
+        for (int at = 0; at < n; at += 4096) all.read(whole, at, std::min(4096, n - at));
+        for (int i = 0; i < 40; i++) {
+            const int at = int(random() % unsigned(n - 5000));
+            some.seek(at);
+            some.read(piece, 0, 5000);
+            for (int c = 0; c < 2; c++)
+                for (int k = 0; k < 5000; k++) worst = std::max(worst, double(std::abs(part[c][k] - full[c][at + k])));
+        }
+        std::string path;
+        FilePtr f;
+        const Decoded d = save(t, layout, Container::Wav, &path, &f);
+        require(int(d.ch[0].size()) == n, "the export has another length");
+        for (int k = 0; k < n; k++) require(std::abs(d.ch[1][k] - full[1][k]) < 1.01 / 32768, "the export differs at sample " + std::to_string(k));
+        f.reset();
+        remove(path.c_str());
+    }
+    require(worst < 0.01, "after a seek, samples differ by " + std::to_string(worst));
+    return "after a seek, samples differ by up to " + std::to_string(worst);
+}
+
+/** Sound of a file whose storage fails must never be taken for sound that ends, neither copied nor converted. */
+std::string failingStorage() {
+    int checked = 0;
+    auto fails = [&](auto& file, int64_t from, const std::string& what, auto job) {
+        std::string problem;
+        for (int error : {AVERROR(EIO), AVERROR_EOF}) {  // the second one: the file has become shorter
+            file.from = from;
+            file.error = error;
+            file.failed = 0;
+            problem = problemIn(job);
+            require(file.failed, what + ": the storage did not fail");
+            require(problem.find(UNREADABLE) != std::string::npos, what + ": the storage failed, but the result was: " + (problem.empty() ? "success" : problem));
+            checked++;
+        }
+        file.from = INT64_MAX;
+        problem = problemIn(job);
+        require(problem.empty(), what + ": after the storage works again: " + problem);
+    };
+    const std::string path = TEMP + "/storage_" + std::to_string(getpid());
+    auto output = [&](auto job) {
+        return [&path, job] {
+            const int fd = openFd(path, O_RDWR | O_CREAT | O_TRUNC);
+            const auto problem = problemIn([&] { job(fd); });
+            close(fd);
+            if (!problem.empty()) throw Error(problem);
+        };
+    };
+    const SoundTrack aac = converted(SoundCodec::Aac);
+    for (const char* name : {"h264_bf.mp4", "hevc_nobf.mov", "two_audio.mp4", "h264_bf.mkv", "h264_bf.ts", "xvid.avi"}) {
+        const auto s = loadFailing<Source>(CLIPS + name);
+        const std::vector<Segment> all{{s, 0, s->frameCount() - 1}};
+        const auto layout = Layout::of(all, NANO);
+        const int64_t from = s->packets()[s->packets().size() * 2 / 3].pos;
+        const std::string n = name;
+        fails(*s, from, n + " copied", output([&](int fd) { saveSound(copied(), layout, Container::Mka, fd, nullptr); }));
+        fails(*s, from, n + " converted", output([&](int fd) { saveSound(aac, layout, Container::Mka, fd, nullptr); }));
+        fails(*s, from, n + " peak", [&] { peakOf(aac, layout, nullptr); });
+        fails(*s, from, n + " with the picture copied", output([&](int fd) { copySegments(all, {aac}, 0, Container::Mkv, fd, nullptr); }));
+        fails(*s, from, n + " re-encoded", output([&](int fd) { reencodeSegments(*s, all, {aac}, 0, Container::Mkv, fd, nullptr); }));
+    }
+    const auto video = load(CLIPS + "h264_bf.mp4");
+    for (const char* name : {"beep.wav", "vbr.mp3"}) {
+        const auto file = loadFailing<SoundFile>(CLIPS + "sounds/" + name);
+        SoundTrack copy = copied(), convert = aac;
+        copy.file = convert.file = file;
+        const std::string n = name;
+        // The MP3 file is long and small, so its start is read in one piece.
+        const auto layout = Layout::of({whole(video)}, NANO, n == "vbr.mp3" ? 200 * SECOND : 0);
+        const int64_t from = 700000;
+        fails(*file, from, n + " copied", output([&](int fd) { saveSound(copy, layout, Container::Mka, fd, nullptr); }));
+        fails(*file, from, n + " converted", output([&](int fd) { saveSound(convert, layout, Container::Mka, fd, nullptr); }));
+    }
+
+    // The storage fails while a file is opened: it must not look shorter than it is.
+    auto shortened = [&](const std::string& name, auto open) {
+        copyBytes(CLIPS + name, path);
+        const int fd = openFd(path), other = openFd(path, O_RDWR);
+        const int64_t size = lseek(other, 0, SEEK_END);
+        bool done = false;
+        const auto problem = problemIn([&] {
+            open(fd, [&](double) {
+                if (!done) require(!ftruncate(other, static_cast<long>(size * 2 / 3)), "cannot shorten the file");
+                return done = true;
+            });
+        });
+        close(fd);
+        close(other);
+        require(done && problem.find(UNREADABLE) != std::string::npos, name + " became shorter, but opening it said: " + (problem.empty() ? "success" : problem));
+        checked++;
+    };
+    for (const char* name : {"size_3840x2160.mp4", "mpeg2_closed.mkv", "mpeg2_offset.ts", "xvid.avi"})
+        shortened(name, [](int fd, const Progress& p) { Source s(fd, p); });
+    for (const char* name : {"sounds/beep.wav", "sounds/vbr.mp3"})
+        shortened(name, [](int fd, const Progress& p) { SoundFile s(fd, p); });
+
+    // A file that was cut off long ago is damaged, but what it has can still be used.
+    for (const char* name : {"sounds/beep.wav", "sounds/vbr.mp3", "sounds/beep.ogg"}) {
+        copyBytes(CLIPS + name, path + ".part", name == std::string("sounds/beep.ogg") ? 50000 : 1000000);
+        const auto part = loadSound(path + ".part"), full = loadSound(CLIPS + name);
+        SoundTrack t = aac;
+        t.file = part;
+        require(part->extent(0).end < full->extent(0).end, std::string(name) + " was not cut off");
+        output([&](int fd) { saveSound(t, Layout::of({whole(video)}, NANO), Container::M4a, fd, nullptr); })();
+    }
+    remove(path.c_str());
+    remove((path + ".part").c_str());
+    return std::to_string(checked) + " failures noticed";
+}
+
+const std::map<std::string, std::string (*)()> TESTS = {
+    {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
+    {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},
+    {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview},
+    {"failing_storage", failingStorage}};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    av_log_set_level(getenv("VERBOSE") ? AV_LOG_WARNING : AV_LOG_FATAL);
+    if (argc < 2)
+        for (auto& [name, f] : TESTS) printf("%s\n", name.c_str());
+    bool ok = true;
+    for (int i = 1; i < argc; i++) {
+        std::string note;
+        bool good = true;
+        try {
+            note = TESTS.at(argv[i])();
+        } catch (const std::exception& e) {
+            note = e.what();
+            good = ok = false;
+        }
+        printf("%s %-16s %s\n", good ? "ok  " : "FAIL", argv[i], note.c_str());
+        fflush(stdout);
+    }
+    return ok ? 0 : 1;
+}

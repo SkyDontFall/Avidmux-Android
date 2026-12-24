@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,26 +89,29 @@ fun EditorScreen(model: EditorViewModel) {
     var about by rememberSaveable { mutableStateOf(false) }
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
-    val onAbout = { about = true }
+    // They keep their open sheets, dialogs and file choosers when turning the phone moves them to another place.
+    val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model) { about = true } } }
+    val preview = remember(model) { movableContentOf<EditorState, Modifier> { s, modifier -> Preview(s, model.player, modifier) } }
+    val controls = remember(model) { movableContentOf<EditorState> { Controls(it, model) } }
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
         if (wide) {
             Row(Modifier.safeDrawingPadding()) {
-                Preview(state, model.player, Modifier.weight(1.2f))
+                preview(state, Modifier.weight(1.2f))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    TopBar(state, model, onAbout)
-                    Controls(state, model)
+                    bar(state)
+                    controls(state)
                 }
             }
         } else {
             Column(Modifier.safeDrawingPadding()) {
-                TopBar(state, model, onAbout)
-                Preview(state, model.player, Modifier.weight(1f))
+                bar(state)
+                preview(state, Modifier.weight(1f))
                 // The picture keeps some room even with large text.
                 val limit = LocalConfiguration.current.screenHeightDp.dp * 0.62f
-                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { Controls(state, model) }
+                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls(state) }
             }
         }
     }
@@ -188,6 +192,9 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
         ExportStatus(export, model::cancelExport, model::dismissExport)
         val draft = state.draft
         val main = state.main
+        // Outside of what is replaced while files open, as the sheet itself adds files.
+        var audio by remember { mutableStateOf(false) }
+        if (audio && draft != null && main != null) SoundSheet(state, draft, model) { audio = false }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             draft == null || main == null -> Welcome(state, model)
@@ -195,7 +202,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
                 val limit = when {
                     state.playbackProblem != null ->
                         "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
-                    state.silentPlayback -> "This phone cannot play this file's sound. Exports still include it."
+                    state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
                     else -> null
                 }
                 if (limit != null) Text(
@@ -203,7 +210,7 @@ private fun Controls(state: EditorState, model: EditorViewModel) {
                 )
                 Editing(state, draft, model)
                 EditButtons(state, draft, model)
-                FileButtons(state, draft, export, model)
+                FileButtons(state, draft, export, model) { audio = true }
             }
         }
     }
@@ -399,31 +406,38 @@ private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier)
             )
         }
     }
-    if (typing) TimeDialog(timeline.durationUs, { typing = false }) { typing = false; model.goToTime(it) }
+    if (typing) TypingDialog({ typing = false }) { tight ->
+        TimeEntry(timeline.durationUs, tight, { typing = false }) { typing = false; model.goToTime(it) }
+    }
 }
 
+/** What is in the dialog for typing a time. */
 @Composable
-private fun TimeDialog(durationUs: Long, onDismiss: () -> Unit, onTime: (Long) -> Unit) {
+fun TimeEntry(durationUs: Long, tight: Boolean, onDismiss: () -> Unit, onTime: (Long) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val time = parseTime(text)?.takeIf { it <= durationUs }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Go to time") },
-        text = {
+    val buttons = @Composable {
+        TextButton(onDismiss) { Text("Cancel") }
+        TextButton({ time?.let(onTime) }, enabled = time != null) { Text("Go") }
+    }
+    Column(Modifier.padding(horizontal = 24.dp, vertical = if (tight) 8.dp else 24.dp)) {
+        if (!tight) Text("Go to time", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Always in this place, as the keyboard would close if it moved to another one.
             OutlinedTextField(
-                text, { text = it }, Modifier.focusRequester(focus), singleLine = true, isError = text.isNotBlank() && time == null,
-                label = { Text("Minutes:seconds") },
-                supportingText = { Text("Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.") },
+                text, { text = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, isError = text.isNotBlank() && time == null,
+                label = { Text("Minutes:seconds" + if (tight) ", up to ${formatTime(durationUs)}" else "", maxLines = 1) },
+                supportingText = if (tight) null else ({ Text("Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.") }),
                 // Number keyboards of some phones have no colon.
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { time?.let(onTime) }),
             )
-        },
-        confirmButton = { TextButton({ time?.let(onTime) }, enabled = time != null) { Text("Go") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+            if (tight) buttons()
+        }
+        if (!tight) Row(Modifier.align(Alignment.End).padding(top = 16.dp)) { buttons() }
+    }
 }
 
 /** What can be done with the marked part and the segments. */
@@ -451,16 +465,20 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
                 val segment = draft.timeline.segmentAt(draft.frame)
                 item("Move this segment earlier", segment > 0) { model.moveSegment(-1) }
                 item("Move this segment later", segment < draft.timeline.segments.lastIndex) { model.moveSegment(1) }
-                item("Reset to source", draft.timeline != state.origin?.timeline) { model.reset() }
+                item("Reset to source", !draft.sameEdit(state.origin)) { model.reset() }
             }
         }
     }
 }
 
 @Composable
-private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
+private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel, onAudio: () -> Unit) {
     var sheet by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
+    OutlinedButton({ model.pause(); onAudio() }, Modifier.fillMaxWidth(), contentPadding = Narrow) {
+        val count = state.soundTracks.size
+        Text("Audio: " + when (count) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${state.heardNumber + 1}" })
+    }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info

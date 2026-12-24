@@ -6,19 +6,10 @@
 
 #include "join.h"
 
-std::string copyProblem(const Source& source, Container container) {
-    const AVOutputFormat* fmt = av_guess_format(muxerName(container), nullptr, nullptr);
-    if (!fmt) return "This build cannot write that kind of file.";
-    const AVFormatContext* in = source.format().ctx.get();
-    for (unsigned i = 0; i < in->nb_streams; i++) {
-        const AVCodecParameters* par = in->streams[i]->codecpar;
-        const bool audio = par->codec_type == AVMEDIA_TYPE_AUDIO;
-        if (!audio && int(i) != source.format().video) continue;
-        if (avformat_query_codec(fmt, par->codec_id, FF_COMPLIANCE_NORMAL) != 1)
-            return std::string(container == Container::Mp4 ? "MP4" : "MKV") + " files cannot hold " +
-                   displayName(par->codec_id) + (audio ? " audio" : " video") + ".";
-    }
-    return "";
+std::string pictureProblem(const Source& source, Container container) {
+    const AVCodecID codec = source.videoParams()->codec_id;
+    if (canHold(container, codec)) return "";
+    return std::string(label(container)) + " files cannot hold " + displayName(codec) + " video.";
 }
 
 /** Packet index just past the last one a copy of frames ..last keeps. */
@@ -72,7 +63,8 @@ static AVStream* addVideo(AVFormatContext* mux, const Source& like, AVRational t
     return to;
 }
 
-void copySegments(const std::vector<Segment>& segments, Container container, int outFd, const Progress& progress) {
+int64_t copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
+                     Container container, int outFd, const Progress& progress) {
     if (segments.empty()) throw Error("There is nothing to export.");
     const Source& first = *segments[0].source;
     bool setsInStream = false;
@@ -86,7 +78,7 @@ void copySegments(const std::vector<Segment>& segments, Container container, int
         if (std::find(sources.begin(), sources.end(), s.source) != sources.end()) continue;
         sources.push_back(s.source);
         bases.push_back(s.source->video()->time_base);
-        if (auto problem = copyProblem(*s.source, container); !problem.empty()) throw Error(problem);
+        if (auto problem = pictureProblem(*s.source, container); !problem.empty()) throw Error(problem);
         if (auto problem = joinProblem(first, *s.source); !problem.empty())
             throw Error("These videos cannot be joined without re-encoding: " + problem + ".");
         setsInStream |= needsSetsInStream(first, *s.source);
@@ -95,15 +87,14 @@ void copySegments(const std::vector<Segment>& segments, Container container, int
     auto lengthOf = [&](const Segment& s) {
         return av_rescale_q(s.source->frameEnd(s.last) - s.source->frame(s.first).pts, s.source->video()->time_base, base);
     };
-    int64_t total = 0;
-    for (auto& s : segments) total += lengthOf(s);
+    const Layout layout = Layout::of(segments, base, start);
 
     Output out(outFd, container, 0.4, progress);
     out.requireSpace(bytes);
     copyMetadata(out.mux(), first.format().ctx.get());
     // Before the sound: some players expect that.
     AVStream* to = addVideo(out.mux(), first, base, setsInStream);
-    SoundCopy sound(out, sources, segments.size());
+    SoundTracks sound(out, tracks, layout);
     out.start();
 
     const AVCodecID codec = first.videoParams()->codec_id;
@@ -120,10 +111,10 @@ void copySegments(const std::vector<Segment>& segments, Container container, int
         const int64_t zero = from.frame(seg.first).pts;
         const int ownFraming = nalLengthSize(from.videoParams());
         auto place = [&](int64_t time) { return offset + av_rescale_q(time - zero, tb, base); };
-        sound.begin(seg, av_rescale_q(offset, base, {1, 1000000000}));
         reader->seek(startPacket);
-        int index;
+        int index, reached = -1;
         while (reader->next(pkt.get(), index) && index < stopPacket) {
+            reached = std::max(reached, index);
             const PacketEntry& p = from.packets()[index];
             if (index < startPacket || !keeps(p, seg.first)) {
                 av_packet_unref(pkt.get());
@@ -146,14 +137,16 @@ void copySegments(const std::vector<Segment>& segments, Container container, int
             pkt->stream_index = to->index;
             pkt->pos = -1;
             out.write(pkt.get());
-            sound.writeUntil(av_rescale_q(dts, base, {1, 1000000000}));
-            out.report(double(std::max<int64_t>(0, dts)) / double(total));
+            sound.writeUntil(av_rescale_q(dts, base, NANO));
+            out.report(av_rescale_q(std::max<int64_t>(0, dts), base, NANO) / double(layout.length));
         }
         av_packet_unref(pkt.get());
-        sound.end();
+        if (reached + 1 < stopPacket) throw Error("The file changed or could not be read the same way twice.");
         offset += lengthOf(seg);
     }
+    sound.finish();
     out.finish();
+    return sound.clipped();
 }
 
 std::vector<int64_t> videoPacketHashes(const Source& s, int first, int last) {

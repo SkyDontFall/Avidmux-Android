@@ -11,9 +11,8 @@ const char* outputCodec(const Source& main);
 
 /**
  * Decodes the segments and encodes them into one new file. Keeps every frame of each segment with its
- * own timing. The main video, which must be one of the sources, sets size, rotation, colors and
- * audio format; frames of other sources are fitted into it with black borders.
- * keepSound copies the sound instead of converting it to AAC; see soundProblem for when that works.
+ * own timing. The main video, which must be one of the sources, sets size, rotation and colors; frames of other
+ * sources are fitted into it with black borders. The sound is as for copySegments().
  */
-void reencodeSegments(const Source& main, const std::vector<Segment>& segments, bool keepSound, Container container,
-                      int outFd, const Progress& progress);
+int64_t reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
+                         int64_t start, Container container, int outFd, const Progress& progress);

@@ -1,0 +1,242 @@
+# Fixed bugs
+
+The full write-ups of fixed bugs. There is no need to read this file unless something similar happens again:
+[BUGS.md](BUGS.md) has one line for each bug here. Look up only the entry you need.
+
+Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `engine/src/androidTest`.
+
+## Found while testing Phase 2
+
+### 1. A search for black frames can crash the app when its video is closed
+
+- **Status:** fixed
+- **Requirement:** Sources stay open while something needs them. Black-frame search with cancel.
+- **Steps:** Search for a black frame. While it runs, another app hands over a video, which replaces this one.
+- **Expected:** The search stops, and the new video opens.
+- **Actual:** If the old video is closed before the search has noticed the cancel, the native code reads freed
+  memory and the process dies (0xC0000409 on the desktop). It depends on timing in the app, so the test closes
+  the video in the middle of a search.
+- **Cause:** The native code used the video through a pointer that closing it freed. It now holds a share of the
+  video until the work is done (`jni.cpp`).
+- **Test:** `EditingTest.aSearchOutlivesItsVideo`, `EditingTest.anotherVideoDuringASearch`
+
+### 2. Turning the phone answers the question about the last edit
+
+- **Status:** fixed
+- **Requirement:** Recover the session after a crash. After a normal start the user decides.
+- **Steps:** Make an edit, end the app, start it from the launcher. While it shows "Your last edit was not
+  saved", turn the phone.
+- **Expected:** The question stays.
+- **Actual:** The app opens the last edit by itself.
+- **Cause:** Turning the phone makes a new screen with a saved state, which the app took for a return after
+  Android had stopped it. This is now decided once per start (`EditorViewModel.begin`).
+- **Test:** `ProjectsTest.turningThePhoneDoesNotAnswerForTheUser`
+
+### 3. The wrong still picture after stopping at the current frame
+
+- **Status:** fixed
+- **Requirement:** Still frames remain the exact reference.
+- **Steps:** Play. Tap the timeline exactly at the current position, or press +1 s inside a frame that lasts
+  longer than that.
+- **Expected:** The picture of the frame it stopped at.
+- **Actual:** The picture from before playing stays on screen, while the frame number is the new one.
+- **Cause:** A new picture was only asked for when the frame number changed, and it had already changed while
+  playing (`EditorViewModel.show`).
+- **Test:** `PlaybackTest.goingToTheCurrentFrameWhilePlayingShowsThatFrame`
+
+### 4. The app can crash when one short export follows another
+
+- **Status:** fixed
+- **Requirement:** Background export in a foreground service.
+- **Steps:** Export a very short part again and again, each time as soon as the one before is done.
+- **Expected:** Every export is saved.
+- **Actual:** `ForegroundServiceDidNotStartInTimeException`, and Android stops the app.
+- **Cause:** The service stopped itself without regard to a start that was still on its way. It now names the
+  start it has answered (`ExportService.watch`). The same change ends the service when "Cancel" is tapped too late.
+- **Test:** `ExportTest.theSameVideoCanBeExportedManyTimes`, `ExportTest.cancelFromTheNotification` (phone)
+
+### 5. The app crashes and loses the export when many have the same name
+
+- **Status:** fixed
+- **Requirement:** Background export. Nothing half-finished is left behind, and a finished one is saved.
+- **Steps:** Export the same video 33 times without deleting the results.
+- **Expected:** Every export is saved.
+- **Actual:** Android numbers files of the same name, but gives up after 32. The last step, making the finished
+  file visible, throws `IllegalStateException: Failed to build unique file`. The app crashes.
+- **Cause:** Nothing handled that Android refuses the name. The time is now added to it
+  (`ExportManager.withFreeName`).
+- **Test:** `ExportTest.theSameVideoCanBeExportedManyTimes` (phone)
+
+### 6. Joined H.264 videos in MP4 have the tag `avc1`, not `avc3`
+
+- **Status:** fixed, by changing the requirement and not the app
+- **Requirement:** Section 4, joins with different parameter sets: "with the correct codec tag (`avc3`/`hev1` in MP4).
+  Verify that the output decodes fully on the phone".
+- **Steps:** Join `pairs/h264_first.mp4` and `pairs/h264_sets.mp4` without re-encoding, to MP4. Read the video's tag.
+- **Expected:** `avc3`
+- **Actual:** `avc1`. HEVC has `hev1`, as required.
+- **Cause:** Commit 91d5c35 chose `avc1` on purpose. The two halves of the requirement exclude each other on the test
+  phone. Tried on 23 December 2026: with `avc3`, `JoinTest.h264WithDifferentParameterSets` fails, because Android's
+  `MediaExtractor` finds no video track. With `avc1` it passes, and only the test below fails.
+- **Decision:** The owner of the project chose `avc1` on 23 December 2026, and `BUILD_PROMPT.md` now says so.
+- **Test:** `JoinTest.setsInTheStreamHaveTheRightTag`, `JoinTest.h264WithDifferentParameterSets` (phone)
+
+## Found while building Phase 3
+
+### 7. In landscape, some channels cannot be reached when choosing each one
+
+- **Status:** fixed, before any release
+- **Requirement:** Everything works in landscape too (`ROADMAP.md`). Remapping chooses an input for each output channel.
+- **Steps:** Hold the phone in landscape. Audio, Settings, Channels, "Choose each channel…", 5.1.
+- **Expected:** All six channels can be set.
+- **Actual:** On a screen 360 dp high only the first three are visible, and the list does not scroll.
+- **Cause:** The dialog's content was a plain column. It scrolls now, as does that of "Save as audio file".
+- **Test:** `SoundScreenTest.landscape`
+
+## Found in the phase check of Phase 3
+
+### 8. The app offers AC3 in MKV, which Android cannot read, and leaves out Opus and FLAC in MP4, which it can
+
+- **Status:** fixed
+- **Requirement:** "Offer a codec only in containers where it passes the test": Android's reader finds the track, and the
+  phone's decoder reads it if it has one. The brief's table is to be corrected by the result.
+- **Steps:** Set a track to AC3 and export as MKV. Open the file with Android's `MediaExtractor`.
+- **Expected:** Android finds the audio track.
+- **Actual:** It finds none, with 1, 2 and 6 channels. In MP4, Opus and FLAC pass but were not offered; PCM fails and was not.
+- **Cause:** The offer followed the brief's first table. Android's reader for Matroska does not know AC3, and its MP4 reader does not know PCM. `Exporter.codecsFor` now follows the test, and the audio sheet says where a format is offered.
+- **Test:** `SoundTracksTest.everyOfferedKindOfSound`, `whatThisPhoneReadsOfTheOthers` (phone), `SoundScreenTest.soundIsConvertedWhileThePictureIsCopied`
+
+### 9. The app does not say that Android cannot open AC3 and E-AC3 files
+
+- **Status:** fixed
+- **Requirement:** Files with only the sound open in Android's reader. AC3 and E-AC3 are saved to files of their own.
+- **Steps:** Save a track as an AC3 file. Open it with Android's `MediaExtractor`.
+- **Expected:** It opens, or the app says beforehand that it may not.
+- **Actual:** "Failed to instantiate extractor", as with any file of this kind, also those made by FFmpeg. The app says nothing.
+- **Cause:** Android has no reader for these files. The user decided to keep them and have the app warn. It does so before saving (`SoundContainer.opensInAndroid`). The phone test checks these files with FFmpeg only.
+- **Test:** `SoundScreenTest.filesThatAndroidCannotOpenAreAnnounced`, `SoundTracksTest.soundFiles` (phone)
+
+### 10. A WAV file saved without conversion can be over 0.1 s too long
+
+- **Status:** fixed
+- **Requirement:** Copied sound: every track ends with the picture, within one packet. Files with only the sound have the right length.
+- **Steps:** Add a WAV file, mark a part of 3.56 s that begins at 1.32 s, and save the added track as an audio file.
+- **Expected:** About 3.56 s.
+- **Actual:** 3.67 s.
+- **Cause:** FFmpeg reads WAV files in pieces of 85 ms here, and copies consist of whole pieces. WAV files are now read in pieces of 20 ms (`SoundFile::open`).
+- **Test:** `SoundTracksTest.soundFiles` (phone), `sound_test copied_files`
+
+### 11. Turning the phone closes sheets and dialogs, and loses a file being chosen
+
+- **Status:** fixed
+- **Requirement:** Everything works properly in landscape as well as portrait.
+- **Steps:** a) Open the audio sheet, its settings and the language dialog, then turn the phone. b) "Add video", "At the end,
+  from files". Turn the phone while the file browser is open, then choose a video.
+- **Expected:** a) The sheet and the dialog stay as they are. b) The video is added.
+- **Actual:** a) Everything is closed, and what was typed is gone. b) Nothing happens, without a message.
+- **Cause:** Android restarted the screen on every turn, and the state of open sheets is not kept. The activity now handles turns itself (`configChanges`), and both layouts use the same controls (`movableContentOf`), so that nothing in them is lost.
+- **Test:** `SoundScreenTest.turningThePhoneKeepsTheSheetOpen`; choosing a file while turning by hand on the phone
+
+### 12. The keyboard covers the end of the language dialog
+
+- **Status:** fixed
+- **Requirement:** The language is chosen from a searchable list.
+- **Steps:** Open the language dialog and type a part of a name, so that the keyboard shows.
+- **Expected:** All of the dialog can be reached.
+- **Actual:** The keyboard covers "Cancel" and, with long lists, the last languages.
+- **Cause:** The dialog did not know of the keyboard. It now takes up only the space above it, with "Cancel" beside the search field.
+- **Test:** By hand on the phone, in portrait and landscape (the desktop tests have no keyboard)
+
+### 13. Adding an audio file closes the audio sheet
+
+- **Status:** fixed
+- **Requirement:** Added files and their notes are shown in the audio sheet, with progress while they are read.
+- **Steps:** Open the audio sheet, "Add audio file", choose a file.
+- **Expected:** The sheet shows the progress, then the new track.
+- **Actual:** The sheet closes. The file is added, but only the number of tracks on the button tells.
+- **Cause:** The sheet was only shown while nothing was being opened, and an added file counts as that. It now stays, with the progress and a "Cancel" button in it.
+- **Test:** `SoundScreenTest.theAudioSheetStaysOpenWhileAFileIsAdded`
+
+## Found in the design check of Phase 3
+
+### 14. An export can lose its end and still report success, if its file cannot be read any more
+
+- **Status:** fixed
+- **Requirement:** An export has every frame of the edit, and "every track ends with the picture, within one packet".
+- **Steps:** Open a video from a storage that can fail: a USB stick, a network file, or a file that another app can shorten. Let it fail
+  during a lossless export.
+- **Expected:** The export stops with a message, and nothing is left behind.
+- **Actual:** The app says that the export was saved. With reads failing from two thirds of the file on, this happened with 54 of 55 test clips.
+  Copied sound became shorter and converted sound silent, also in frame-exact exports. A file that failed while it was opened became a
+  shorter video without a message.
+- **Cause:** FFmpeg reports a failed read as the end of the file, or skips it as damage. `FdIo` now remembers that a read failed or that the
+  file is shorter than when it was opened, and everything that reads packets stops then (`Format::read`). A copy also checks that it reached
+  its last packet. A file that is itself cut off or damaged still opens with what can be read, as the user decided on 24 December 2026.
+- **Test:** `copy_test` (every clip), `sound_test failing_storage`, `ExportingTest.aVideoThatCanNoLongerBeReadIsNotExported`
+
+### 15. The app crashes when "Export…" is tapped after a video can no longer be read
+
+- **Status:** fixed
+- **Requirement:** An export that is not possible is refused with the reason.
+- **Steps:** Open a video from a storage that can fail, and make a cut. Let the storage fail. Tap "Export…".
+- **Expected:** The sheet says why the video cannot be exported.
+- **Actual:** The app crashes with an `EngineException`.
+- **Cause:** The sheet asks the engine what will happen to the sound, which can read the files. Nothing caught its errors. Both ways to export
+  now show the message (`CopyChoice`, `ReencodeChoice`).
+- **Test:** `ExportingTest.theSheetSaysThatAVideoCanNoLongerBeRead`
+
+## Found when the phase check of Phase 3 went on
+
+### 16. In landscape, a tall keyboard covers what belongs to the field one types into
+
+- **Status:** fixed
+- **Requirement:** Everything works in landscape too (`ROADMAP.md`). In rows L6 and L11 of `docs/phase-3-checks.md`, the fields and their
+  buttons stay visible above the keyboard.
+- **Steps:** Hold the phone in landscape and use a keyboard with a row for tools and a row of numbers. It leaves 93 dp free below the status
+  bar. a) "Go to…", "Time…". b) The settings of an audio track, "Move by" or "Volume". c) The language of a track, type `ger`.
+- **Expected:** Above the keyboard are a) the field, "Go" and "Cancel", b) the field and "Set", c) the field, "Cancel" and a language.
+- **Actual:** a) "Go" and "Cancel" are covered. b) The lower part of the field and of "Set" is cut off. c) No language is visible.
+- **Cause:** Title, hint, handle of the sheet and the row of buttons took the little height that is left. If the keyboard leaves less than
+  280 dp, they are left out now or stand beside the field (`keyboardIsTight`). Bug 12 was tried with a lower keyboard.
+- **Test:** `SoundScreenTest.aTallKeyboardLeavesRoomForWhatOneTypesInto` (failed before the fix), `dialogsForTypingFitAboveATallKeyboard`
+  (what is in the two dialogs). The dialogs themselves by hand, rows L6 and L11
+
+### 17. The sample rate in the description of a track is not the one in its menu
+
+- **Status:** fixed
+- **Requirement:** The audio sheet says what will happen to each track.
+- **Steps:** In the settings of an audio track, choose the sample rate 44.1 kHz. Read the description of the track.
+- **Expected:** "Converted to AAC, stereo, 44.1 kHz".
+- **Actual:** "44.10 kHz". A track with 11025 Hz would be shown as "11.03 kHz", which is wrong.
+- **Cause:** The description rounded to four digits, the menu did not. Both use `kilohertz` now.
+- **Test:** `FormatTest.sampleRatesAreShownAsTheyAre` (failed before the fix)
+
+### 18. The last half second of an edit has no sound when playing starts there
+
+- **Status:** fixed. Reported by the user on 24 December 2026 as "the sound of a very short video sometimes does not play"
+- **Requirement:** Playing the edit uses its sound, and changes are heard without exporting (`BUILD_PROMPT.md`, "Hearing the result").
+- **Steps:** a) Cut a video with sound in the app until 4 frames are left (0.160 s) and play it several times. b) Go to the last 12 frames of
+  any video, or closer to its end, and play from there.
+- **Expected:** The sound is heard every time.
+- **Actual:** a) No sound in 19 of 20 plays. b) No sound in 20 of 20 plays, with 0.48 s or less left. With 0.56 s or more it always played.
+- **Cause:** Before ExoPlayer starts, it fills the buffer of the sound output, which holds half a second. If that is all there is, it says "play the
+  rest and stop" before it says "play". In Media3 1.11.2, and in its main branch on that day, `AudioTrackAudioOutput.play()` does nothing after
+  `stop()`, so Android's output never started. Which of the two came first was a race, therefore "sometimes". `StopAfterPlay` in `EditPlayer.kt`
+  now lets such a stop wait until the output plays.
+- **Test:** `PlayTest.veryShortSoundStartsEveryTime` (P, failed before the fix): Android itself says whether its output started, 40 times.
+  `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/phase-3-checks.md`
+
+## Fixed before this list began
+
+From the git history. Each has a test that would fail if the bug came back.
+
+| Bug | Fixed in | Test |
+|---|---|---|
+| Colors shifted when re-encoding, as FFmpeg ignored the encoder's stride and slice height | 1569aa7 | `ReencodeTest.exactTrimKeepsExactlyTheChosenFrames` (picture error) |
+| Exports did not start in the background, as `ServiceCompat` dropped the service type | 95aae63 | `ExportTest.exportRunsInTheForegroundServiceAndIsSaved` |
+| Hidden files stayed behind when Android killed the app during an export | 95aae63 | `ExportTest.startingAgainRemovesOnlyUnfinishedFiles` |
+| The MP4 index was written after the media data | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (`checkIndexFirst`) |
+| Frame-exact exports always converted the sound | c1ad4a8 | `ManyCutsTest.reencodingWithTheOriginalSound` |
+| Markers set in the wrong order shrank the range to one frame | c1ad4a8 | `DraftTest.markersSetInTheWrongOrderSwap` |
+| Later parts of a copy could start on a keyframe that needs earlier frames | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (open groups) |
+| Android's reader found no video in joined H.264 MP4 files (`avc3`) | 91d5c35 | `JoinTest.h264WithDifferentParameterSets` (phone's decoder) |

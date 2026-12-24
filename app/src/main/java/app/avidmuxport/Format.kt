@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import app.avidmuxport.engine.AudioTrack
+import app.avidmuxport.engine.Channels
+import app.avidmuxport.engine.SoundFormat
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /** Reads 1:02:03.456, 02:03 or 83.5 as microseconds. Null if it is not a time. */
@@ -18,4 +22,29 @@ fun formatTime(us: Long): String {
     val h = ms / 3_600_000
     val rest = String.format(Locale.ROOT, "%02d:%02d.%03d", ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
     return if (h > 0) "$h:$rest" else rest
+}
+
+/** Such as "+3.5 dB". */
+fun decibels(db: Double): String =
+    (if (db > 0.05) "+" else if (db < -0.05) "−" else "") + String.format(Locale.ROOT, "%.1f dB", abs(db))
+
+/** Such as 48, 44.1 or -6.5. */
+fun plain(number: Double): String = if (number % 1 == 0.0) number.toInt().toString() else number.toString()
+
+/** Such as "44.1 kHz". */
+fun kilohertz(rate: Int): String = "${plain(rate / 1000.0)} kHz"
+
+/** Such as "AAC, stereo, 48 kHz". */
+val AudioTrack.label: String
+    get() = "${codecLabel(codec)}, ${if (channels == 6 && !layout.startsWith("5.1")) layout else Channels.label(channels)}, ${kilohertz(sampleRate)}"
+
+val SoundFormat.label: String
+    get() = "${codec.label}, ${Channels.label(channels)}, ${kilohertz(rate)}, " + if (codec.isLossless) "$bits-bit" else "$kbps kbit/s"
+
+/** What people call FFmpeg's codecs. */
+fun codecLabel(codec: String): String = when {
+    codec.startsWith("pcm_") -> "PCM"
+    codec == "eac3" -> "E-AC3"
+    codec == "opus" || codec == "vorbis" -> codec.replaceFirstChar { it.uppercase() }
+    else -> codec.uppercase()
 }

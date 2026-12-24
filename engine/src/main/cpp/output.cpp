@@ -13,7 +13,7 @@ static std::string readable(int64_t bytes) {
 }
 
 Output::Output(int fd, Container container, double moveShare, const Progress& progress)
-    : io_(fd, true), container_(container), moveShare_(container == Container::Mp4 ? moveShare : 0),
+    : io_(fd, true), container_(container), moveShare_(isMp4(container) ? moveShare : 0),
       progress_(progress) {
     AVFormatContext* ctx = nullptr;
     check(avformat_alloc_output_context2(&ctx, nullptr, muxerName(container), nullptr), "Output file");
@@ -23,7 +23,7 @@ Output::Output(int fd, Container container, double moveShare, const Progress& pr
     ctx->opaque = this;
     ctx->io_open = openAgain;
     ctx->io_close2 = closeAgain;
-    if (container == Container::Mp4)
+    if (isMp4(container))
         check(av_opt_set(ctx->priv_data, "movflags", "+faststart", 0), "Output file");
 }
 
@@ -74,7 +74,7 @@ void Output::report(double done) const { ::report(progress_, std::clamp(done, 0.
 
 void Output::finish() {
     // The index takes at most 32 bytes per packet; the media data itself is already on the disk.
-    if (container_ == Container::Mp4) requireSpace(1000000 + 32 * packets_);
+    if (isMp4(container_)) requireSpace(1000000 + 32 * packets_);
     const int result = av_write_trailer(mux());
     if (stopped_) std::rethrow_exception(stopped_);
     check(result, "Finishing the output file");

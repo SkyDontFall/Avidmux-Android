@@ -1,18 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Desktop check of lossless trimming: copy_test <clip>...
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <cstdio>
-#include <cstring>
-
-#include "barcode.h"
-#include "decoder.h"
-#include "remux.h"
-#include "sync.h"
-#ifndef O_BINARY
-#define O_BINARY 0
-#endif
+#include "helpers.h"
 
 static std::vector<int> codes(const Source& s, int first, int last, int* errors) {
     FrameDecoder d(s);
@@ -25,6 +13,67 @@ static std::vector<int> codes(const Source& s, int first, int last, int* errors)
 /** An unstated range means limited range. */
 static bool fullRange(const Source& s) {
     return s.video()->codecpar->color_range == AVCOL_RANGE_JPEG;
+}
+
+/**
+ * The storage fails while the last part of the video is copied. That must never look like a finished export. Returns
+ * what is wrong, or empty.
+ */
+static std::string failingStorage(const char* path, const std::string& tmp) {
+    const auto s = loadFailing<Source>(path);
+    const Segment all{s, s->copyStarts().front(), s->copyEnds().back()};
+    const auto& packets = s->packets();
+    if (!problemOf(*s, {all}, Container::Mkv, false).empty()) return "";
+    auto copy = [&] {
+        s->failed = 0;
+        int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
+        const auto problem = problemIn([&] { copySegments({all}, tracksOf(*s), 0, Container::Mkv, out, nullptr); });
+        close(out);
+        return problem;
+    };
+    // An error, and a file that has become shorter.
+    for (int error : {AVERROR(EIO), AVERROR_EOF}) {
+        s->from = packets[packets.size() * 2 / 3].pos;
+        s->error = error;
+        auto problem = copy();
+        if (!s->failed) {  // the end of a small file was read in one piece with what is before
+            s->from = 1;
+            problem = copy();
+        }
+        if (!s->failed) return "the storage did not fail";
+        if (problem.find(UNREADABLE) == std::string::npos) return "the storage failed, but the export said: " + (problem.empty() ? "success" : problem);
+    }
+    s->from = INT64_MAX;
+    const auto problem = copy();
+    return problem.empty() ? "" : "after the storage works again: " + problem;
+}
+
+/** A file that ends too early is damaged, but what it has can still be used. Returns what is wrong, or empty. */
+static std::string cutOffFile(const char* path, const std::string& tmp, int frames) {
+    const std::string part = tmp + ".part";
+    FILE* f = fopen(path, "rb");
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fclose(f);
+    copyBytes(path, part, size * 2 / 3);
+    std::string why;
+    SourcePtr s;
+    // MP4 and MOV files have their index at the end here, and some AVI files cannot do without it.
+    if (problemIn([&] { s = load(part); }).empty()) {
+        if (s->frameCount() < frames / 3 || s->frameCount() >= frames) why = "a cut off file has " + std::to_string(s->frameCount()) + " frames";
+        const Segment all{s, s->copyStarts().front(), s->copyEnds().back()};
+        if (why.empty() && problemOf(*s, {all}, Container::Mkv, false).empty()) {
+            int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
+            why = problemIn([&] { copySegments({all}, tracksOf(*s), 0, Container::Mkv, out, nullptr); });
+            if (why.empty() && Source(out, nullptr).frameCount() != all.last - all.first + 1) why = "frames of a cut off file are missing";
+            close(out);
+        }
+    } else if (strstr(path, ".mkv") || strstr(path, ".ts")) {
+        why = "a cut off file does not open";
+    }
+    s.reset();
+    remove(part.c_str());
+    return why;
 }
 
 static bool test(const char* path) {
@@ -49,12 +98,12 @@ static bool test(const char* path) {
             const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/copy_" + name +
                                     (c == Container::Mp4 ? ".mp4" : ".mkv");
             try {
-                if (auto p = copyProblem(*s, c); !p.empty()) {
+                if (auto p = problemOf(*s, {{s, a, b}}, c, false); !p.empty()) {
                     printf("note %-22s %s\n", name, p.c_str());
                     break;
                 }
                 int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
-                copySegments({{s, a, b}}, c, out, nullptr);
+                copySegments({{s, a, b}}, tracksOf(*s), 0, c, out, nullptr);
                 Source r(out, nullptr);
                 close(out);
                 if (r.frameCount() != b - a + 1)
@@ -101,6 +150,14 @@ static bool test(const char* path) {
                 remove(tmp.c_str());
             }
         }
+    }
+    const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/copy_storage_" + name + ".mkv";
+    std::string why = failingStorage(path, tmp);
+    if (why.empty()) why = cutOffFile(path, tmp, s->frameCount());
+    remove(tmp.c_str());
+    if (!why.empty()) {
+        ok = false;
+        printf("FAIL %-22s %s\n", name, why.c_str());
     }
     if (ok) printf("ok   %-22s worst sync change %+.1f ms over %d beeps\n", name, worst * 1000, beeps);
     fflush(stdout);

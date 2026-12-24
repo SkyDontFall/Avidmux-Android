@@ -27,41 +27,67 @@ static void unpack(AVBSFContext* bsf, AVPacket* pkt) {
     check(av_bsf_receive_packet(bsf, pkt), "MPEG-4 unpacker");
 }
 
-Source::Source(int fd, const Progress& progress) : fd_(dup(fd)) {
+Media::Media(int fd) : fd_(dup(fd)) {
     if (fd_ < 0) throw Error("The file could not be opened.");
     try {
-        format_ = open();
-        const AVStream* st = video();
-        const char* name = format_.ctx->iformat->name;
-        unpackBFrames_ = st->codecpar->codec_id == AV_CODEC_ID_MPEG4 && !strcmp(name, "avi");
-        byteSeek_ = !strcmp(name, "mpegts");
-        videoParams_.reset(avcodec_parameters_alloc());
-        BsfPtr unpacker = unpackBFrames_ ? openUnpacker(st) : nullptr;
-        check(avcodec_parameters_copy(videoParams_.get(), unpacker ? unpacker->par_out : st->codecpar),
-              "Codec parameters");
-        readPackets(progress);
-        findCutPoints();
+        size_ = openFile()->size();
     } catch (...) {
         close(fd_);
         throw;
     }
 }
 
-Source::~Source() { close(fd_); }
+std::unique_ptr<FdIo> Media::openFile() const {
+    auto io = std::make_unique<FdIo>(fd_, false);
+    io->expectSize(size_);
+    return io;
+}
+
+Media::~Media() { close(fd_); }
+
+int Media::soundTracks() const {
+    int n = 0;
+    while (soundStream(n)) n++;
+    return n;
+}
+
+const AVStream* Media::soundStream(int track) const {
+    if (track < 0) return nullptr;
+    const AVFormatContext* ctx = format_.ctx.get();
+    for (unsigned i = 0; i < ctx->nb_streams; i++)
+        if (ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && track-- == 0) return ctx->streams[i];
+    return nullptr;
+}
+
+Source::Source(int fd, const Progress& progress) : Media(fd) {
+    format_ = open();
+    const AVStream* st = video();
+    const char* name = format_.ctx->iformat->name;
+    unpackBFrames_ = st->codecpar->codec_id == AV_CODEC_ID_MPEG4 && !strcmp(name, "avi");
+    byteSeek_ = !strcmp(name, "mpegts");
+    videoParams_.reset(avcodec_parameters_alloc());
+    BsfPtr unpacker = unpackBFrames_ ? openUnpacker(st) : nullptr;
+    check(avcodec_parameters_copy(videoParams_.get(), unpacker ? unpacker->par_out : st->codecpar), "Codec parameters");
+    readPackets(progress);
+    findCutPoints();
+}
 
 Format Source::open() const {
     Format f;
-    f.io = std::make_unique<FdIo>(fd_, false);
+    f.io = openFile();
     AVFormatContext* ctx = avformat_alloc_context();
     if (!ctx) throw std::bad_alloc();
     ctx->pb = f.io->context();
     ctx->flags |= AVFMT_FLAG_CUSTOM_IO;
     int err = avformat_open_input(&ctx, nullptr, nullptr, nullptr);  // frees ctx on failure
+    if (err >= 0) f.ctx.reset(ctx);
+    f.io->requireReadable();
     if (err == AVERROR_INVALIDDATA)
         throw Error("This is not an MP4, MOV, MKV, MPEG-TS or AVI file, or it is damaged.");
     check(err, "Opening the file");
-    f.ctx.reset(ctx);
-    check(avformat_find_stream_info(ctx, nullptr), "Reading the file");
+    err = avformat_find_stream_info(ctx, nullptr);
+    f.io->requireReadable();
+    check(err, "Reading the file");
     f.video = av_find_best_stream(ctx, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     if (f.video < 0 || (f.videoStream()->disposition & AV_DISPOSITION_ATTACHED_PIC))
         throw Error("This file has no video that this app can decode.");
@@ -149,7 +175,7 @@ void Source::readPackets(const Progress& progress) {
     const double fileSize = double(std::max<int64_t>(1, f.io->size()));
     PacketPtr pkt = newPacket();
     for (int n = 0;; n++) {
-        int err = av_read_frame(f.ctx.get(), pkt.get());
+        int err = f.read(pkt.get());
         if (err == AVERROR_EOF) break;
         if (err < 0) {
             if (packets_.empty()) check(err, "Reading the video");
@@ -346,23 +372,23 @@ void Source::findCutPoints() {
         copyEnds_.push_back(frameCount() - 1);
 }
 
-PacketReader::PacketReader(const Source& source, bool allStreams)
-    : source_(source), allStreams_(allStreams) {
+PacketReader::PacketReader(const Source& source, bool allStreams, int onlySound)
+    : source_(source), allStreams_(allStreams), onlySound_(onlySound) {
     reopen();
 }
 
 void PacketReader::reopen() {
     format_ = source_.open();
-    if (!allStreams_)
-        for (unsigned i = 0; i < format_.ctx->nb_streams; i++)
-            if (int(i) != format_.video) format_.ctx->streams[i]->discard = AVDISCARD_ALL;
+    for (unsigned i = 0; i < format_.ctx->nb_streams; i++)
+        if (int(i) != format_.video && (!allStreams_ || (onlySound_ >= 0 && int(i) != onlySound_)))
+            format_.ctx->streams[i]->discard = AVDISCARD_ALL;
     if (source_.unpackBFrames()) unpack_ = openUnpacker(format_.videoStream());
     nextIndex_ = 0;
     pending_.reset();
 }
 
 bool PacketReader::readRaw(AVPacket* pkt) {
-    int err = av_read_frame(format_.ctx.get(), pkt);
+    int err = format_.read(pkt);
     if (err == AVERROR_EOF) return false;
     if (err < 0) {
         av_log(nullptr, AV_LOG_WARNING, "Stopped reading early: %s\n", avError(err).c_str());

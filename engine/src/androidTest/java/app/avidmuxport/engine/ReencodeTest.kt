@@ -2,6 +2,9 @@
 package app.avidmuxport.engine
 
 import android.graphics.Bitmap
+import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
@@ -14,6 +17,12 @@ import org.junit.Test
 class ReencodeTest {
     private val problems = CopyOnWriteArrayList<String>()
     private val notes = CopyOnWriteArrayList<String>()
+
+    /** What Android says of the HEVC encoder it prefers, which is the one the app gets. The app itself tries it out. */
+    private val encodesTenBit = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .firstOrNull { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_HEVC in it.supportedTypes }
+        ?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+        ?.profileLevels.orEmpty().any { it.profile == CodecProfileLevel.HEVCProfileMain10 }
 
     private fun forEachClip(check: (VideoSource, String) -> Unit) {
         Clips.all().parallelStream().forEach { file ->
@@ -82,7 +91,7 @@ class ReencodeTest {
     private fun checkFormat(name: String, source: VideoSource, out: VideoSource) {
         val a = source.info
         val b = out.info
-        val keepsDepth = a.bitDepth > 8 && a.codec != "h264"
+        val keepsDepth = a.bitDepth > 8 && a.codec != "h264" && encodesTenBit
         assertEquals("$name codec", if (a.codec == "hevc" || keepsDepth) "hevc" else "h264", b.codec)
         assertEquals("$name bit depth", if (keepsDepth) 10 else 8, b.bitDepth)
         assertEquals("$name size", a.width to a.height, b.width to b.height)
@@ -136,8 +145,10 @@ class ReencodeTest {
     @Test
     fun lossesAreAnnounced() {
         fun warnings(name: String) = Clips.open(name).use { Exporter.reencodeWarnings(Edit.exactTrim(it, 0..9)) }
-        // This needs a phone whose HEVC encoder takes 10 bits; others must warn here.
-        assertEquals(emptyList<String>(), warnings("hdr10.mp4"))
+        println("HEVC encoder takes 10 bits: $encodesTenBit")
+        val hdr = warnings("hdr10.mp4")
+        if (encodesTenBit) assertEquals(emptyList<String>(), hdr)
+        else assertTrue("$hdr", hdr.size == 1 && "can only keep 8 bits" in hdr[0])
         assertEquals(emptyList<String>(), warnings("h264_bf.mp4"))
     }
 

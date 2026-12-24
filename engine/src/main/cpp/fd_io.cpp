@@ -6,13 +6,22 @@
 #include <unistd.h>
 #ifdef _WIN32  // desktop tests only
 #include <io.h>
+#include <windows.h>
 static int64_t fileSeek(int fd, int64_t off, int whence) { return _lseeki64(fd, off, whence); }
-static ssize_t readAt(int fd, void* b, size_t n, int64_t at) {
-    return fileSeek(fd, at, SEEK_SET) < 0 ? -1 : ::read(fd, b, n);
+/** Reads or writes at a place without using the file's position, which other threads may move. */
+template <class F, class B>
+static ssize_t transfer(F call, int fd, B* b, size_t n, int64_t at) {
+    OVERLAPPED place{};
+    place.Offset = static_cast<DWORD>(at);
+    place.OffsetHigh = static_cast<DWORD>(at >> 32);
+    DWORD done = 0;
+    if (call(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), b, static_cast<DWORD>(n), &done, &place)) return done;
+    if (GetLastError() == ERROR_HANDLE_EOF) return 0;
+    errno = EIO;
+    return -1;
 }
-static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) {
-    return fileSeek(fd, at, SEEK_SET) < 0 ? -1 : ::write(fd, b, n);
-}
+static ssize_t readAt(int fd, void* b, size_t n, int64_t at) { return transfer(ReadFile, fd, b, n, at); }
+static ssize_t writeAt(int fd, const void* b, size_t n, int64_t at) { return transfer(WriteFile, fd, b, n, at); }
 static int64_t spaceFor(int) { return -1; }
 #else
 #include <sys/statvfs.h>
@@ -56,15 +65,29 @@ int64_t FdIo::size() const { return fileSeek(fd_, 0, SEEK_END); }
 
 int64_t FdIo::freeSpace() const { return spaceFor(fd_); }
 
+void FdIo::requireReadable() const {
+    if (failed_)
+        throw Error("The file could not be read to its end. Its storage may have been disconnected, or another app has changed the file.");
+}
+
 int FdIo::read(void* self, uint8_t* buf, int size) {
     auto* io = static_cast<FdIo*>(self);
     if (io->onRead_)
-        if (int err = io->onRead_(io->pos_)) return err;
+        if (int err = io->onRead_(io->pos_)) {
+            io->failed_ = true;
+            return err;
+        }
     ssize_t n;
     do n = readAt(io->fd_, buf, size, io->pos_);
     while (n < 0 && errno == EINTR);
-    if (n < 0) return AVERROR(errno);
-    if (n == 0) return AVERROR_EOF;
+    if (n < 0) {
+        io->failed_ = true;
+        return AVERROR(errno);
+    }
+    if (n == 0) {
+        io->failed_ |= io->pos_ < io->expected_;
+        return AVERROR_EOF;
+    }
     io->pos_ += n;
     return static_cast<int>(n);
 }
@@ -84,11 +107,17 @@ int FdIo::write(void* self, const uint8_t* buf, int size) {
 
 int64_t FdIo::seek(void* self, int64_t offset, int whence) {
     auto* io = static_cast<FdIo*>(self);
+    auto end = [&] {
+        const int64_t size = io->size();
+        // Demuxers do not even try to read what lies behind the end.
+        io->failed_ |= size < io->expected_;
+        return size;
+    };
     switch (whence & ~AVSEEK_FORCE) {
-        case AVSEEK_SIZE: return io->size();
+        case AVSEEK_SIZE: return end();
         case SEEK_SET: break;
         case SEEK_CUR: offset += io->pos_; break;
-        case SEEK_END: offset += io->size(); break;
+        case SEEK_END: offset += end(); break;
         default: return AVERROR(EINVAL);
     }
     if (offset < 0) return AVERROR(EINVAL);

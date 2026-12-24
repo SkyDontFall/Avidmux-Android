@@ -20,7 +20,8 @@ if [[ "$1" == library ]]; then
     g++ $FLAGS -fPIC -Dav_jni_set_java_vm=hostSetJavaVm -Ijni -I"$JDK/include" -I"$JDK/include/win32" -I"$JDK/include/linux" -c "$f" -o "$o" & pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done
-  g++ -shared -o "$LIBRARY/$LIB" "$OUT"/library/*.o $LIBS
+  # Not everything in the folder: a source file may be gone or have another name now.
+  g++ -shared -o "$LIBRARY/$LIB" $(ls $CPP/*.cpp jni/host_jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/library/&.o|") $LIBS
   # Where Windows finds FFmpeg's libraries.
   cygpath -w "${MINGW_PREFIX:-/usr}/bin" > $LIBRARY/path.txt 2>/dev/null || true
   exit
@@ -34,6 +35,39 @@ done
 for p in "${pids[@]}"; do wait "$p"; done
 g++ -o "$OUT/$1" $(ls $CPP/*.cpp | grep -v jni.cpp | xargs -n1 basename | sed "s|.*|$OUT/&.o|") "$OUT/$1.cpp.o" $LIBS
 CLIPS=../../../testclips/out
+[[ -d $CLIPS ]] || { echo "There are no clips. Run testclips/make.py first."; exit 1; }
+OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
+(( OLD == 0 )) || echo "WARNING: $OLD clips are older than testclips/make.py. Make them again."
 [[ "$1" == black_test ]] && CLIPS+=/black
 [[ "$1" == pair_test ]] && CLIPS+=/pairs
-ls $CLIPS/*.* | grep -- "${2:-}" | xargs -P 6 -n 4 "$OUT/$1" | sort
+if [[ "$1" == sound_test ]]; then
+  "$OUT/$1"
+else
+  ls $CLIPS/*.*
+fi | tr -d '\r' | grep -- "${2:-}" > "$OUT/$1.expected" || { echo "Nothing to test."; exit 1; }
+[[ "$1" == sound_test ]] && AT_ONCE=1 || AT_ONCE=4
+STATUS=0
+xargs -P 6 -n $AT_ONCE "$OUT/$1" < "$OUT/$1.expected" | sort | tee "$OUT/$1.results" || STATUS=1
+# Each clip or test must have said ok or n/a (nothing to test in it) exactly once, or FAIL. One that crashed may have said nothing.
+awk -v test="$1" '
+  { name = FNR == NR ? $1 : $2; sub(/.*\//, "", name); sub(/\r$/, "", name) }
+  FNR == NR { expected[name]; next }
+  $1 == "FAIL" { failed[name]; next }  # also one that names no clip
+  $1 == "ok" { ok[name]; said[name]++ }
+  $1 == "n/a" { none[name]; said[name]++ }
+  END {
+    for (n in said) if (!(n in failed)) {
+      if (!(n in expected)) { failed[n]; print "FAIL " n " was not asked for" }
+      else if (said[n] > 1) { failed[n]; print "FAIL " n " has " said[n] " results" }
+    }
+    for (n in failed) f++
+    for (n in expected) {
+      if (n in failed) continue
+      else if (n in ok) o++
+      else if (n in none) s++
+      else { m++; print "NO RESULT " n }
+    }
+    printf "%s: %d expected, %d ok, %d not applicable, %d failed, %d without a result\n", test, length(expected), o, s, f, m
+    exit f + m > 0
+  }' "$OUT/$1.expected" "$OUT/$1.results" || STATUS=1
+exit $STATUS

@@ -14,8 +14,8 @@ android {
         applicationId = "app.avidmuxport"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -33,6 +33,8 @@ android {
                 test.inputs.files(fileTree(host))
                 test.systemProperty("host", host.path)
                 test.systemProperty("clips", rootDir.resolve("testclips/out").path)
+                // -PrequireHostTests: fail instead of skipping if one of these is missing or older than its source.
+                test.systemProperty("requireHostTests", providers.gradleProperty("requireHostTests").isPresent)
                 // Where Windows looks for FFmpeg's libraries.
                 val ffmpeg = host.resolve("path.txt").takeIf { it.exists() }?.readText()?.trim()
                 val path = System.getenv().keys.firstOrNull { it.equals("path", true) }

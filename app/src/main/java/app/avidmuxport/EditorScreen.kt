@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.TextureView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -24,12 +25,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -55,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,26 +71,32 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.VideoInfo
-import kotlin.math.abs
+
+/** Room for a row of seven icons. */
+private val SideWidth = 344.dp
 
 @Composable
 fun EditorScreen(model: EditorViewModel) {
@@ -95,28 +106,81 @@ fun EditorScreen(model: EditorViewModel) {
     // They keep their open sheets, dialogs and file choosers when turning the phone moves them to another place.
     val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model) { about = true } } }
     val preview = remember(model) { movableContentOf<EditorState, Modifier> { s, modifier -> Preview(s, model.player, modifier) } }
-    val controls = remember(model) { movableContentOf<EditorState> { Controls(it, model) } }
+    val side = remember(model) { movableContentOf<EditorState, Boolean> { s, wide -> Side(s, model, wide) { if (wide) bar(s) } } }
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        val wide = LocalConfiguration.current.run { screenWidthDp > screenHeightDp }
-        if (wide) {
+        val screen = LocalConfiguration.current
+        if (screen.screenWidthDp > screen.screenHeightDp) {
             Row(Modifier.safeDrawingPadding()) {
-                preview(state, Modifier.weight(1.2f))
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    bar(state)
-                    controls(state)
-                }
+                preview(state, Modifier.weight(1f).fillMaxHeight())
+                Box(Modifier.width(SideWidth.coerceAtMost(screen.screenWidthDp.dp / 2)).fillMaxHeight()) { side(state, true) }
             }
         } else {
             Column(Modifier.safeDrawingPadding()) {
                 bar(state)
                 preview(state, Modifier.weight(1f))
-                // The picture keeps some room even with large text.
-                val limit = LocalConfiguration.current.screenHeightDp.dp * 0.62f
-                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls(state) }
+                side(state, false)
             }
         }
+    }
+}
+
+/**
+ * The controls, with what lies over them: the "Go to…" panel and messages. Those change neither the height of the
+ * controls nor the size of the picture. The controls can be scrolled out from under a message.
+ */
+@Composable
+private fun Side(state: EditorState, model: EditorViewModel, wide: Boolean, top: @Composable () -> Unit) {
+    val export by model.exportState.collectAsStateWithLifecycle()
+    val settings by model.settings.collectAsStateWithLifecycle()
+    val draft = state.draft
+    var goingTo by rememberSaveable { mutableStateOf(false) }
+    var problemSeen by rememberSaveable { mutableStateOf<String?>(null) }
+    val problem = when {
+        state.playbackProblem != null ->
+            "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
+        state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
+        else -> null
+    }
+    // The heights of the messages and of all controls, in pixels.
+    var over by remember { mutableIntStateOf(0) }
+    var needed by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    val underMessages = Modifier.layout { content, constraints ->
+        val placed = content.measure(constraints)
+        layout(placed.width, placed.height + over) { placed.place(0, 0) }
+    }
+    val height = if (wide) Modifier.fillMaxHeight() else {
+        // The picture keeps some room even with large text.
+        val limit = LocalConfiguration.current.screenHeightDp.dp * 0.62f
+        Modifier.heightIn(max = with(LocalDensity.current) { needed.toDp() }.coerceAtMost(limit))
+    }
+    AskForNotifications(export is ExportState.Running)
+    BackHandler(goingTo && draft != null) { goingTo = false }
+    Box(Modifier.fillMaxWidth().then(height)) {
+        val covered = goingTo && draft != null
+        Column(
+            (if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+                .verticalScroll(rememberScrollState()).then(underMessages).onSizeChanged { needed = it.height },
+        ) {
+            top()
+            Controls(state, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { goingTo = true }
+        }
+        if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) { GoToPanel(draft!!, model) { goingTo = false } }
+        }
+        Messages(
+            state, export, problem.takeIf { it != problemSeen }, { problemSeen = problem }, model,
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { over = it.height },
+        )
+    }
+    state.searching?.let { progress ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Looking for a black frame…") },
+            text = { LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(model::cancelSearch) { Text("Cancel") } },
+        )
     }
 }
 
@@ -183,41 +247,34 @@ private fun Preview(state: EditorState, player: Player, modifier: Modifier) {
     }
 }
 
+/** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
 @Composable
-private fun Controls(state: EditorState, model: EditorViewModel) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        state.message?.let { Notice(it, model::dismissMessage) }
-        val export by model.exportState.collectAsStateWithLifecycle()
-        AskForNotifications(export is ExportState.Running)
-        ExportStatus(export, model::cancelExport, model::dismissExport)
+private fun Controls(
+    state: EditorState, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit, onGoTo: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = inset).padding(bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         val draft = state.draft
         val main = state.main
         // Outside of what is replaced while files open, as the sheet itself adds files.
         var audio by remember { mutableStateOf(false) }
         if (audio && draft != null && main != null) SoundSheet(state, draft, model) { audio = false }
+        val onAudio = { model.pause(); audio = true }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             draft == null || main == null -> Welcome(state, model)
             else -> {
-                val limit = when {
-                    state.playbackProblem != null ->
-                        "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
-                    state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
-                    else -> null
-                }
-                if (limit != null) Text(
-                    limit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                )
-                Editing(state, draft, model)
-                EditButtons(state, draft, model)
-                FileButtons(state, draft, export, model) { audio = true }
+                val zoom = remember { TimelineZoom(draft.timeline) }
+                Editing(state, draft, settings, zoom, model, onPlayProblem, onGoTo, onAudio)
+                EditButtons(state, draft, settings, zoom, model)
+                if (settings.showAll) OutlinedButton(onAudio, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text(state.soundText) }
+                FileButtons(state, draft, export, model)
             }
         }
     }
 }
+
+private val EditorState.soundText: String
+    get() = "Audio: " + when (val count = soundTracks.size) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${heardNumber + 1}" }
 
 /** Asks once, at the first export. Exports also work without it, just without visible progress outside the app. */
 @Composable
@@ -298,26 +355,16 @@ private fun Opening(progress: Float, onCancel: () -> Unit) {
 }
 
 @Composable
-fun Notice(text: String, onDismiss: () -> Unit) {
-    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer) {
-        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text, Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onDismiss) { Text("OK", color = MaterialTheme.colorScheme.onErrorContainer) }
-        }
-    }
-}
-
-@Composable
-private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
+private fun Editing(
+    state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel,
+    onPlayProblem: () -> Unit, onGoTo: () -> Unit, onAudio: () -> Unit,
+) {
     val timeline = draft.timeline
     val frame = draft.frame
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
 
-    // Hour-long videos need two lines on narrow screens.
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+    // Hour-long videos need more lines on narrow screens.
+    FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
         Text("${formatTime(timeline.startUs(frame))} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 8.dp), style = mono)
         val key = timeline.isKeyframe(frame)
         Text(
@@ -325,28 +372,26 @@ private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
             "${if (key) "Key  " else "Frame"} $frame of 0–${timeline.lastFrame}", style = mono,
             color = if (key) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
-    }
-
-    val zoom = remember { TimelineZoom(timeline) }
-    TimelineView(draft, state.videos.keys, zoom, model::goTo)
-    Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             "Marked: " + when {
                 draft.markers.isEmpty -> "nothing"
                 draft.allMarked -> "everything, "
                 else -> draft.markers.frames.run { if (first == last) "frame $first, " else "frames $first–$last, " }
             } + if (draft.markers.isEmpty) "" else formatTime(timeline.markerUs(draft.markers.end) - timeline.markerUs(draft.markers.start)),
-            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val now = timeline.startUs(frame).toDouble()
-        IconAction(R.drawable.ic_zoom_out, "Zoom out", !zoom.view.isWhole) { zoom.view = zoom.view.zoomedBy(1 / 3.0, now) }
-        IconAction(R.drawable.ic_zoom_in, "Zoom in", zoom.view.canZoomIn) { zoom.view = zoom.view.zoomedBy(3.0, now) }
+    }
+
+    TimelineView(draft, state.videos.keys, zoom, model::goTo)
+    if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.End) {
+        IconAction(R.drawable.ic_zoom_out, "Zoom out", !zoom.view.isWhole) { zoom.out(draft) }
+        IconAction(R.drawable.ic_zoom_in, "Zoom in", zoom.view.canZoomIn) { zoom.closer(draft) }
     }
 
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
         IconAction(R.drawable.ic_prev_key, "Previous keyframe", timeline.keyframeBefore(frame) != null) { model.previousKeyframe() }
         IconAction(R.drawable.ic_prev_frame, "Previous frame", frame > 0) { model.step(-1) }
-        FilledTonalIconButton(model::togglePlay, Modifier.size(56.dp), enabled = state.playbackProblem == null) {
+        FilledTonalIconButton({ if (state.playbackProblem == null) model.togglePlay() else onPlayProblem() }, Modifier.size(56.dp)) {
             Icon(
                 painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
                 if (state.playing) "Pause" else "Play",
@@ -356,88 +401,13 @@ private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
         IconAction(R.drawable.ic_next_key, "Next keyframe", timeline.keyframeAfter(frame) != null) { model.nextKeyframe() }
     }
 
-    Row(Modifier.fillMaxWidth()) {
-        for (seconds in listOf(-60, -4, -2, -1, 1, 2, 4, 60)) {
-            val label = if (seconds < 0) "Back ${-seconds} s" else "Forward $seconds s"
-            TextButton(
-                { model.jump(seconds) }, Modifier.weight(1f).semantics { contentDescription = label },
-                enabled = if (seconds < 0) frame > 0 else frame < timeline.lastFrame, contentPadding = PaddingValues(0.dp),
-            ) { Text((if (seconds < 0) "−" else "+") + "${abs(seconds)}s", maxLines = 1, softWrap = false) }
-        }
-    }
+    if (settings.showAll) TimeJumps(draft, model)
 
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         OutlinedButton(model::setStart, Modifier.weight(1f), contentPadding = Narrow) { Text("Set start") }
         OutlinedButton(model::setEnd, Modifier.weight(1f), contentPadding = Narrow) { Text("Set end") }
-        GoToButton(draft, model, Modifier.weight(1f))
-    }
-    state.searching?.let { progress ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Looking for a black frame…") },
-            text = { LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(model::cancelSearch) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier) {
-    var menu by remember { mutableStateOf(false) }
-    var typing by rememberSaveable { mutableStateOf(false) }
-    /** The frame that is getting a name. */
-    var naming by rememberSaveable { mutableStateOf<Int?>(null) }
-    val timeline = draft.timeline
-    val frame = draft.frame
-    Box(modifier) {
-        OutlinedButton({ menu = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text("Go to…") }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-            @Composable
-            fun item(label: String, target: Int?) = DropdownMenuItem(
-                text = { Text(label) }, enabled = target != null && target != frame,
-                onClick = { menu = false; target?.let(model::goTo) },
-            )
-            DropdownMenuItem(text = { Text("Time…") }, onClick = { menu = false; typing = true })
-            item("First frame", 0)
-            item("Last frame", timeline.lastFrame)
-            item("Start marker", draft.markers.start.coerceAtMost(timeline.lastFrame))
-            item("End marker", draft.markers.end.coerceAtMost(timeline.lastFrame))
-            item("Previous cut", timeline.cutBefore(frame))
-            item("Next cut", timeline.cutAfter(frame))
-            DropdownMenuItem(
-                text = { Text("Previous black frame") }, enabled = frame > 0,
-                onClick = { menu = false; model.findBlack(backward = true) },
-            )
-            DropdownMenuItem(
-                text = { Text("Next black frame") }, enabled = frame < timeline.lastFrame,
-                onClick = { menu = false; model.findBlack(backward = false) },
-            )
-            HorizontalDivider()
-            for (marker in draft.named) DropdownMenuItem(
-                text = { Text("${marker.name}, ${formatTime(timeline.startUs(marker.frame))}") },
-                onClick = { menu = false; model.goTo(marker.frame) },
-                trailingIcon = {
-                    Row {
-                        IconAction(R.drawable.ic_edit, "Rename ${marker.name}") { menu = false; naming = marker.frame }
-                        IconAction(R.drawable.ic_delete, "Remove ${marker.name}") { model.removeName(marker) }
-                    }
-                },
-            )
-            if (draft.named.none { it.frame == frame })
-                DropdownMenuItem(text = { Text("Name this frame…") }, onClick = { menu = false; model.pause(); naming = frame })
-        }
-    }
-    naming?.let { at ->
-        val marker = draft.named.find { it.frame == at }
-        TypingDialog({ naming = null }) { tight ->
-            NameEntry(marker?.name ?: draft.freeName(), marker == null, tight, { naming = null }) { name ->
-                naming = null
-                if (marker == null) model.nameFrame(name) else model.rename(marker, name)
-            }
-        }
-    }
-    if (typing) TypingDialog({ typing = false }) { tight ->
-        TimeEntry(timeline.durationUs, tight, { typing = false }) { typing = false; model.goToTime(it) }
+        OutlinedButton(onGoTo, Modifier.weight(1f), contentPadding = Narrow) { Text("Go to…") }
+        if (!settings.showAll) IconAction(R.drawable.ic_audio, state.soundText) { onAudio() }
     }
 }
 
@@ -453,9 +423,6 @@ fun TimeEntry(durationUs: Long, tight: Boolean, onDismiss: () -> Unit, onTime: (
 fun NameEntry(name: String, isNew: Boolean, tight: Boolean, onDismiss: () -> Unit, onName: (String) -> Unit) = TextEntry(
     if (isNew) "Name this frame" else "Rename", "Name", if (isNew) "Add" else "Rename", tight, onDismiss, onName, initial = name,
 ) { text -> text.trim().ifEmpty { null } }
-
-/** The first of "Marker 1", "Marker 2" and so on that is not in use. */
-private fun Draft.freeName(): String = generateSequence(1) { it + 1 }.map { "Marker $it" }.first { name -> named.none { it.name == name } }
 
 /** One line to type into. [read] makes something of the text, or returns null while that is not possible. */
 @Composable
@@ -490,9 +457,9 @@ private fun <T : Any> TextEntry(
     }
 }
 
-/** What can be done with the marked part and the segments. */
+/** What can be done with the marked part and the segments, and what is needed less often. */
 @Composable
-private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel) {
+private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel) {
     val history = state.history ?: return
     val pasteable = state.clipboard.isNotEmpty()
     val marked = !draft.markers.isEmpty
@@ -507,9 +474,10 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
         Box {
             IconAction(R.drawable.ic_more, "More") { more = true }
             DropdownMenu(more, onDismissRequest = { more = false }) {
+                /** With [stays], the menu can be used several times in a row. */
                 @Composable
-                fun item(label: String, enabled: Boolean = true, action: () -> Unit) =
-                    DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { more = false; action() })
+                fun item(label: String, enabled: Boolean = true, stays: Boolean = false, action: () -> Unit) =
+                    DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { more = stays; action() })
                 item("Keep only the marked part", !draft.allMarked && marked) { model.keepMarked() }
                 item("Mark everything", !draft.allMarked) { model.markAll() }
                 item("Paste at the end", pasteable) { model.pasteAtEnd() }
@@ -517,19 +485,26 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
                 item("Move this segment earlier", segment > 0) { model.moveSegment(-1) }
                 item("Move this segment later", segment < draft.timeline.segments.lastIndex) { model.moveSegment(1) }
                 item("Reset to source", !draft.sameEdit(state.origin)) { model.reset() }
+                HorizontalDivider()
+                item("Zoom in on the timeline", zoom.view.canZoomIn, stays = true) { zoom.closer(draft) }
+                item("Zoom out", !zoom.view.isWhole, stays = true) { zoom.out(draft) }
+                val saved by model.lastSaved.collectAsStateWithLifecycle()
+                val context = LocalContext.current
+                item("Open the last saved file", saved != null) { saved?.let { if (!context.view(it)) model.cannotView(it) } }
+                DropdownMenuItem(
+                    text = { Text("Show all controls") }, trailingIcon = { Checkbox(settings.showAll, null) },
+                    modifier = Modifier.semantics { toggleableState = ToggleableState(settings.showAll) },
+                    onClick = { more = false; model.change { it.copy(showAll = !it.showAll) } },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel, onAudio: () -> Unit) {
+private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
     var sheet by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
-    OutlinedButton({ model.pause(); onAudio() }, Modifier.fillMaxWidth(), contentPadding = Narrow) {
-        val count = state.soundTracks.size
-        Text("Audio: " + when (count) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${state.heardNumber + 1}" })
-    }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info
@@ -638,6 +613,6 @@ fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: 
 )
 
 @Composable
-private fun IconAction(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun IconAction(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick, Modifier.size(48.dp), enabled) { Icon(painterResource(icon), label) }
 }

@@ -5,8 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Timeline
@@ -143,7 +141,9 @@ class EditingTest : ScreenTest() {
             up(0); up(1)
         }
         assertEquals("zooming does not move the current frame", before, draft.frame)
-        repeat(4) { press("Zoom in") }
+        press("More")
+        repeat(4) { choose("Zoom in on the timeline") }
+        choose("Mark everything")
         picture("zoomed")
         // Every frame is now wide enough for a finger: neighbors differ by exactly one.
         val hit = mutableListOf<Int>()
@@ -180,7 +180,7 @@ class EditingTest : ScreenTest() {
     @Test
     fun jpegOfDeepVideoSaysWhatIsLost() {
         open("hdr10.mp4")
-        screen.onNodeWithText("Save frame").performScrollTo().performClick()
+        choose("Save frame")
         choose("JPEG, smaller file")
         screen.onNodeWithText("JPEG cannot hold this HDR video's 10-bit brightness range", substring = true).assertIsDisplayed()
         assertEquals("nothing is saved before the answer", ExportState.Idle, model.exportState.value)
@@ -189,14 +189,10 @@ class EditingTest : ScreenTest() {
         assertEquals("image/jpeg", (model.exportState.value as ExportState.Saved).mimeType)
     }
 
-    private fun goTo(item: String) {
-        screen.onNodeWithText("Go to…").performScrollTo().performClick()
-        choose(item)
-    }
-
     @Test
     fun movingAround() {
         open("h264_bf.mp4")
+        choose("Go to…")
         press("Forward 2 s")
         assertEquals(50, draft.frame)
         press("Forward 60 s")
@@ -205,6 +201,7 @@ class EditingTest : ScreenTest() {
         assertEquals(124, draft.frame)
         press("Back 4 s")
         assertEquals(24, draft.frame)
+        press("Close")
         mark(30..59)
         press("Delete marked part")
         mark(10..99)

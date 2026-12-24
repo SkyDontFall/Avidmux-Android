@@ -34,3 +34,10 @@ desktop. **Status: in work, started 24 December 2026.**
 | Projects of version 1 and 2 open with the same frames marked; version 3 comes back the same; damaged ones are refused | `ProjectTest.readsAVersion1File`, `.readsAVersion2File`, `.comesBackTheSame`, `.wrongFilesAreRefused` |
 | **A2** Named markers stay with their frame when parts are deleted, kept, inserted, appended or moved, and go away with a deleted frame | `DraftTest.namedMarkersStayWithTheirFrames`, `.namedMarkersMoveWithTheirSegment` (compares the source frame of each name after every possible move) |
 | They are undo steps, count as unsaved changes, are saved in the project, and can be jumped to, renamed and removed in "Go to…" | `DraftTest.namedMarkersAreUndoSteps`, `NamedMarkerTest.namedMarkersAreListedRenamedRemovedAndSaved`, `.typingAName` |
+| **A3** Every function of the 0.3.0 screen can be reached, in portrait and landscape; "Show all controls" brings the rows back and is remembered | `LayoutTest.everythingCanBeReachedInPortrait`, `…InLandscape` |
+| **The picture is larger** than in 0.3.0, or fills the screen | `PictureSizeTest`: 16:9 is 360 x 202.5 dp (fills the width) and 456 x 256.5 dp; 9:16 is 189 x 336 dp and 175.5 x 312 dp (fills the height) |
+| **A4** The panel covers only the controls and stays open | `LayoutTest.nothingMovesThePictureInPortrait`, `…InLandscape`, `EditingTest.movingAround` |
+| **A5** Messages, the panel and the progress of an export neither move nor cover the picture. Progress and its cancel button are visible wherever the controls are scrolled to | `LayoutTest.nothingMovesThePicture…` |
+| "Saved to…" goes away after 6 seconds; with a note, and after a failure, it stays; "More" opens the last saved file | `LayoutTest.savedGoesAwayByItselfButStaysReachable`, `.whatTheUserHasToKnowStays` |
+| **A10** The name of the exported file: filled in, changed, characters replaced in the field, too long | `LayoutTest.theUserChoosesTheName`, `.namesThatAndroidTakes` |
+| "About and licenses" names Avidemux, with a link | `LayoutTest.aboutNamesAvidemux` |

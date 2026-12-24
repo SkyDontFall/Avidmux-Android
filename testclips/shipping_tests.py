@@ -130,6 +130,7 @@ def go_to(frame):
     wait("Go to time.*")
     touch(f"text {frame // 25}.{frame % 25 * 4:02d}")
     press("Go")
+    press("Close")
     wait(rf"(Key  |Frame) {frame} of .*")
 
 
@@ -170,12 +171,20 @@ def check(got, wanted, what):
     print(f"  ok: {what}", flush=True)
 
 
+def saved(seconds=20):
+    """Where the file is. The message has to go away by itself, as it would lie over the buttons for the next step."""
+    place = wait(r"Saved to .*", seconds)[0].removeprefix("Saved to ").split("\n")[0]
+    end = time.time() + 20
+    while matching(r"Saved to .*"):
+        if time.time() > end:
+            raise Failed("the message about the saved file stayed")
+    return place
+
+
 def export(button, seconds=60):
     press("Export…")
     press(button, 20)
-    place = wait(r"Saved to .*", seconds)[0].removeprefix("Saved to ").split("\n")[0]
-    press("OK")
-    return place
+    return saved(seconds)
 
 
 # --- the steps ---
@@ -225,9 +234,7 @@ def picture(temp):
     go_to(50)
     press("Save frame")
     press("PNG, exact")
-    place = wait(r"Saved to .*")[0].removeprefix("Saved to ").split("\n")[0]
-    press("OK")
-    check(frame_numbers(pull(place, temp)), [70], "a saved frame")
+    check(frame_numbers(pull(saved(), temp)), [70], "a saved frame")
 
 
 def sound(temp):
@@ -236,8 +243,7 @@ def sound(temp):
     press("Save as audio file…")
     press("Save", 20)
     touch("keyevent KEYCODE_BACK")
-    place = wait(r"Saved to .*", 60)[0].removeprefix("Saved to ").split("\n")[0]
-    check(streams(pull(place, temp)), ["aac"], "only the sound")
+    check(streams(pull(saved(60), temp)), ["aac"], "only the sound")
 
 
 def stop_and_start():

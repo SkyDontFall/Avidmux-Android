@@ -79,7 +79,10 @@ data class EditorState(
     val unplayable: Set<Footage> = emptySet(),
     /** Why playing is silent although the edit has sound, or null. */
     val soundProblem: String? = null,
+    /** Something that did not work, or that the user has to know. */
     val message: String? = null,
+    /** Something that worked and needs no answer. */
+    val done: String? = null,
     val export: ExportChoices = ExportChoices(),
     /** Where the edit is saved as a project, if it is. */
     val projectFile: ProjectFile? = null,
@@ -103,6 +106,10 @@ data class EditorState(
 
     val hasUnsavedEdits: Boolean
         get() = draft?.sameEdit(saved) == false || draft?.markers != saved?.markers
+
+    /** What exported files are called, without the ending: what the user typed, or the name of the original. */
+    val exportName: String?
+        get() = main?.let { export.name?.trim()?.ifEmpty { null } ?: fileName(it.name.substringBeforeLast('.')) }
 
     /** The audio tracks of the result. */
     val soundTracks: List<SoundTrack> get() = draft?.soundTracks(main!!.source).orEmpty()
@@ -138,6 +145,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val exports = (app as App).exports
     val exportState: StateFlow<ExportState> = exports.state
+    val lastSaved: StateFlow<ExportState.Saved?> = exports.lastSaved
+
+    private val settingsStore = (app as App).settings
+    val settings: StateFlow<Settings> = settingsStore.settings
+    fun change(settings: (Settings) -> Settings) = settingsStore.change(settings)
 
     private val editPlayer = EditPlayer(app, object : EditPlayer.Listener {
         override fun uriOf(source: Footage): Uri = state.value.videos.getValue(source).uri
@@ -227,6 +239,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun say(message: String) = _state.update { it.copy(message = message) }
 
+    fun cannotView(saved: ExportState.Saved) = say("No app on this phone can open ${saved.place}.")
+
     /** Runs [work] with the progress bar shown, after any earlier opening has stopped. */
     private fun whileOpening(work: suspend () -> Unit) {
         pause()
@@ -237,7 +251,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             // It closes what it opened when it ends.
             before?.cancelAndJoin()
             exports.dismiss()
-            _state.update { it.copy(opening = 0f, message = null) }
+            _state.update { it.copy(opening = 0f, message = null, done = null) }
             try {
                 work()
             } finally {
@@ -405,10 +419,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     val uris = project.sources.map { it.uri } + project.sounds.map { it.uri }
                     (videos.values + sounds.values).filter { it.temporary && it.uri.toString() in uris }.map { it.name }.distinct()
                 }
-                say(
-                    "Saved as $name." + if (temporary.isEmpty()) "" else " Android lets this app read " +
-                        temporary.joinToString() + " only for now, because another app shared it. When you open the project " +
-                        "later, you may have to locate it. To avoid that, open the file from your files instead.",
+                if (temporary.isEmpty()) _state.update { it.copy(done = "Saved as $name.") }
+                else say(
+                    "Saved as $name. Android lets this app read ${temporary.joinToString()} only for now, because another app shared it. " +
+                        "When you open the project later, you may have to locate it. To avoid that, open the file from your files instead.",
                 )
             } catch (e: Exception) {
                 log.error("Saving a project", e)
@@ -423,7 +437,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Keeps the edit in a file, in case the app crashes or Android stops it. */
     private suspend fun keepSession() = state
-        .map { s -> if (s.lastSession != null || s.opening != null) null else s.copy(picture = null, pictureFrame = null, message = null) }
+        .map { s -> if (s.lastSession != null || s.opening != null) null else s.copy(picture = null, pictureFrame = null, message = null, done = null) }
         .distinctUntilChanged()
         .collectLatest { s ->
             if (s?.draft == null) return@collectLatest
@@ -723,28 +737,26 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // Exporting
 
     fun export(edit: Edit, container: Container) {
-        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_edit"))
+        exports.start(ExportJob.Video(edit, container, state.value.exportName ?: return))
     }
 
     /** Saves only the audio track number [track] of this edit. */
     fun exportSound(edit: Edit, track: Int, container: SoundContainer) {
-        exports.start(ExportJob.Audio(edit, track, container, "${baseName() ?: return}_audio"))
+        exports.start(ExportJob.Audio(edit, track, container, "${state.value.exportName ?: return}_audio"))
     }
 
     /** Saves these frames of the edited video as pictures. */
     fun savePictures(frames: IntRange, format: PictureFormat) {
         val timeline = state.value.draft?.timeline ?: return
-        exports.start(ExportJob.Pictures(frames.map(timeline::sourceFrame), frames.first, baseName() ?: return, format))
+        exports.start(ExportJob.Pictures(frames.map(timeline::sourceFrame), frames.first, state.value.exportName ?: return, format))
     }
 
     fun saveCurrentFrame(format: PictureFormat) = state.value.draft?.run { savePictures(frame..frame, format) }
 
-    private fun baseName(): String? = state.value.main?.name?.substringBeforeLast('.')
-
     fun cancelExport() = exports.cancel()
     fun dismissExport() = exports.dismiss()
 
-    fun dismissMessage() = _state.update { it.copy(message = null) }
+    fun dismissMessage() = _state.update { it.copy(message = null, done = null) }
 
     override fun onCleared() {
         editPlayer.release()

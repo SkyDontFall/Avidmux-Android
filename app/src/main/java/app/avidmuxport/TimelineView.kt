@@ -44,6 +44,14 @@ import app.avidmuxport.engine.Timeline
 /** What part of the timeline is on screen. */
 class TimelineZoom(timeline: Timeline) {
     var view by mutableStateOf(Viewport.of(timeline))
+
+    fun closer(draft: Draft) = zoom(draft, 3.0)
+    fun out(draft: Draft) = zoom(draft, 1 / 3.0)
+
+    /** The current frame stays in its place on screen. */
+    private fun zoom(draft: Draft, factor: Double) {
+        view = view.zoomedBy(factor, draft.timeline.startUs(draft.frame).toDouble())
+    }
 }
 
 private val Inset = 10.dp

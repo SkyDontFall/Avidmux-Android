@@ -86,11 +86,15 @@ class MediaProvider : ContentProvider() {
     class Entry(val file: File, val values: ContentValues)
 
     val entries = sortedMapOf<Long, Entry>()
+    /** New files are not made until this is open: an export that takes long. */
+    @Volatile var gate = CountDownLatch(0)
 
     override fun onCreate() = true
     override fun getType(uri: Uri) = entries[ContentUris.parseId(uri)]?.values?.getAsString(MediaStore.MediaColumns.MIME_TYPE)
 
-    override fun insert(uri: Uri, values: ContentValues?): Uri = synchronized(entries) {
+    override fun insert(uri: Uri, values: ContentValues?): Uri = gate.await().run { create(uri, values) }
+
+    private fun create(uri: Uri, values: ContentValues?): Uri = synchronized(entries) {
         val id = (entries.keys.lastOrNull() ?: 0) + 1
         entries[id] = Entry(File.createTempFile("media", null).apply { deleteOnExit() }, ContentValues(values))
         ContentUris.withAppendedId(uri, id)

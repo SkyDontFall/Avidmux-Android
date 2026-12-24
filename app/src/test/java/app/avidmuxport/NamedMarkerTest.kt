@@ -22,11 +22,6 @@ import org.junit.Test
 
 /** The two markers that mark nothing, and the markers with names. */
 class NamedMarkerTest : ScreenTest() {
-    private fun goTo(item: String) {
-        screen.onNodeWithText("Go to…").performScrollTo().performClick()
-        choose(item)
-    }
-
     private fun names() = draft.named.map { "${it.name} ${it.frame}" }
 
     @Test
@@ -35,6 +30,7 @@ class NamedMarkerTest : ScreenTest() {
         model.goTo(30)
         screen.onNodeWithText("Set start").performScrollTo().performClick()
         screen.onNodeWithText("Set end").performScrollTo().performClick()
+        closePlayProblem()
         screen.onNodeWithText("Marked: nothing").assertIsDisplayed()
         picture("nothing_marked")
         for (label in listOf("Cut marked part", "Copy marked part", "Delete marked part"))
@@ -60,12 +56,10 @@ class NamedMarkerTest : ScreenTest() {
         mark(10..19)
         press("Delete marked part")
         assertEquals(listOf("Kick-off 40", "Goal 90"), names())
-        screen.onNodeWithText("Go to…").performScrollTo().performClick()
+        goTo("Goal")
         picture("named_markers")
-        choose("Goal, 00:03.600")
         assertEquals(90, draft.frame)
-        screen.onNodeWithText("Go to…").performScrollTo().performClick()
-        screen.onNodeWithContentDescription("Remove Goal").performScrollTo().performClick()
+        press("Remove Goal")
         assertEquals(listOf("Kick-off 40"), names())
         model.undo()
         assertEquals(listOf("Kick-off 40", "Goal 90"), names())

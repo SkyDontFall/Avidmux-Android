@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -47,7 +48,7 @@ class PictureSizeTest : ScreenTest() {
     }
 
     @Test
-    fun atLeastAsLargeAsBefore() {
+    fun largerThanBeforeOrAsLargeAsTheScreen() {
         val now = before.map { case ->
             turn(case.screen)
             open(case.clip)
@@ -59,7 +60,12 @@ class PictureSizeTest : ScreenTest() {
             picture.width.value to picture.height.value
         }
         val list = before.zip(now) { case, (w, h) -> "${case.clip} on ${case.screen}: $w x $h dp, before ${case.width} x ${case.height}" }
-        for ((case, size) in before zip now) assertTrue(list.toString(), size.first >= case.width && size.second >= case.height)
+        for ((case, size) in before zip now) {
+            val (width, height) = Regex("w(\\d+)dp-h(\\d+)dp").find(case.screen)!!.destructured
+            val fills = size.first >= width.toFloat() - 1 || size.second >= height.toFloat() - 2 * BAR - 1
+            assertTrue(list.toString(), size.first >= case.width && size.second >= case.height && (fills || size.first > case.width))
+        }
+        System.getenv("SCREENSHOTS")?.let { File(it, "sizes.txt").writeText(list.joinToString("\n")) }
     }
 
     private companion object {

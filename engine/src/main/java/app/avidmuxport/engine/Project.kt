@@ -17,8 +17,8 @@ data class ProjectSound(val uri: String, val name: String, val size: Long, val d
 /** An audio track of the result. [sound] is the number of an added file, or null for the videos' own sound. */
 data class ProjectTrack(val sound: Int?, val settings: SoundTrack)
 
-/** What the user chose for exports. A null [container] leaves the choice to the main video. */
-data class ExportChoices(val container: Container? = null, val sound: Sound = Sound.Original)
+/** What the user chose for exports. A null [container] or [name] leaves the choice to the main video. */
+data class ExportChoices(val container: Container? = null, val sound: Sound = Sound.Original, val name: String? = null)
 
 /**
  * A saved edit. The first source is the main video, as long as the edit uses it. Files hold JSON with a
@@ -67,7 +67,7 @@ data class Project(
         .put("markers", JSONObject().put("start", markStart).put("end", markEnd))
         .put("named", named.toArray { put("frame", it.frame).put("name", it.name) })
         .put("position", position)
-        .put("export", JSONObject().put("container", export.container?.extension).put("sound", export.sound.id))
+        .put("export", JSONObject().put("container", export.container?.extension).put("sound", export.sound.id).put("name", export.name))
         .put("sounds", sounds.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("durationUs", it.durationUs) })
         .put("tracks", tracks?.toArray { write(it) })
         .toString(1)
@@ -122,6 +122,7 @@ data class Project(
                     ExportChoices(
                         Container.entries.find { it.extension == export.optString("container") },
                         Sound.entries.find { it.id == export.optString("sound") } ?: Sound.Original,
+                        if (export.isNull("name")) null else export.getString("name"),
                     ),
                     json.optJSONArray("sounds")?.map { ProjectSound(getString("uri"), getString("name"), getLong("size"), getLong("durationUs")) }.orEmpty(),
                     json.optJSONArray("tracks")?.map { readTrack() },

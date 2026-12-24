@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,14 +14,15 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,12 +33,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -83,6 +83,7 @@ fun ExportSheet(
                 ": ${formatTime(segments.sumOf { it.durationUs })}" +
                 if (segments.size > 1) " in ${segments.size} segments" else "",
         )
+        NameField(state.exportName!!) { onChoose(state.export.copy(name = it)) }
         CopyChoice(state, draft, segments, main, container, { onExport(it, container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
@@ -126,6 +127,17 @@ fun ExportSheet(
             }
         }
     }
+}
+
+/** The name of the file, without its ending. What Android does not allow in names is replaced at once, so that the user sees it. */
+@Composable
+private fun NameField(now: String, onName: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(now) }
+    OutlinedTextField(
+        text, { text = fileName(it); onName(text) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+        placeholder = { Text(now) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        supportingText = if (keyboardIsTight()) null else ({ Text("A file that is already there is kept. Android then adds a number to this name.") }),
+    )
 }
 
 /** What an export of this edit holds. */
@@ -377,40 +389,3 @@ private fun Choice(
 }
 
 private fun frames(n: Int) = if (n == 1) "1 frame" else "$n frames"
-
-/** Progress and outcome of the current export. */
-@Composable
-fun ExportStatus(state: ExportState, onCancel: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    when (state) {
-        ExportState.Idle -> {}
-        is ExportState.Failed -> Notice("Export failed. ${state.message}", onDismiss)
-        is ExportState.Running -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
-                    Text("Exporting ${state.title}, ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                    LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
-                }
-                TextButton(onCancel) { Text("Cancel") }
-            }
-        }
-        is ExportState.Saved -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(),
-                    Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
-                )
-                TextButton({
-                    val view = Intent(Intent.ACTION_VIEW).setDataAndType(state.uri, state.mimeType)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    try {
-                        context.startActivity(view)
-                    } catch (_: ActivityNotFoundException) {
-                        // Nothing on the phone opens this type; the path above still says where it is.
-                    }
-                }) { Text("View") }
-                TextButton(onDismiss) { Text("OK") }
-            }
-        }
-    }
-}

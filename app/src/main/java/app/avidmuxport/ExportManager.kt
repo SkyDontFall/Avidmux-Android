@@ -80,6 +80,10 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
     val state: StateFlow<ExportState> = _state.asStateFlow()
+    private val _lastSaved = MutableStateFlow<ExportState.Saved?>(null)
+
+    /** The last file that was saved since the app started, also after its message is gone. */
+    val lastSaved: StateFlow<ExportState.Saved?> = _lastSaved.asStateFlow()
     @Volatile private var job: Job? = null
 
     /** Whether the user can see results in the app, so that no notification is needed. */
@@ -126,7 +130,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                     is ExportJob.Video -> saveVideo(work, created, progress)
                     is ExportJob.Audio -> saveAudio(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
-                }.also { log.add("Export finished") }
+                }.also { log.add("Export finished"); _lastSaved.value = it }
             } catch (e: Exception) {
                 // Nothing half-finished stays behind.
                 created.forEach { context.contentResolver.delete(it, null, null) }
@@ -159,7 +163,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (!isRunning) _state.value = ExportState.Idle
     }
 
-    private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress): ExportState {
+    private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
         val type = work.container.mimeType
         val uri = create(MediaStore.Video.Media.getContentUri(VOLUME), VIDEO_FOLDER, work.title, type)
         created += uri
@@ -169,7 +173,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return ExportState.Saved("$VIDEO_FOLDER/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
     }
 
-    private fun saveAudio(work: ExportJob.Audio, created: MutableList<Uri>, progress: Progress): ExportState {
+    private fun saveAudio(work: ExportJob.Audio, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
         val type = work.container.mimeType
         val uri = create(MediaStore.Audio.Media.getContentUri(VOLUME), AUDIO_FOLDER, work.title, type)
         created += uri
@@ -187,7 +191,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (clipped > 0) add("$clipped audio samples were too loud and were cut off (clipping). Lower the volume to avoid distortion.")
     }.joinToString("\n").ifEmpty { null }
 
-    private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState {
+    private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
         val count = work.frames.size
         var decoder: StillDecoder? = null
         var source: Footage? = null

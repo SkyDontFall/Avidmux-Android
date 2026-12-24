@@ -48,3 +48,19 @@ fun codecLabel(codec: String): String = when {
     codec == "opus" || codec == "vorbis" -> codec.replaceFirstChar { it.uppercase() }
     else -> codec.uppercase()
 }
+
+/** Leaves room for an ending, a frame number and what Android adds to a name that is taken, as names have up to 255 bytes. */
+private const val MAX_NAME_BYTES = 200
+
+/** This text as the name of a file. Android itself would replace the same characters and shorten the name, but not say so. */
+fun fileName(text: String): String {
+    val name = StringBuilder()
+    var bytes = 0
+    for (c in text.codePoints()) {
+        val free = if (c < 32 || c == 127 || c < 128 && c.toChar() in "\"*/:<>?\\|" || name.isEmpty() && c == '.'.code) '_'.code else c
+        bytes += String(Character.toChars(free)).toByteArray().size
+        if (bytes > MAX_NAME_BYTES) break
+        name.appendCodePoint(free)
+    }
+    return name.toString()
+}

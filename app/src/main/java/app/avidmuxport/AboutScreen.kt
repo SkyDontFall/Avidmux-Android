@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -115,6 +116,13 @@ private fun Components(onShow: (String) -> Unit) {
         item {
             Text("About and licenses", style = MaterialTheme.typography.titleLarge)
             Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                buildAnnotatedString {
+                    append("Inspired by Avidemux, the video editor for computers. This app is a separate project and contains none of its code. ")
+                    link("https://avidemux.org")
+                },
+                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium,
+            )
             TextButton({ onShow(LOG) }) { Text("Show diagnostic log") }
         }
         items(components) { c ->
@@ -124,8 +132,7 @@ private fun Components(onShow: (String) -> Unit) {
                 Text(
                     buildAnnotatedString {
                         append("Source code: ")
-                        val style = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
-                        withLink(LinkAnnotation.Url(c.source, TextLinkStyles(style))) { append(c.source) }
+                        link(c.source)
                     },
                     Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 )
@@ -138,6 +145,12 @@ private fun Components(onShow: (String) -> Unit) {
             Text(remember { Engine.version() }, Modifier.padding(bottom = 20.dp), style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun AnnotatedString.Builder.link(address: String) {
+    val style = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
+    withLink(LinkAnnotation.Url(address, TextLinkStyles(style))) { append(address) }
 }
 
 /** Stands for the log where the name of a license could be. */

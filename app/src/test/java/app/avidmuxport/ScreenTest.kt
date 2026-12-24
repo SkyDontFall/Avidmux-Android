@@ -7,9 +7,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onSiblings
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.graphics.Insets
@@ -78,12 +83,27 @@ abstract class ScreenTest {
     }
 
     protected fun press(label: String) {
+        closePlayProblem()
         screen.onNodeWithContentDescription(label).performScrollTo().performClick()
         screen.waitForIdle()
     }
 
     protected fun choose(text: String) {
+        closePlayProblem()
         screen.onNodeWithText(text).performClick()
+        screen.waitForIdle()
+    }
+
+    /** Without the decoders of a phone, the app says that it cannot play the video. That lies over the lowest buttons. */
+    protected fun closePlayProblem() {
+        val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true))
+        if (problem.fetchSemanticsNodes().isNotEmpty()) problem.onFirst().onSiblings().filterToOne(hasText("OK")).performClick()
+    }
+
+    /** Jumps with the "Go to…" panel, which stays open. */
+    protected fun goTo(place: String) {
+        if (screen.onAllNodesWithContentDescription("Close").fetchSemanticsNodes().isEmpty()) choose("Go to…")
+        screen.onNodeWithText(place).performScrollTo().performClick()
         screen.waitForIdle()
     }
 

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "effects.h"
 #include "source.h"
 
 /** Frames first..last of a source, inclusive, in display order. */
 struct Segment {
     std::shared_ptr<const Source> source;
     int first, last;
+    Effects effects = {};  // count only where frames are decoded for an output with a size of its own
 };
 
 /** An opened audio file, or the sound of a video of which nothing else is wanted. */

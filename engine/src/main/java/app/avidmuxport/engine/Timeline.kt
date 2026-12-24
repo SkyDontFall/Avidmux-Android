@@ -27,12 +27,18 @@ class Timeline private constructor(val segments: List<Segment>) {
     fun framesOf(segment: Int): IntRange = firstFrames[segment]..<firstFrames[segment + 1]
     fun startUsOf(segment: Int): Long = firstTimes[segment]
 
-    /** Where a frame comes from. */
-    fun sourceFrame(frame: Int): SourceFrame {
+    /** Where a frame comes from, and if the edit has an [output] of its own, how its picture gets there. */
+    fun sourceFrame(frame: Int, output: OutputPicture? = null): SourceFrame {
         val i = segmentAt(frame)
         val s = segments[i]
-        return SourceFrame(s.source, s.frames.first + frame - firstFrames[i])
+        return SourceFrame(s.source, s.frames.first + frame - firstFrames[i], output?.let { Finish(s.effects, it) })
     }
+
+    /** With other effects for these frames, as far as they come from the video [only]. Segments that are only partly meant are split. */
+    fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Timeline = of(
+        slice(0..<frames.first) + slice(frames).map { if (only == null || it.source == only) it.copy(effects = change(it)) else it } +
+            slice(frames.last + 1..lastFrame),
+    )
 
     /** The edited frame that shows this source frame of a segment, or the nearest one the segment has. */
     fun frameOf(segment: Int, sourceFrame: Int): Int {
@@ -107,16 +113,16 @@ class Timeline private constructor(val segments: List<Segment>) {
 
     override fun equals(other: Any?) = other is Timeline && other.segments == segments
     override fun hashCode() = segments.hashCode()
-    override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { "${it.frames}" }
+    override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { if (it.effects.isNone) "${it.frames}" else "${it.frames} ${it.effects.names}" }
 
     companion object {
-        /** Neighbors that continue each other in the same source become one segment, as there is no cut between them. */
+        /** Neighbors that continue each other in the same source with the same effects become one segment, as there is no cut between them. */
         fun of(segments: List<Segment>): Timeline {
             require(segments.isNotEmpty()) { "no segments" }
             val joined = mutableListOf<Segment>()
             for (s in segments) {
                 val before = joined.lastOrNull()
-                if (before != null && before.source == s.source && before.frames.last + 1 == s.frames.first)
+                if (before != null && before.source == s.source && before.frames.last + 1 == s.frames.first && before.effects == s.effects)
                     joined[joined.lastIndex] = before.copy(frames = before.frames.first..s.frames.last)
                 else joined += s
             }
@@ -128,6 +134,10 @@ class Timeline private constructor(val segments: List<Segment>) {
     }
 }
 
-data class SourceFrame(val source: Footage, val frame: Int)
+/** A frame of a video. With a [finish], what the edit makes of it. */
+data class SourceFrame(val source: Footage, val frame: Int, val finish: Finish? = null) {
+    /** Width by height of the picture as it is seen. */
+    val aspect: Double get() = finish?.output?.size?.aspect ?: source.info.displayAspect
+}
 
 fun Footage.whole() = Segment(this, 0..index.lastFrame)

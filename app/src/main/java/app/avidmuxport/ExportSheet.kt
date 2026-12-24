@@ -59,6 +59,7 @@ import app.avidmuxport.engine.Extras
 import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.MovedCut
 import app.avidmuxport.engine.NewPicture
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SizePlan
@@ -92,6 +93,7 @@ fun ExportSheet(
     val segments = remember(draft) { draft.exportSegments }
     val main = remember(draft) { state.mainOf(segments) }
     val info = main.source.info
+    val output = remember(draft) { state.output }
     val container = state.export.container ?: Container.defaultFor(info)
     val look = if (container.storesLook) state.export.look else Look()
     val names = remember(draft) { draft.exportChapters().size }
@@ -130,7 +132,7 @@ fun ExportSheet(
             about = "Keeps exactly the frames you chose.",
             draft = draft,
             edit = remember(draft, look, video) {
-                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video)
+                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = output)
             },
             container = container,
             wanted = state.export.sound,
@@ -154,7 +156,7 @@ fun ExportSheet(
         }
         val count = exported.count()
         var format by remember { mutableStateOf(PictureFormat.Png) }
-        val sizes = segments.map { it.source.info.pictureSize(format) }.distinct()
+        val sizes = segments.map { it.source.info.pictureSize(format, output) }.distinct()
         Choice(
             title = "Pictures",
             description = "Saves every ${if (exported == draft.timeline.all) "" else "marked "}frame as a picture, " +
@@ -162,7 +164,7 @@ fun ExportSheet(
             problem = ("There are $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onSave(ExportJob.Pictures(exported.map(draft.timeline::sourceFrame), exported.first, state.exportName!!, format)) },
+            onClick = { onSave(ExportJob.Pictures(exported.map { draft.timeline.sourceFrame(it, output) }, exported.first, state.exportName!!, format)) },
         ) {
             Chips(PictureFormat.entries, format, { it.label }) { format = it }
             when {
@@ -173,9 +175,10 @@ fun ExportSheet(
                 )
             }
         }
-        AnimationChoice(info, segments) { onSave(ExportJob.Moving(segments, it, state.exportName!!)) }
-        ContactSheetChoice(info, draft.timeline, exported) { sheet, type ->
-            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, info.displayAspect, type, state.exportName!!))
+        AnimationChoice(info, segments, output) { onSave(ExportJob.Moving(segments, it, state.exportName!!, output)) }
+        val aspect = output?.size?.aspect ?: info.displayAspect
+        ContactSheetChoice(aspect, draft.timeline, exported) { sheet, type ->
+            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, aspect, type, state.exportName!!, output))
         }
     }
 }
@@ -190,6 +193,14 @@ private fun NameField(now: String, onName: (String) -> Unit) {
         supportingText = if (keyboardIsTight()) null else ({ Text("A file that is already there is kept. Android then adds a number to this name.") }),
     )
 }
+
+/** Why what this edit exports cannot be a copy, or null if effects do not matter. */
+val Draft.effectsProblem: String?
+    get() {
+        val names = exportSegments.flatMap { it.effects.names }.distinct() + listOfNotNull("size".takeIf { canvas != null })
+        return if (names.isEmpty()) null
+        else "Effects change the picture itself, so it has to be encoded again. This edit uses: ${names.joinToString()}."
+    }
 
 /** What an export of this edit holds. */
 val Draft.exportText: String get() = if (exportFrames == timeline.all) "The whole edit" else "The marked part"
@@ -222,7 +233,7 @@ private fun CopyChoice(
         value = null
         value = withContext(Dispatchers.IO) {
             try {
-                val problem = Exporter.joinProblem(segments, container) { state.videos.getValue(it).name }
+                val problem = draft.effectsProblem ?: Exporter.joinProblem(segments, container) { state.videos.getValue(it).name }
                 val copied = problem == null && edit != null
                 CopyCheck(problem, copied && Exporter.isRiskyJoin(segments), if (copied) Exporter.planSound(edit, container) else emptyList())
             } catch (e: EngineException) {
@@ -474,8 +485,8 @@ private fun ReencodeChoice(
 
 private const val MAX_PICTURES = 300
 
-private fun VideoInfo.pictureSize(format: PictureFormat): String =
-    (if (rotation % 180 == 0) "$width×$height" else "$height×$width") +
+private fun VideoInfo.pictureSize(format: PictureFormat, output: OutputPicture?): String =
+    (output?.size?.toString() ?: if (rotation % 180 == 0) "$width×$height" else "$height×$width") +
         if (bitDepth > 8 && format == PictureFormat.Png) ", 16 bits per channel" else ", 8 bits per channel"
 
 /** What a JPEG of this video cannot hold, or null when nothing is missing. */

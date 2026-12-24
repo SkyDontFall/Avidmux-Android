@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <map>
+#include <memory>
+
+#include "decoder.h"
+#include "effects.h"
+#include "render.h"
+#include "resample.h"
+
+/** Makes frames whose memory is used again, as getting new memory takes longer than most of what is done with it. Not thread-safe. */
+class FramePool {
+public:
+    /** The frame may live longer than this. */
+    FramePtr get(AVPixelFormat format, int width, int height);
+
+private:
+    struct Free {
+        void operator()(AVBufferPool* p) const { av_buffer_pool_uninit(&p); }
+    };
+    std::map<int, std::unique_ptr<AVBufferPool, Free>> pools_;  // by the number of bytes
+};
+
+/** What the samples of an output mean. */
+struct Colors {
+    AVColorSpace matrix = AVCOL_SPC_BT709;
+    AVColorTransferCharacteristic curve = AVCOL_TRC_BT709;
+    bool fullRange = false;
+    bool deep = false;  // 10 bits instead of 8
+
+    /** Those of an output with this main video. Pictures become what players expect of a video; HDR ones keep their curve. */
+    static Colors of(const Source& main);
+    static Colors of(const Source& main, const AVFrame* first);
+
+    bool isHdr() const { return curve == AVCOL_TRC_SMPTE2084 || curve == AVCOL_TRC_ARIB_STD_B67; }
+    /** The samples that show this RGB color of a normal picture. HDR shows its white as bright as a sheet of paper. */
+    std::array<int, 3> samplesOf(uint32_t rgb) const;
+};
+
+/**
+ * The size of a video as players show it, with square pixels: they get more of the longer pixels rather than fewer of the
+ * others. In even numbers, as the last row or column of an odd size is left out.
+ */
+Size seenSize(const Source& source);
+
+/**
+ * Makes the finished frames of a segment with effects. Everything that shows or stores them gets them from here, so the
+ * still picture is what an export holds before it is encoded. The order: turn, change of sides, crop, fit into the output,
+ * fades. Turning, cutting and moving alone keep every sample as it is; the rest is calculated once, not step by step.
+ * Not thread-safe.
+ */
+class Stage {
+public:
+    /** The decoder has to be the source's. Both must stay as long as this. */
+    Stage(const Source& source, FrameDecoder& decoder, const Effects& effects, Size size, const Colors& colors);
+
+    /** Frame n of the source: three planes of YUV 4:2:0, upright and with square pixels. Its buffers may be the decoder's. */
+    FramePtr get(int n);
+
+private:
+    struct Place;
+    FramePtr inColors(const AVFrame* f);
+    FramePtr upright(FramePtr f);
+    Place placeOf(int width, int height) const;
+    FramePtr fitted(FramePtr f);
+    FramePtr faded(FramePtr f, int64_t time);
+
+    const Source& source_;
+    FrameDecoder& decoder_;
+    const Effects effects_;
+    const Size size_, seen_;
+    const Colors colors_;
+    FramePool pool_;
+    SwsPtr sws_;
+    int width_ = 0, height_ = 0, format_ = -1;  // of the frames that sws_ is for
+    Weights across_[2], down_[2];               // for brightness and for color
+};
+
+/** Puts planes of YUV 4:2:0 into the layout that an encoder takes. */
+FramePtr packed(FramePtr planes, AVPixelFormat format, FramePool& pool);

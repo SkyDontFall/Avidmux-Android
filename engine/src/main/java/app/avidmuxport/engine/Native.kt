@@ -29,6 +29,8 @@ internal object Native {
 
     external fun openDecoder(source: Long, rough: Boolean): Long
     external fun closeDecoder(decoder: Long)
+    /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main]. With no size, the frames as they are. */
+    external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
@@ -69,18 +71,19 @@ internal object Native {
     external fun exportReencode(
         main: Long, sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
-        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, notes: String, fd: Int, progress: Progress?,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, effects: Array<String>, notes: String,
+        fd: Int, progress: Progress?,
     ): Long
     external fun saveSound(
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
-    /** [ranges] has the first and last frame of each segment in turn. */
+    /** [ranges] has the first and last frame of each segment in turn. The size of the finished pictures is 0 without effects. */
     external fun writeAnimation(
-        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
+        sources: LongArray, ranges: IntArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
     )
     external fun animationSize(
-        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
+        sources: LongArray, ranges: IntArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
     ): Long
     external fun openStream(
         sources: LongArray, ranges: IntArray, start: Long,

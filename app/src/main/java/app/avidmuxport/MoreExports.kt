@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.avidmuxport.engine.Animation
 import app.avidmuxport.engine.AnimationType
 import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
 
 /** Saves the part as an image that plays by itself. */
 @Composable
-fun AnimationChoice(info: VideoInfo, segments: List<Segment>, onSave: (Animation) -> Unit) {
+fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPicture?, onSave: (Animation) -> Unit) {
     // Folded, as finding out the size takes work.
     var open by rememberSaveable { mutableStateOf(false) }
     val about = "Saves an image file that plays by itself in chats and on web pages, without sound."
@@ -43,16 +44,17 @@ fun AnimationChoice(info: VideoInfo, segments: List<Segment>, onSave: (Animation
     var rate by rememberSaveable { mutableStateOf<Int?>(12) }
     var plays by rememberSaveable { mutableIntStateOf(0) }
     var quality by rememberSaveable { mutableIntStateOf(75) }
-    val (width, height) = Animation.sizeOf(info, side)
+    fun sizeOf(longest: Int) = if (output != null) Animation.sizeOf(output.size, longest) else Animation.sizeOf(info, longest)
+    val (width, height) = sizeOf(side)
     val animation = Animation(type, width, height, rate?.takeIf { it < fps }, plays, quality)
     val context = LocalContext.current
     /** Null while it is being found out. */
-    val size by produceState<Result<Long>?>(null, animation, segments) {
+    val size by produceState<Result<Long>?>(null, animation, segments, output) {
         value = null
         delay(300)
         value = withContext(Dispatchers.Default) {
             try {
-                Result.success(animation.expectedBytes(segments) { isActive })
+                Result.success(animation.expectedBytes(segments, { isActive }, output))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EngineException) {
@@ -65,8 +67,8 @@ fun AnimationChoice(info: VideoInfo, segments: List<Segment>, onSave: (Animation
     ) {
         Chips(AnimationType.entries, type, { it.label }) { type = it }
         Setting("Size") {
-            val all = info.run { Animation.sizeOf(this, Int.MAX_VALUE).let { (w, h) -> maxOf(w, h) } }
-            fun name(longest: Int) = Animation.sizeOf(info, longest).let { (w, h) -> "$w×$h" }
+            val all = sizeOf(Int.MAX_VALUE).let { (w, h) -> maxOf(w, h) }
+            fun name(longest: Int) = sizeOf(longest).let { (w, h) -> "$w×$h" }
             Picker(name(side), Animation.SIDES.filter { it < all } + all.coerceAtMost(MOST_SIDE), ::name) { side = it }
         }
         Setting("Frames per second") {
@@ -98,7 +100,7 @@ private val QUALITIES = linkedMapOf(50 to "Small file", 75 to "Good", 90 to "Ver
 
 /** Saves one picture with many frames of the part. */
 @Composable
-fun ContactSheetChoice(info: VideoInfo, timeline: Timeline, range: IntRange, onSave: (ContactSheet, PictureFormat) -> Unit) {
+fun ContactSheetChoice(aspect: Double, timeline: Timeline, range: IntRange, onSave: (ContactSheet, PictureFormat) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val about = "Saves one picture that shows frames of the whole part in a grid."
     if (!open) return Choice("Contact sheet", about, null, "Set up", { open = true }, exports = false) {}
@@ -110,7 +112,7 @@ fun ContactSheetChoice(info: VideoInfo, timeline: Timeline, range: IntRange, onS
     var format by rememberSaveable { mutableStateOf(PictureFormat.Jpeg) }
     val sheet = ContactSheet(columns, rows, width, times)
     val frames = sheet.frames(timeline, range)
-    val layout = sheet.Layout(info.displayAspect, frames.size)
+    val layout = sheet.Layout(aspect, frames.size)
     Choice("Contact sheet", about, null, "Save contact sheet", { onSave(sheet, format) }) {
         Chips(PictureFormat.entries, format, { it.label }) { format = it }
         Setting("Columns") { Picker("$columns", (1..10).toList(), { "$it" }) { columns = it } }

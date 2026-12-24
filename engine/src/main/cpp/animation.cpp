@@ -25,7 +25,7 @@ constexpr AVRational CENTI{1, 100};
 constexpr int64_t SHORTEST = 2;
 
 struct Shown {
-    const Source* source;
+    const Segment* segment;
     int frame;
     int64_t start, length;  // hundredths of a second
 };
@@ -34,7 +34,7 @@ struct Shown {
 std::vector<Shown> framesOf(const std::vector<Segment>& segments, double rate) {
     struct At {
         double time;
-        const Source* source;
+        const Segment* segment;
         int frame;
     };
     std::vector<At> all;
@@ -43,14 +43,14 @@ std::vector<Shown> framesOf(const std::vector<Segment>& segments, double rate) {
         if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount()) throw Error("The range is not valid.");
         const double tb = av_q2d(s.source->video()->time_base);
         const int64_t zero = s.source->frame(s.first).pts;
-        for (int n = s.first; n <= s.last; n++) all.push_back({length + (s.source->frame(n).pts - zero) * tb, s.source.get(), n});
+        for (int n = s.first; n <= s.last; n++) all.push_back({length + (s.source->frame(n).pts - zero) * tb, &s, n});
         length += (s.source->frameEnd(s.last) - zero) * tb;
     }
     if (all.empty()) throw Error("There is nothing to export.");
     std::vector<Shown> shown;
     const auto add = [&](const At& at, double time) {
         const int64_t start = std::llround(time * CENTI.den);
-        if (shown.empty() || start - shown.back().start >= SHORTEST) shown.push_back({at.source, at.frame, start, 0});
+        if (shown.empty() || start - shown.back().start >= SHORTEST) shown.push_back({at.segment, at.frame, start, 0});
     };
     if (rate <= 0) {
         for (auto& at : all) add(at, at.time);
@@ -88,17 +88,24 @@ FramePtr blank(int w, int h) {
 /** Draws frames as they are seen, in the size of the animation. */
 class Painter {
 public:
-    explicit Painter(const Animation& a) : width_(a.width), height_(a.height) {}
+    explicit Painter(const Animation& a) : width_(a.width), height_(a.height), picture_(a.picture), colors_(a.colors) {}
 
     FramePtr paint(const Shown& shown) {
-        const Source& s = *shown.source;
+        const Source& s = *shown.segment->source;
         if (&s != source_) {
+            stage_.reset();
             decoder_ = std::make_unique<FrameDecoder>(s, 1);
             source_ = &s;
         }
-        const AVFrame* f = decoder_->get(shown.frame);
-        double w = f->width * av_q2d(pixelAspect(s)), h = f->height;
-        if (s.rotation() % 180) std::swap(w, h);
+        if (picture_.width && (!stage_ || shown.segment != segment_)) {
+            stage_ = std::make_unique<Stage>(s, *decoder_, shown.segment->effects, picture_, colors_);
+            segment_ = shown.segment;
+        }
+        const FramePtr finished = stage_ ? stage_->get(shown.frame) : nullptr;
+        const AVFrame* f = finished ? finished.get() : decoder_->get(shown.frame);
+        const int rotation = finished ? 0 : s.rotation();
+        double w = f->width * (finished ? 1 : av_q2d(pixelAspect(s))), h = f->height;
+        if (rotation % 180) std::swap(w, h);
         const double zoom = std::min(width_ / w, height_ / h);
         int fw = std::clamp(int(std::lround(w * zoom)), 1, width_), fh = std::clamp(int(std::lround(h * zoom)), 1, height_);
         // The size of the animation is rounded, too. That is no reason for a border.
@@ -106,7 +113,7 @@ public:
         if (height_ - fh <= 1) fh = height_;
         FramePtr out = blank(width_, height_);
         uint8_t* corner = out->data[0] + int64_t((height_ - fh) / 2) * out->linesize[0] + 4 * ((width_ - fw) / 2);
-        renderRgba(f, s.rotation(), corner, out->linesize[0], fw, fh);
+        renderRgba(f, rotation, corner, out->linesize[0], fw, fh);
         for (int y = 0; y < fh; y++) {
             uint8_t* row = corner + int64_t(y) * out->linesize[0];
             for (int x = 0; x < fw; x++) std::swap(row[4 * x], row[4 * x + 2]);
@@ -117,9 +124,13 @@ public:
     }
 
 private:
-    int width_, height_;
+    const int width_, height_;
+    const Size picture_;
+    const Colors colors_;
     const Source* source_ = nullptr;
+    const Segment* segment_ = nullptr;  // the one that stage_ is for
     std::unique_ptr<FrameDecoder> decoder_;
+    std::unique_ptr<Stage> stage_;
 };
 
 /** One of FFmpeg's filters between pictures of these sizes and one that leaves. */

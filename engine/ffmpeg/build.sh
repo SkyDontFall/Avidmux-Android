@@ -220,7 +220,8 @@ ENCODERS=(h264_mediacodec hevc_mediacodec av1_mediacodec vp9_mediacodec libx264 
 PARSERS=(h264 hevc mpegvideo mpeg4video vc1 vp8 vp9 av1 mjpeg dnxhd aac aac_latm ac3 dca flac mlp mpegaudio opus vorbis png)
 # buffer, buffersink, abuffer and abuffersink are always built in.
 FILTERS=(scale pad format transpose hflip vflip setsar
-  fps split palettegen paletteuse setparams aformat aresample atrim asetpts anull null)
+  fps split palettegen paletteuse setparams aformat aresample atrim asetpts anull null
+  bwdif atadenoise unsharp lut3d acompressor equalizer bass treble atempo)  # for effects
 
 cd "$WORK/src/ffmpeg-$FFMPEG_VERSION"
 for p in "$HERE"/patches/*.patch; do

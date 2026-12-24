@@ -12,6 +12,7 @@ import app.avidmuxport.engine.AddedSound
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
@@ -23,6 +24,7 @@ import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.NamedMarker
+import app.avidmuxport.engine.PictureSize
 import app.avidmuxport.engine.Project
 import app.avidmuxport.engine.ProjectSound
 import app.avidmuxport.engine.ProjectSource
@@ -30,6 +32,7 @@ import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.SubtitleFile
 import app.avidmuxport.engine.SubtitleTrack
@@ -124,6 +127,12 @@ data class EditorState(
         val first = origin?.timeline?.segments?.first()?.source
         return videos.getValue(segments.find { it.source == first }?.source ?: segments.first().source)
     }
+
+    /** The finished pictures of an edit with effects, or null. */
+    val output: OutputPicture? get() = draft?.output(main!!.source)
+
+    /** The current frame as an export has it before it is encoded. */
+    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output) }
 
     val hasUnsavedEdits: Boolean
         get() = draft?.sameEdit(saved) == false || draft?.markers != saved?.markers
@@ -532,9 +541,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(history = history) }
         val now = history.present
         if (now.timeline != before?.timeline || state.value.heardTrack != heard) playNew()
-        if (now.timeline != before?.timeline || now.frame != before.frame || pictureIsOld) {
+        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
-            wantedFrame.trySend(now.timeline.sourceFrame(now.frame))
+            wantedFrame.trySend(state.value.currentFrame!!)
         }
     }
 
@@ -549,6 +558,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         closeUnused()
         return true
     }
+
+    // Effects
+
+    /** Changes what is done to the pictures of these frames, as far as they come from the video [only]. */
+    fun changeEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects) = edit { it.withEffects(frames, only, change) }
+
+    /** The size of the result, or null if it shall follow the main video. */
+    fun chooseSize(size: PictureSize?) = edit { it.copy(canvas = size) }
 
     // Sound
 
@@ -790,7 +807,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun showFrame(frame: SourceFrame) {
         // The video may have been closed since this frame was asked for.
-        if (frame.source !in state.value.videos) return
+        if (frame.source !in state.value.videos || frame.finish?.let { it.output.main in state.value.videos } == false) return
         try {
             val picture = stills.render(frame, detail)
             _state.update { it.copy(picture = picture, pictureFrame = frame, pictureProblem = null) }
@@ -832,7 +849,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         editPlayer.pause()
         _state.update { it.copy(playing = false) }
         val draft = state.value.draft
-        if (showFrame && draft != null) wantedFrame.trySend(draft.timeline.sourceFrame(draft.frame)) else pictureIsOld = true
+        if (showFrame && draft != null) wantedFrame.trySend(state.value.currentFrame!!) else pictureIsOld = true
     }
 
     // Exporting
@@ -850,7 +867,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun save(job: ExportJob) = exports.start(job)
 
     fun saveCurrentFrame(format: PictureFormat) {
-        state.value.draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame)), frame, state.value.exportName!!, format)) }
+        state.value.run { save(ExportJob.Pictures(listOf(currentFrame ?: return), draft!!.frame, exportName!!, format)) }
     }
 
     /** Shows this export beside its original. */
@@ -868,7 +885,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val original = Timeline.of(edit.segments)
         if (state.value.canCompare(saved) && result.index.count == original.frameCount) {
-            _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result)) }
+            _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result, edit.output)) }
         } else {
             result.close()
             say("The saved file or its original has changed since, so they cannot be compared.")

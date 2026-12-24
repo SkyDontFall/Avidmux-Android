@@ -16,12 +16,19 @@ enum class AnimationType(val label: String, val extension: String, val mimeType:
  * or [LOSSLESS].
  */
 data class Animation(val type: AnimationType, val width: Int, val height: Int, val rate: Int? = null, val plays: Int = 0, val quality: Int = 75) {
-    fun write(segments: List<Segment>, output: ParcelFileDescriptor, progress: Progress? = null) =
-        Native.writeAnimation(handles(segments), ranges(segments), type == AnimationType.WebP, width, height, rate ?: 0, plays, quality, output.fd, progress)
+    /** An edit with effects needs a [picture], see [Draft.output]. */
+    fun write(segments: List<Segment>, output: ParcelFileDescriptor, progress: Progress? = null, picture: OutputPicture? = null) = Native.writeAnimation(
+        handles(segments), ranges(segments), segments.nativeEffects(), main(picture), picture?.size?.width ?: 0, picture?.size?.height ?: 0,
+        type == AnimationType.WebP, width, height, rate ?: 0, plays, quality, output.fd, progress,
+    )
 
     /** About how large the file will be, found out with a few of the frames. */
-    fun expectedBytes(segments: List<Segment>, progress: Progress? = null): Long =
-        Native.animationSize(handles(segments), ranges(segments), type == AnimationType.WebP, width, height, rate ?: 0, plays, quality, progress)
+    fun expectedBytes(segments: List<Segment>, progress: Progress? = null, picture: OutputPicture? = null): Long = Native.animationSize(
+        handles(segments), ranges(segments), segments.nativeEffects(), main(picture), picture?.size?.width ?: 0, picture?.size?.height ?: 0,
+        type == AnimationType.WebP, width, height, rate ?: 0, plays, quality, progress,
+    )
+
+    private fun main(picture: OutputPicture?) = (picture?.main as VideoSource?)?.handle ?: 0
 
     private fun handles(segments: List<Segment>) = LongArray(segments.size) { (segments[it].source as VideoSource).handle }
     private fun ranges(segments: List<Segment>) = segments.flatMap { listOf(it.frames.first, it.frames.last) }.toIntArray()
@@ -39,6 +46,12 @@ data class Animation(val type: AnimationType, val width: Int, val height: Int, v
             val wide = high * info.displayAspect
             val scale = minOf(1.0, longest / maxOf(wide, high))
             return (wide * scale).roundToInt().coerceAtLeast(1) to (high * scale).roundToInt().coerceAtLeast(1)
+        }
+
+        /** The same for finished pictures. */
+        fun sizeOf(picture: PictureSize, longest: Int): Pair<Int, Int> {
+            val scale = minOf(1.0, longest.toDouble() / maxOf(picture.width, picture.height))
+            return (picture.width * scale).roundToInt().coerceAtLeast(1) to (picture.height * scale).roundToInt().coerceAtLeast(1)
         }
     }
 }

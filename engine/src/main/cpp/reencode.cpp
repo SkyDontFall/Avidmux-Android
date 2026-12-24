@@ -5,9 +5,11 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <optional>
 
 #include "decoder.h"
 #include "render.h"
+#include "stage.h"
 
 extern "C" {
 #include <libavutil/opt.h>
@@ -184,15 +186,17 @@ const Segment& firstOf(const Source& main, const std::vector<Segment>& segments)
 }
 
 /**
- * How the frames of an output with this main video are, whose shorter side becomes side unless that is 0 or more than it has.
- * A container that cannot say how they are turned and shaped gets the picture as it is seen.
+ * How the frames of an output with this main video are, whose shorter side becomes encoding.side unless that is 0 or more than
+ * it has. A container that cannot say how they are turned and shaped gets the picture as it is seen, as does an edit with effects.
  */
-Canvas canvasFor(const Source& main, Container container, int side) {
+Canvas canvasFor(const Source& main, Container container, const VideoEncoding& encoding) {
+    const int side = encoding.side;
     // H.264 and HEVC store 4:2:0 video in even sizes only.
     Canvas c{FFALIGN(main.videoParams()->width, 2), FFALIGN(main.videoParams()->height, 2), main.rotation(), pixelAspect(main)};
+    if (encoding.size.width) c = {encoding.size.width, encoding.size.height, 0, {1, 1}};
     if (const int now = std::min(c.width, c.height); side && side < now)
         for (int* length : {&c.width, &c.height}) *length = std::max(2, int(std::lround(double(*length) * side / now / 2)) * 2);
-    if (storesLook(container)) return c;
+    if (storesLook(container) || encoding.size.width) return c;
     if (c.rotation % 180) std::swap(c.width, c.height), c.aspect = av_inv_q(c.aspect);
     c.rotation = 0;
     return c;
@@ -203,7 +207,7 @@ Canvas canvasFor(const Source& main, Container container, int side) {
  * can do that in HEVC.
  */
 Target targetFor(const Source& main, Container container, const VideoEncoding& encoding) {
-    const Canvas size = canvasFor(main, container, encoding.side);
+    const Canvas size = canvasFor(main, container, encoding);
     const bool isDeep = main.bitDepth() > 8;
     if (encoding.encoder != Encoder::Auto) return {encoding.encoder, isDeep && canEncode(encoding.encoder, size.width, size.height, true)};
     const AVCodecID codec = main.videoParams()->codec_id;
@@ -218,12 +222,14 @@ public:
     Job(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
         Container container, int fd, const Progress& progress, const Look& look, const Extras& extras, const VideoEncoding& encoding)
         : segments_(segments), main_(main), tracks_(tracks), start_(start), look_(look), extras_(extras), encoding_(encoding),
-          target_(targetFor(main, container, encoding)), twice_(takesTwoPasses(target_.encoder, encoding)), canvas_(canvasFor(main, container, encoding.side)),
+          target_(targetFor(main, container, encoding)), twice_(takesTwoPasses(target_.encoder, encoding)), canvas_(canvasFor(main, container, encoding)),
           out_(fd, container, 0.05, progress) {
         if (auto problem = encodeProblem(main, container, encoding); !problem.empty()) throw Error(problem);
-        for (auto& s : segments)
+        for (auto& s : segments) {
             if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount())
                 throw Error("The range is not valid.");
+            if (!isStaged() && !s.effects.none()) throw Error("Effects need a size of the picture.");
+        }
         if (encoding_.twoPasses && !twice_) throw Error("Two passes need a bitrate and one of the encoders x264, x265 and libvpx.");
         out_.add(extras, Layout::of(segments, NANO, start).length);
     }
@@ -267,6 +273,9 @@ private:
 
     AVFormatContext* mux() { return out_.mux(); }
 
+    /** Whether the frames are made by a Stage. An edit without effects does without it and stays as it always was. */
+    bool isStaged() const { return encoding_.size.width > 0; }
+
     void tellProgress() {
         const double before = twice_ ? FIRST_PASS : 0;
         out_.report(before + (1 - before) * (sent_ + written_) / (2. * count_));
@@ -276,12 +285,12 @@ private:
     VideoFormat describe() {
         const Segment& s = firstOf(main_, segments_);
         FrameDecoder decoder(main_, 1);
-        const AVFrame* first = decoder.get(s.first);
-        // Pictures become what players expect of a video. HDR ones say so and keep their curve.
+        // With effects, the still pictures have to know the same colors, whatever is exported.
+        const AVFrame* first = isStaged() ? main_.firstFrame() : decoder.get(s.first);
         const bool usual = main_.images() || first->colorspace == AVCOL_SPC_RGB;
-        const bool hdr = first->color_trc == AVCOL_TRC_SMPTE2084 || first->color_trc == AVCOL_TRC_ARIB_STD_B67;
-        matrix_ = !usual ? matrixOf(first) : hdr ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
-        fullRange_ = !usual && isFullRange(first);
+        colors_ = Colors::of(main_, first);
+        colors_.deep = target_.tenBit;
+        const bool hdr = colors_.isHdr();
         std::vector<AVRational> bases;
         for (auto& part : segments_) bases.push_back(part.source->video()->time_base);
         timeBase_ = commonTimeBase(bases);
@@ -291,7 +300,7 @@ private:
         else rate = usualRate(s, fps);
         VideoFormat format = {
             canvas_.width, canvas_.height, canvas_.aspect, timeBase_, fps, static_cast<int64_t>(rate), target_.tenBit,
-            usual ? AVCOL_RANGE_MPEG : first->color_range, usual ? matrix_ : first->colorspace,
+            usual ? AVCOL_RANGE_MPEG : first->color_range, usual ? colors_.matrix : first->colorspace,
             usual && !hdr ? AVCOL_PRI_BT709 : first->color_primaries, usual && !hdr ? AVCOL_TRC_BT709 : first->color_trc,
             first->chroma_location, main_.videoParams(),
         };
@@ -304,9 +313,10 @@ private:
      * guesses each fact by itself, so all three have to be there.
      */
     void nameColors(VideoFormat& f) const {
-        const bool sd = matrix_ == AVCOL_SPC_SMPTE170M || matrix_ == AVCOL_SPC_BT470BG, hd = matrix_ == AVCOL_SPC_BT709, wide = matrix_ == AVCOL_SPC_BT2020_NCL;
+        const AVColorSpace m = colors_.matrix;
+        const bool sd = m == AVCOL_SPC_SMPTE170M || m == AVCOL_SPC_BT470BG, hd = m == AVCOL_SPC_BT709, wide = m == AVCOL_SPC_BT2020_NCL;
         if (!sd && !hd && !wide) return;
-        f.matrix = matrix_;
+        f.matrix = m;
         if (f.primaries == AVCOL_PRI_UNSPECIFIED) f.primaries = hd ? AVCOL_PRI_BT709 : wide ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT470BG;
         if (f.curve == AVCOL_TRC_UNSPECIFIED) f.curve = hd ? AVCOL_TRC_BT709 : wide ? AVCOL_TRC_BT2020_10 : AVCOL_TRC_SMPTE170M;
     }
@@ -353,7 +363,7 @@ private:
         for (AVPacketSideDataType type : {AV_PKT_DATA_DISPLAYMATRIX, AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
                                           AV_PKT_DATA_CONTENT_LIGHT_LEVEL}) {
             auto* sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, type);
-            if (!sd || (type == AV_PKT_DATA_DISPLAYMATRIX && !storesLook(out_.container()))) continue;
+            if (!sd || (type == AV_PKT_DATA_DISPLAYMATRIX && (isStaged() || !storesLook(out_.container())))) continue;
             auto* copy = av_packet_side_data_new(&to->coded_side_data, &to->nb_coded_side_data, type, sd->size, 0);
             if (!copy) throw std::bad_alloc();
             memcpy(copy->data, sd->data, sd->size);
@@ -394,16 +404,16 @@ private:
                                                           : m == AVCOL_SPC_SMPTE240M ? 4
                                                           : m == AVCOL_SPC_BT2020_NCL ? 5
                                                                                       : 0, 0);
-            av_opt_set_int(bsf->priv_data, "color_range", fullRange_, 0);
+            av_opt_set_int(bsf->priv_data, "color_range", colors_.fullRange, 0);
             check(av_bsf_init(bsf), "Color information");
             return;
         }
         av_opt_set_int(bsf->priv_data, av1 ? "color_primaries" : "colour_primaries", video_->color_primaries, 0);
         av_opt_set_int(bsf->priv_data, "transfer_characteristics", video_->color_trc, 0);
         av_opt_set_int(bsf->priv_data, "matrix_coefficients", video_->colorspace, 0);
-        if (av1) av_opt_set_int(bsf->priv_data, "color_range", fullRange_, 0);
+        if (av1) av_opt_set_int(bsf->priv_data, "color_range", colors_.fullRange, 0);
         else {
-            av_opt_set_int(bsf->priv_data, "video_full_range_flag", fullRange_, 0);
+            av_opt_set_int(bsf->priv_data, "video_full_range_flag", colors_.fullRange, 0);
             if (av_cmp_q(canvas_.aspect, {1, 1})) av_opt_set_q(bsf->priv_data, "sample_aspect_ratio", canvas_.aspect, 0);
         }
         check(av_bsf_init(bsf), "Color information");
@@ -420,9 +430,15 @@ private:
             const AVRational tb = src.video()->time_base;
             const int64_t start = src.frame(s.first).pts, begin = clock;
             Fitter fitter(canvas_, src, &src == &main_, format);
-            for (int n = s.first; n <= s.last; n++) {
+            std::optional<Stage> stage;
+            if (isStaged()) stage.emplace(src, decoder, s.effects, Size{canvas_.width, canvas_.height}, colors_);
+            const auto make = [&](int n) {
+                if (stage) return packed(stage->get(n), format, pool_);
                 const AVFrame* decoded = decoder.get(n);
-                const FramePtr f = fitter.fit(decoded, decoder.planes(), matrix_, fullRange_);
+                return fitter.fit(decoded, decoder.planes(), colors_.matrix, colors_.fullRange);
+            };
+            for (int n = s.first; n <= s.last; n++) {
+                const FramePtr f = make(n);
                 f->pts = begin + av_rescale_q(src.frame(n).pts - start, tb, timeBase_);
                 clock = begin + av_rescale_q(src.frameEnd(n) - start, tb, timeBase_);
                 f->duration = clock - f->pts;
@@ -431,6 +447,7 @@ private:
                 f->color_primaries = format_.primaries;
                 f->color_trc = format_.curve;
                 f->sample_aspect_ratio = canvas_.aspect;
+                if (encoding_.watch) encoding_.watch(f.get());
                 use(f.get());
             }
         }
@@ -492,8 +509,8 @@ private:
     PacketPtr packet_ = newPacket();
     std::map<int64_t, int64_t> durations_;  // of the frames that are still in the encoder
     AVRational timeBase_{};
-    AVColorSpace matrix_ = AVCOL_SPC_UNSPECIFIED;
-    bool fullRange_ = false;
+    Colors colors_;
+    FramePool pool_;
     int64_t lastVideo_ = INT64_MIN;
     int count_ = 0, sent_ = 0, written_ = 0;  // frames
     double total_ = 0;  // seconds
@@ -506,7 +523,7 @@ const char* outputCodec(const Source& main, Container container, const VideoEnco
 }
 
 std::pair<int, int> outputSize(const Source& main, Container container, const VideoEncoding& encoding) {
-    const Canvas c = canvasFor(main, container, encoding.side);
+    const Canvas c = canvasFor(main, container, encoding);
     return c.rotation % 180 ? std::pair{c.height, c.width} : std::pair{c.width, c.height};
 }
 
@@ -520,7 +537,7 @@ std::string encodeProblem(const Source& main, Container container, const VideoEn
     const AVCodecID codec = codecOf(encoding.encoder);
     if (!canHold(container, codec))
         return std::string(label(container)) + " files cannot hold " + displayName(codec) + " video. Choose another encoder or file type.";
-    const Canvas size = canvasFor(main, container, encoding.side);
+    const Canvas size = canvasFor(main, container, encoding);
     if (canEncode(encoding.encoder, size.width, size.height, false) || canEncode(encoding.encoder, size.width, size.height, true)) return "";
     return nameOf(encoding.encoder) + " does not take " + std::to_string(size.width) + "×" + std::to_string(size.height) +
            " video. Choose another size or encoder.";
@@ -543,8 +560,8 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
         v.push_back("This video stores color in more detail than the " + std::string(phones ? "phone's encoder can" : "new one will") + ". Fine color edges "
                     "will be softer.");
     const bool smaller = encoding.side && encoding.side < std::min(par->width, par->height);
-    if (!smaller && (par->width % 2 || par->height % 2)) {
-        const Canvas size = canvasFor(main, container, encoding.side);
+    if (!smaller && !encoding.size.width && (par->width % 2 || par->height % 2)) {
+        const Canvas size = canvasFor(main, container, encoding);
         v.push_back("The output will be " + std::to_string(size.width) + "×" + std::to_string(size.height) + ", because encoders need even sizes.");
     }
     if (phones && !storesLook(container) && av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_MASTERING_DISPLAY_METADATA))
@@ -554,7 +571,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
         v.push_back("This video uses more than 100 Mbit/s. The output is limited to that.");
     if (target.encoder == Encoder::PhoneH264 && encoding.bitrate) {
         // Measured on a phone: whatever it is asked for, it makes 0.035 to 0.04 bits for each pixel or more. Its HEVC encoder has no such limit.
-        const Canvas size = canvasFor(main, container, encoding.side);
+        const Canvas size = canvasFor(main, container, encoding);
         const double fps = (s.last - s.first + 1) / seconds(main, s.first, s.last);
         if (double(encoding.bitrate) < 0.04 * size.width * size.height * fps)
             v.push_back("The phone's H.264 encoder may not get down to this bitrate, so the file can get larger. HEVC, x264 or a smaller picture help.");

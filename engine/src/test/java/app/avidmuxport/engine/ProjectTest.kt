@@ -87,6 +87,24 @@ class ProjectTest {
         assertTrue(failure(text.replace("\"first\":4,\"last\":5", "\"first\":5,\"last\":4")).contains("damaged"))
     }
 
+    /** Version 4 brought effects and a size of the result. Projects without them can still be opened with older versions of the app. */
+    @Test
+    fun effectsComeBackTheSame() {
+        assertEquals(3, JSONObject(project.toJson()).getInt("version"))
+        val effects = Effects(90, mirrored = true, crop = Crop(2, 4, 200, 100), fill = Fill.Cut, fadeOut = Fade(0, 1_000_000, Fade.WHITE))
+        for (changed in listOf(draft.withEffects(5..14) { effects }, draft.copy(canvas = PictureSize(1080, 1920)))) {
+            val saved = projectOf(changed)
+            assertEquals(4, JSONObject(saved.toJson()).getInt("version"))
+            assertEquals(saved, Project.fromJson(saved.toJson()))
+            assertEquals(changed, Project.fromJson(saved.toJson()).toDraft(listOf(a, b)))
+        }
+        fun broken(change: JSONObject.() -> Unit) = failure(JSONObject(projectOf(draft.withEffects(5..14) { effects }.copy(canvas = PictureSize(64, 64))).toJson()).apply(change).toString())
+        assertEquals("This project file is damaged.", broken { getJSONObject("canvas").put("width", 63) })
+        assertEquals("This project file is damaged.", broken { getJSONObject("canvas").put("width", 100_000) })
+        assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").put("turn", 91) })
+        assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").put("fill", "zoom") })
+    }
+
     @Test
     fun markersAtOnePlaceComeBack() {
         val nothing = draft.copy(markers = Markers(5, 5))
@@ -136,7 +154,7 @@ class ProjectTest {
     @Test
     fun wrongFilesAreRefused() {
         assertTrue(failure("{}").startsWith("This is not"))
-        assertTrue(failure(changed { put("version", 4) }).contains("newer version"))
+        assertTrue(failure(changed { put("version", 5) }).contains("newer version"))
         val damaged = listOf(
             "", "[", project.toJson().dropLast(20), changed { remove("segments") }, changed { put("position", 16) },
             changed { put("position", -1) }, changed { getJSONObject("markers").put("end", 17) },

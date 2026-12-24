@@ -23,6 +23,7 @@
 #include "reencode.h"
 #include "remux.h"
 #include "render.h"
+#include "stage.h"
 
 extern "C" {
 #include <libavcodec/jni.h>
@@ -168,6 +169,8 @@ jlong keep(MediaRef file) {
 struct DecoderHandle {
     SourceRef source;
     std::unique_ptr<FrameDecoder> decoder;
+    /** Makes finished pictures of the frames, if there are effects. */
+    std::unique_ptr<Stage> stage;
     DecoderHandle(const SourceRef& s, bool rough)
         : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source)) {}
 };
@@ -186,7 +189,19 @@ jlongArray toLongs(JNIEnv* env, const std::vector<int64_t>& v) {
     return a;
 }
 
-std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ranges) {
+std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
+    std::vector<std::string> v;
+    for (jsize i = 0, n = env->GetArrayLength(array); i < n; i++) {
+        auto text = static_cast<jstring>(env->GetObjectArrayElement(array, i));
+        if (env->ExceptionCheck()) throw JavaException{};
+        v.push_back(textOf(env, text));
+        env->DeleteLocalRef(text);
+    }
+    return v;
+}
+
+/** effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
+std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ranges, jobjectArray effects = nullptr) {
     const jsize n = env->GetArrayLength(sources);
     std::vector<jlong> handles(n);
     std::vector<jint> r(2 * n);
@@ -195,6 +210,10 @@ std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ran
     if (env->ExceptionCheck()) throw JavaException{};
     std::vector<Segment> v;
     for (jsize i = 0; i < n; i++) v.push_back({sourceAt(handles[i]), r[2 * i], r[2 * i + 1]});
+    if (effects) {
+        const auto texts = textsOf(env, effects);
+        for (jsize i = 0; i < n; i++) v[i].effects = Effects::parse(texts.at(i));
+    }
     return v;
 }
 
@@ -235,17 +254,6 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         t.language = textOf(env, text);
         env->DeleteLocalRef(text);
         v.push_back(std::move(t));
-    }
-    return v;
-}
-
-std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
-    std::vector<std::string> v;
-    for (jsize i = 0, n = env->GetArrayLength(array); i < n; i++) {
-        auto text = static_cast<jstring>(env->GetObjectArrayElement(array, i));
-        if (env->ExceptionCheck()) throw JavaException{};
-        v.push_back(textOf(env, text));
-        env->DeleteLocalRef(text);
     }
     return v;
 }
@@ -392,10 +400,18 @@ JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough) {
 JNI(void, closeDecoder)(JNIEnv*, jobject, jlong decoder) {
     delete reinterpret_cast<DecoderHandle*>(decoder);
 }
+JNI(void, finishFrames)(JNIEnv* env, jobject, jlong decoder, jlong main, jstring effects, jint width, jint height) {
+    guard(env, [&] {
+        auto* d = reinterpret_cast<DecoderHandle*>(decoder);
+        d->stage.reset();
+        if (width) d->stage = std::make_unique<Stage>(*d->source, *d->decoder, Effects::parse(textOf(env, effects)), Size{width, height}, Colors::of(*sourceAt(main)));
+    });
+}
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const AVFrame* f = d->decoder->get(frame);
+        const FramePtr finished = d->stage ? d->stage->get(frame) : nullptr;
+        const AVFrame* f = finished ? finished.get() : d->decoder->get(frame);
         AndroidBitmapInfo info;
         void* pixels;
         if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
@@ -403,7 +419,7 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
             AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0)
             throw Error("The preview image could not be written.");
         try {
-            renderRgba(f, d->source->rotation(), static_cast<uint8_t*>(pixels),
+            renderRgba(f, finished ? 0 : d->source->rotation(), static_cast<uint8_t*>(pixels),
                        static_cast<int>(info.stride), static_cast<int>(info.width),
                        static_cast<int>(info.height));
         } catch (...) {
@@ -423,10 +439,11 @@ JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, 
 JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jint fd) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const AVFrame* f = d->decoder->get(frame);
+        const FramePtr finished = d->stage ? d->stage->get(frame) : nullptr;
+        const AVFrame* f = finished ? finished.get() : d->decoder->get(frame);
         AVRational aspect = f->sample_aspect_ratio;
         if (aspect.num <= 0 || aspect.den <= 0) aspect = {1, 1};
-        PacketPtr png = encodePng(f, d->source->rotation(), aspect);
+        PacketPtr png = encodePng(f, finished ? 0 : d->source->rotation(), aspect);
         for (int done = 0; done < png->size;) {
             const ssize_t n = write(fd, png->data + done, png->size - done);
             if (n < 0 && errno == EINTR) continue;
@@ -589,24 +606,28 @@ JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jin
     });
 }
 
-#define ANIMATION jlongArray sources, jintArray ranges, jboolean webp, jint width, jint height, jint rate, jint plays, jint quality
+#define ANIMATION jlongArray sources, jintArray ranges, jobjectArray effects, jlong main, jint pictureWidth, jint pictureHeight, jboolean webp, jint width, jint height, \
+    jint rate, jint plays, jint quality
+
+/** main decides about the colors of finished pictures. It is 0 where there are none. */
+#define ANIMATION_FROM {webp != 0, width, height, double(rate), plays, quality, {pictureWidth, pictureHeight}, pictureWidth ? Colors::of(*sourceAt(main)) : Colors{}}
 
 JNI(void, writeAnimation)(JNIEnv* env, jobject, ANIMATION, jint fd, jobject progress) {
-    guard(env, [&] { writeAnimation(segmentsFrom(env, sources, ranges), {webp != 0, width, height, double(rate), plays, quality}, fd, progressFrom(env, progress)); });
+    guard(env, [&] { writeAnimation(segmentsFrom(env, sources, ranges, effects), ANIMATION_FROM, fd, progressFrom(env, progress)); });
 }
 
 JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
     return guard(env, [&] {
-        return jlong(animationSize(segmentsFrom(env, sources, ranges), {webp != 0, width, height, double(rate), plays, quality}, progressFrom(env, progress)));
+        return jlong(animationSize(segmentsFrom(env, sources, ranges, effects), ANIMATION_FROM, progressFrom(env, progress)));
     });
 }
 
 /** What VideoSettings.toNative() makes. */
 static VideoEncoding encodingFrom(JNIEnv* env, jlongArray encoding) {
-    jlong v[8];
-    env->GetLongArrayRegion(encoding, 0, 8, v);
+    jlong v[10];
+    env->GetLongArrayRegion(encoding, 0, 10, v);
     if (env->ExceptionCheck()) throw JavaException{};
-    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}};
+    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}, {int(v[8]), int(v[9])}, {}};
 }
 
 /** Empty if video can be encoded for this container, else why not. */
@@ -646,12 +667,12 @@ JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, j
 /** For tests. */
 JNI(void, breakPhoneDecoder)(JNIEnv*, jobject, jint failAt, jint changeAt) { breakPhoneDecoder(failAt, changeAt); }
 
-JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jstring notes,
+JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jobjectArray effects, jstring notes,
                            jint fd, jobject progress) {
     return guard(env, [&] {
         VideoEncoding how = encodingFrom(env, encoding);
         how.folder = textOf(env, notes);
-        return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages),
+        return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges, effects), tracksFrom(env, longs, ints, gains, languages),
                                       start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS, how));
     });
 }

@@ -39,8 +39,8 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
     }
 }
 
-/** A run of frames, first and last included. */
-data class Segment(val source: Footage, val frames: IntRange) {
+/** A run of frames, first and last included, and what is done to their pictures. */
+data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
     }
@@ -54,15 +54,19 @@ data class Segment(val source: Footage, val frames: IntRange) {
  * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first
  * segment begins, for added audio files. Only some file types take a [look]. [video] and [phoneDecoder] count only when
  * re-encoding. The phone's decoder gives the same pictures as software, or [Exporter.export] throws [PhoneDecoderException].
+ * Effects need an [output], see [Draft.output]. Without one, the main video decides about the picture's size and turn.
  */
 data class Edit(
     val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Converted,
     val tracks: List<SoundTrack>? = null, val startUs: Long = 0, val look: Look = Look(),
     val extras: Extras = Extras(), val video: VideoSettings = VideoSettings(), val phoneDecoder: Boolean = false,
+    val output: OutputPicture? = null,
 ) {
     init {
         require(segments.any { it.source == main })
     }
+
+    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size)
 
     val durationUs: Long get() = segments.sumOf { it.durationUs }
 
@@ -276,7 +280,7 @@ object Exporter {
                     ExportMode.Reencode -> Native.exportReencode(
                         edit.main.handle, sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
                         tags, names, starts, titles, videos, numbers, words,
-                        container.ordinal, edit.video.toNative(edit.phoneDecoder), notes?.path.orEmpty(), output.fd, rest,
+                        container.ordinal, edit.encoding, effects, notes?.path.orEmpty(), output.fd, rest,
                     )
                 }
             }
@@ -315,16 +319,16 @@ object Exporter {
 
     /** Why this edit cannot be re-encoded as it says, or null if it can. May try out the phone's encoder, so not for the main thread. */
     fun encodeProblem(edit: Edit, container: Container): String? =
-        Native.encodeProblem(edit.main.handle, container.ordinal, edit.video.toNative(edit.phoneDecoder)).ifEmpty { null }
+        Native.encodeProblem(edit.main.handle, container.ordinal, edit.encoding).ifEmpty { null }
 
     /** What re-encoding makes. Not for the main thread either. */
     fun newPicture(edit: Edit, container: Container): NewPicture =
-        Native.newPicture(edit.main.handle, container.ordinal, edit.video.toNative(edit.phoneDecoder)).split(' ').let { (codec, width, height) -> NewPicture(codec, width.toInt(), height.toInt()) }
+        Native.newPicture(edit.main.handle, container.ordinal, edit.encoding).split(' ').let { (codec, width, height) -> NewPicture(codec, width.toInt(), height.toInt()) }
 
     /** What re-encoding this edit loses, written for the user. Ask before exporting unless empty. */
     fun reencodeWarnings(edit: Edit, container: Container): List<String> {
         return edit.flat(emptyList()).run {
-            Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal, edit.video.toNative(edit.phoneDecoder)).lines().filter { it.isNotEmpty() }
+            Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal, edit.encoding).lines().filter { it.isNotEmpty() }
         }
     }
 
@@ -338,7 +342,7 @@ internal val SILENT = AudioTrack("", 2, 48000, "")
 /** An edit as the native side takes it. [ranges] has the first and last frame of each segment in turn. */
 internal class Flat(
     val sources: LongArray, val ranges: IntArray, val start: Long,
-    val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>,
+    val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>, val effects: Array<String>,
 )
 
 internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
@@ -358,7 +362,10 @@ internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
     }.toIntArray(),
     DoubleArray(plan.size) { i -> plan[i].track.level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) } },
     Array(plan.size) { plan[it].track.language },
+    segments.nativeEffects(),
 )
+
+internal fun List<Segment>.nativeEffects() = Array(size) { this[it].effects.toNative() }
 
 /**
  * The finished sound of an audio track, as exports have it before encoding. For playing: 16-bit samples, interleaved.

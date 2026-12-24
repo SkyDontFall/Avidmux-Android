@@ -50,7 +50,7 @@ import java.util.Locale
 @Composable
 fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?) {
     val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
-    val aspect = shown?.source?.info?.displayAspect?.toFloat()
+    val aspect = shown?.aspect?.toFloat()
     Box(
         modifier.background(Color.Black).clipToBounds()
             .then(if (state.playing) Modifier.keepScreenOn() else Modifier).zoomable(aspect, zoomed, onTap),

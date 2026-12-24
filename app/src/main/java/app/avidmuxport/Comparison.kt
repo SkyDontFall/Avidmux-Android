@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Look
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
@@ -13,17 +14,19 @@ import kotlin.coroutines.cancellation.CancellationException
 /** One frame of an export and the one it was made from, which fills this part of the new picture in the middle. */
 class ComparedFrame(val number: Int, val original: Bitmap, val width: Float, val height: Float, val new: Bitmap)
 
-/** An export beside what it was made from: frame for frame the same, only encoded again. */
-class Comparison(val original: Timeline, private val main: Footage, private val look: Look, val result: VideoSource) {
+/** An export beside what it was made from: frame for frame the same, only encoded again. With an [output], both have the effects. */
+class Comparison(
+    val original: Timeline, private val main: Footage, private val look: Look, val result: VideoSource, private val output: OutputPicture? = null,
+) {
     val aspect: Float get() = result.info.displayAspect.toFloat()
 
     /** [isOpen] says whether the videos can still be asked, which can change while this waits. */
     suspend fun frame(number: Int, stills: Stills, detail: Boolean, isOpen: () -> Boolean): ComparedFrame {
         suspend fun render(frame: SourceFrame) = if (isOpen()) stills.render(frame, detail) else throw CancellationException()
-        val from = original.sourceFrame(number)
+        val from = original.sourceFrame(number, output)
         val old = render(from)
         val new = render(SourceFrame(result, number))
-        val (width, height) = partOf(from.source.info.displayAspect, main.info.displayAspect, look.turn % 180 != 0)
+        val (width, height) = partOf(from.aspect, output?.size?.aspect ?: main.info.displayAspect, look.turn % 180 != 0)
         return ComparedFrame(number, old.turned(look.turn), width, height, new)
     }
 

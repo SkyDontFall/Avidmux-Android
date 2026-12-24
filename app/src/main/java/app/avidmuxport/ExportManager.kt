@@ -21,6 +21,7 @@ import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.PhoneDecoderException
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Progress
 import app.avidmuxport.engine.SIZE_TRIES
 import app.avidmuxport.engine.Segment
@@ -74,7 +75,7 @@ sealed interface ExportJob {
     }
 
     /** An image file that plays. */
-    data class Moving(val segments: List<Segment>, val animation: Animation, val name: String) : ExportJob {
+    data class Moving(val segments: List<Segment>, val animation: Animation, val name: String, val output: OutputPicture? = null) : ExportJob {
         override val title = "$name.${animation.type.extension}"
         override val summary = "${segments.size} segments as $animation"
     }
@@ -82,6 +83,7 @@ sealed interface ExportJob {
     /** [aspect] is the shape of its frames. */
     data class Sheet(
         val sheet: ContactSheet, val timeline: Timeline, val frames: IntRange, val aspect: Double, val format: PictureFormat, val name: String,
+        val output: OutputPicture? = null,
     ) : ExportJob {
         override val title = "${name}_sheet.${format.extension}"
         override val summary = "$sheet as $format"
@@ -173,7 +175,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                     }
                     is ExportJob.Audio -> saveAudio(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
-                    is ExportJob.Moving -> saveImage(work.title, work.animation.type.mimeType, created) { work.animation.write(work.segments, it, progress) }
+                    is ExportJob.Moving -> saveImage(work.title, work.animation.type.mimeType, created) { work.animation.write(work.segments, it, progress, work.output) }
                     is ExportJob.Sheet -> saveImage(work.title, work.format.mimeType, created) { saveSheet(work, it, progress) }
                 }.also { log.add("Export finished"); _lastSaved.value = it }
             } catch (e: Exception) {
@@ -277,7 +279,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, pictureName(work, done), work.format.mimeType)
                 created += uri
                 context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
-                    if (work.format == PictureFormat.Png) decoder!!.savePng(frame.frame, it) else decoder!!.saveJpeg(frame.frame, it)
+                    if (work.format == PictureFormat.Png) decoder!!.savePng(frame.frame, it, frame.finish) else decoder!!.saveJpeg(frame.frame, it, frame.finish)
                 }
             }
         } finally {
@@ -298,7 +300,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     private fun saveSheet(work: ExportJob.Sheet, file: ParcelFileDescriptor, progress: Progress) {
-        val picture = work.sheet.draw(work.timeline, work.frames, work.aspect, progress)
+        val picture = work.sheet.draw(work.timeline, work.frames, work.aspect, progress, work.output)
         val type = if (work.format == PictureFormat.Png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         val saved = ParcelFileDescriptor.AutoCloseOutputStream(file.dup()).use { picture.compress(type, 92, it) }
         picture.recycle()

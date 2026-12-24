@@ -9,7 +9,7 @@ import org.json.JSONObject
 data class ProjectSource(val uri: String, val name: String, val size: Long, val frames: Int)
 
 /** Frames [first] to [last] of the project's source number [source]. */
-data class ProjectSegment(val source: Int, val first: Int, val last: Int)
+data class ProjectSegment(val source: Int, val first: Int, val last: Int, val effects: Effects = Effects.NONE)
 
 /** An audio file a project refers to. The size and exact length tell whether it is still the same one. */
 data class ProjectSound(val uri: String, val name: String, val size: Long, val durationUs: Long)
@@ -43,6 +43,8 @@ data class Project(
     val named: List<NamedMarker> = emptyList(),
     /** Null while the result has all subtitles of the videos. */
     val subtitles: List<ProjectSubtitles>? = null,
+    /** Null while the size of the result follows the main video. */
+    val canvas: PictureSize? = null,
 ) {
     init {
         require(segments.isNotEmpty()) { "no segments" }
@@ -55,16 +57,17 @@ data class Project(
         require(named.fit(frames)) { "bad named markers" }
         for (t in tracks.orEmpty()) require(t.sound == null || t.sound in sounds.indices) { "no sound ${t.sound}" }
         for (t in subtitles.orEmpty()) require(t.track >= 0 && (t.file == null || t.video in sources.indices)) { "bad subtitles" }
+        require(canvas == null || PictureSize.isPossible(canvas.width, canvas.height)) { "bad size $canvas" }
     }
 
     /** The edit, given the opened videos and audio files in the order of [sources] and [sounds]. */
     fun toDraft(videos: List<Footage>, files: List<AddedSound> = emptyList()): Draft {
         require(videos.size == sources.size && videos.indices.all { videos[it].index.count == sources[it].frames })
         require(files.size == sounds.size)
-        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last) }), Markers(markStart, markEnd), position, named = named,
+        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last, it.effects) }), Markers(markStart, markEnd), position, named = named,
             subtitles = subtitles?.map { s ->
                 SubtitleTrack(s.file?.let { SubtitlesFrom.Added(it, videos[s.video]) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
-            })
+            }, canvas = canvas)
         val part = draft.exportSegments
         return draft.copy(sound = tracks?.map { t ->
             val s = t.settings
@@ -77,9 +80,11 @@ data class Project(
 
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
-        .put("version", VERSION)
+        // Older versions of the app can open what they know.
+        .put("version", if (canvas == null && segments.all { it.effects.isNone }) BEFORE_EFFECTS else VERSION)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
-        .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last) })
+        .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last).put("effects", it.effects.takeUnless { e -> e.isNone }?.toJson()) })
+        .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
         .put("markers", JSONObject().put("start", markStart).put("end", markEnd))
         .put("named", named.toArray { put("frame", it.frame).put("name", it.name) })
         .put("position", position)
@@ -94,7 +99,8 @@ data class Project(
 
     companion object {
         private const val FORMAT = "avidmuxport-project"
-        private const val VERSION = 3
+        private const val VERSION = 4
+        private const val BEFORE_EFFECTS = 3
 
         /** [describe] and [describeSound] give the file of each video and added sound; [main] comes first if the edit uses it. */
         fun of(
@@ -108,7 +114,7 @@ data class Project(
             val videos = (listOf(main) + segments.map { it.source }).distinct().filter { v -> segments.any { it.source == v } }
             return Project(
                 videos.map(describe),
-                segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last) },
+                segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last, it.effects) },
                 draft.markers.start, draft.markers.end, draft.frame, export,
                 files.map(describeSound),
                 draft.sound?.map { t ->
@@ -125,6 +131,7 @@ data class Project(
                         is SubtitlesFrom.Added -> videos.indexOf(from.video).takeIf { it >= 0 }?.let { ProjectSubtitles(0, from.file, it, s.language, s.name, s.isDefault) }
                     }
                 },
+                draft.canvas,
             )
         }
 
@@ -144,7 +151,7 @@ data class Project(
                 val export = json.optJSONObject("export") ?: JSONObject()
                 return Project(
                     json.getJSONArray("sources").map { ProjectSource(getString("uri"), getString("name"), getLong("size"), getInt("frames")) },
-                    json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last")) },
+                    json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last"), optJSONObject("effects")?.let(Effects::fromJson) ?: Effects.NONE) },
                     markers.start, markers.end, json.getInt("position"),
                     ExportChoices(
                         Container.entries.find { it.extension == export.optString("container") },
@@ -162,6 +169,7 @@ data class Project(
                         val file = if (has("text")) SubtitleFile(getString("file"), getString("text")) else null
                         ProjectSubtitles(optInt("track"), file, optInt("video"), getString("language"), getString("name"), getBoolean("default"))
                     },
+                    json.optJSONObject("canvas")?.run { PictureSize(getInt("width"), getInt("height")) },
                 )
             } catch (_: JSONException) {
                 throw EngineException("This project file is damaged.")

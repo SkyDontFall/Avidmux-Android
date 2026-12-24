@@ -56,11 +56,16 @@ int Media::soundTracks() const {
     return n;
 }
 
+/** Without these numbers FFmpeg found no sound in the track, or does not know its kind, so that it could not even be copied. */
+static bool isSound(const AVCodecParameters* par) {
+    return par->codec_type == AVMEDIA_TYPE_AUDIO && par->sample_rate > 0 && par->ch_layout.nb_channels > 0;
+}
+
 const AVStream* Media::soundStream(int track) const {
     if (track < 0) return nullptr;
     const AVFormatContext* ctx = format_.ctx.get();
     for (unsigned i = 0; i < ctx->nb_streams; i++)
-        if (ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && track-- == 0) return ctx->streams[i];
+        if (isSound(ctx->streams[i]->codecpar) && track-- == 0) return ctx->streams[i];
     return nullptr;
 }
 
@@ -401,7 +406,16 @@ void Source::orderFrames(const std::vector<int64_t>& order) {
         const auto middle = late.begin() + late.size() / 2;
         std::nth_element(late.begin(), middle, late.end());
         const int64_t delay = late.empty() ? 0 : *middle;
-        for (size_t i = 0; i < display.size(); i++) packets_[display[i]].pts = times[i] + delay;
+        // Times that are there stay, and a frame without one follows the last that has one, as they were decoded.
+        std::vector<int64_t> filled;
+        for (int64_t i = 0, now = delay; !late.empty() && i < int64_t(display.size()); i++) {
+            const int64_t pts = packets_[display[i]].pts;
+            if (pts != AV_NOPTS_VALUE) now = pts - times[i];
+            filled.push_back(times[i] + now);
+        }
+        // Unless they contradict the order that the video itself gives.
+        const bool plausible = !filled.empty() && std::adjacent_find(filled.begin(), filled.end(), std::greater_equal<>()) == filled.end();
+        for (size_t i = 0; i < display.size(); i++) packets_[display[i]].pts = plausible ? filled[i] : times[i] + delay;
         for (auto& p : packets_)
             if (p.flags & PacketEntry::Hidden) p.pts = p.dts + delay;
         shown = std::move(display);

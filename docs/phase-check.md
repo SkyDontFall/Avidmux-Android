@@ -50,7 +50,7 @@ Show the proof of each condition in the conversation:
 4. The bug list has no open bugs. Each fixed bug names the check that proves the fix, and it passed.
 5. Each row of the landscape list passed on the phone.
 Only when 1 to 5 are true, update the documents and commit them:
-6. In ROADMAP.md, the heading of the phase shows "done" and the date. The text gives the phone model and the known limits.
+6. In ROADMAP.md, the heading of the phase shows "done" and the date. The text gives the Android version of the phone, but not its make or model, and the known limits.
 7. README.md and the check report agree with the results.
 
 STOP RULE

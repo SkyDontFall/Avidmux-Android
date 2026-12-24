@@ -260,7 +260,7 @@ debug APK went as planned, without losing data unexpectedly.
   the phone can also play them is noted.
 - **What only some phones can do,** such as AV1 encoding in hardware: an entry is offered once it has passed on at least one
   real phone, and then only on phones that report the ability. Until then it is marked "untested", with the reason, and
-  is not offered. The table names the phones.
+  is not offered. The table counts the phones, but does not name them.
 
 **Done when:** every entry in the brief's list is either offered, with its checks passed, or marked "no" or "untested" with
 the reason. "Untested" is allowed only if the test phone lacks the hardware, so it does not hold up the phase. Entries added

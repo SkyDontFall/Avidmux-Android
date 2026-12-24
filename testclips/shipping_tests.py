@@ -10,7 +10,7 @@ build, from which R8 removes what it takes for unused code.
 
 The copy has an ID of its own, app.avidmuxport.check, so that the installed app and its edits are never touched. It is removed at the end,
 with every file it made. The phone must be unlocked, in English, and nobody may touch it for about 4 minutes.
-One step opens the app's list of all videos on the phone. The names and pictures of other videos there are neither printed nor kept.
+Some steps open the app's list of all videos on the phone, or Android's list of folders. What else is in there is neither printed nor kept.
 $ADB can name the adb to use. ffmpeg and ffprobe must be on the PATH.
 """
 import functools
@@ -35,6 +35,7 @@ ACTIVITY = f"{PACKAGE}/app.avidmuxport.MainActivity"
 CLIP = PROJECT / "testclips/out/h264_bf.mp4"  # 150 frames, 25 for each second, a beep at each full second
 NAME = "avidmux_check"
 VIDEOS = "content://media/external/video/media"
+PICTURES = "/sdcard/Pictures/AvidmuxCheck"
 FOLDERS = {"Movies/AvidmuxPort": "video", "Music/AvidmuxPort": "audio", "Pictures/AvidmuxPort": "images", "Movies/AvidmuxCheck": "video"}
 
 
@@ -303,6 +304,30 @@ def project():
     print("  ok: a saved project opens again", flush=True)
 
 
+def images(temp):
+    """A folder of numbered pictures, chosen in Android's own list of folders, which can show others of the user."""
+    global private
+    numbers = [1, 2, 3, 9, 10, 12]
+    shell(f"mkdir -p {PICTURES}")
+    for n in numbers:
+        adb("push", str(PROJECT / f"testclips/out/images/png/img_{n:03d}.png"), f"{PICTURES}/{NAME} {n}.png")  # the export gets such a name too, so clean() finds it
+    press("Open")
+    private = True
+    press("Image sequence from a folder…")
+    for folder in Path(PICTURES).parts[2:]:
+        press(re.escape(folder), 20)
+        wait(f"Files in {re.escape(folder)}")
+    press("(?i)use this folder")
+    press("(?i)allow", 20)
+    wait(rf"{NAME} 1-12\.png", 20)
+    private = False
+    check(bool(matching("6 numbers are missing: 4–8, 11")), True, "a folder of pictures, with its missing numbers")
+    press("Open")
+    wait(r".*0 of 0–5", 30)
+    press("OK")  # it can be played only after the export
+    check(frame_numbers(pull(export("Re-encode and export"), temp)), numbers, "the pictures as a video")
+
+
 def picker():
     """The app's own list of videos, with each kind of access."""
     global private
@@ -367,6 +392,7 @@ def clean():
         shell(f"content delete --uri content://media/external/{kind}/media --where \"_display_name LIKE '{NAME}%'\"")
         shell(f"rm -f /sdcard/{folder}/{NAME}*")
     shell(f"rm -f /sdcard/Download/{NAME}* /sdcard/Documents/{NAME}*; rmdir /sdcard/Movies/AvidmuxCheck")
+    shell(f"rm -f {PICTURES}/{NAME}*; rmdir {PICTURES}")
 
 
 def code_of(apk):
@@ -408,6 +434,7 @@ def main():
             sound(temp)
             killed()
             project()
+            images(temp)
             picker()
         except Failed as e:
             picture_file = Path(tempfile.gettempdir()) / "shipping_test_failed.png"

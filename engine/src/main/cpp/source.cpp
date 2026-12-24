@@ -135,6 +135,8 @@ Format Source::open() const {
     if (err == AVERROR_INVALIDDATA)
         throw Error("This is not a video file that this app can read, or it is damaged.");
     check(err, "Opening the file");
+    if (ctx->iformat->flags & AVFMT_NOTIMESTAMPS)
+        throw Error("This file is a raw stream, which does not say when each frame is shown. Put it into a container such as MKV first.");
     if (images_) {  // the header always says JPEG
         ctx->streams[0]->codecpar->codec_id = images_->codec();
         ctx->streams[0]->codecpar->codec_tag = 0;

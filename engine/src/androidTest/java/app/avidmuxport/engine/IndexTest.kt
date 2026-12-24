@@ -16,7 +16,8 @@ class IndexTest {
         val problems = CopyOnWriteArrayList<String>()
         // rot90.mp4 has its barcode turned; see rotationIsApplied.
         Clips.all().filter { it.name != "rot90.mp4" }.parallelStream().forEach { file ->
-            Clips.open(file).use { source ->
+            val opened = try { Clips.open(file) } catch (e: EngineException) { problems += "${file.name}: ${e.message}"; return@forEach }
+            opened.use { source ->
                 StillDecoder(source).use { decoder ->
                     val seen = (0..source.index.lastFrame).map { decoder.render(it, 640).barcode() }
                     if (seen.zipWithNext().any { (a, b) -> b <= a }) problems += "${file.name}: order $seen"

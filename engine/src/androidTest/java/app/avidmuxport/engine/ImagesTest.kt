@@ -28,14 +28,12 @@ class ImagesTest {
                 assertEquals(name, (5..24).toList(), out.codes(0..19))
                 assertEquals(name, 760_000L, out.index.startUs(19) - out.index.startUs(0))
                 assertEquals(name, if (name == "png16") 10 else 8, out.info.bitDepth)
-                // Colors that look the same. The places are inside of areas with one color.
+                // Colors that look the same: green, yellow, blue, magenta, cyan and red, each away from its edges.
                 StillDecoder(source).use { a ->
                     StillDecoder(out).use { b ->
                         val before = a.render(5)
                         val after = b.render(0)
-                        for (part in listOf(0.1, 0.25, 0.42, 0.58, 0.75, 0.92)) {
-                            val x = (part * before.width).toInt()
-                            val y = before.height * 3 / 5
+                        for ((x, y) in listOf(160 to 36, 268 to 36, 371 to 36, 480 to 36, 588 to 36, 64 to 216)) {
                             val one = before.getPixel(x, y)
                             val two = after.getPixel(x, y)
                             val apart = maxOf(abs(Color.red(one) - Color.red(two)), abs(Color.green(one) - Color.green(two)), abs(Color.blue(one) - Color.blue(two)))

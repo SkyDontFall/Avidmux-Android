@@ -70,6 +70,7 @@ desktop. **Status: in work, started 24 December 2026.**
 | If only some frames cannot be decoded, the preview says which, and the rest can be edited. No other frame is shown instead | `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` ([bug 20](../BUGS_FIXED.md)) |
 | Without a decoder, the file is refused when it is opened, with the codec's name | (P) `IndexTest.withoutADecoderTheFileIsRefusedByName`, with an FFV1 file. Not done yet |
 | (P) The same clips on the test phone | Not done yet |
+| Raw H.264, HEVC and MPEG streams are refused, as they do not say when each frame is shown | Tried by hand; FFmpeg would guess 25 frames a second |
 | (P) FFmpeg, built with the new parts, and its checksums | `phone_tests.py` compares them. Not done yet |
 | **B2** A folder gives its numbered series: ordered by number, so that 10 comes after 9, with missing numbers shown before one is added. 25 pictures a second are filled in, and 23.976, 29.97 and 59.94 are exact | `ImageSeriesTest`, 7 tests with a folder like Android's, `FrameRateTest` |
 | PNG, JPEG, WebP, BMP and TIFF, also with 16 bits, transparent or lossless: the right picture at each place and in the export, in colors that look the same | `images_test`, 11 of 11 series |

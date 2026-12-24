@@ -245,7 +245,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
             )
             state.main?.source?.info?.let {
                 Text(
-                    "${it.codec.uppercase()}  ${it.width}×${it.height}  ${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "",
+                    "${if (it.isImages && it.codec == "mjpeg") "JPEG" else it.codec.uppercase()}  ${it.width}×${it.height}  ${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

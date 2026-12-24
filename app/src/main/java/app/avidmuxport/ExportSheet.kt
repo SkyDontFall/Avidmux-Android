@@ -7,12 +7,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -32,8 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.CopyPlan
 import app.avidmuxport.engine.Draft
@@ -240,7 +249,7 @@ private fun OptionsSheet(
 @Composable
 fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismiss, sheetState = state) {
+    ModalBottomSheet(onDismiss, sheetState = state, dragHandle = { if (!keyboardIsTight()) BottomSheetDefaults.DragHandle() }) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
@@ -251,6 +260,24 @@ fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope
         }
     }
 }
+
+/** Whether the keyboard leaves hardly more room than for the field one types into. In landscape that can be less than 100 dp. */
+@Composable
+fun keyboardIsTight(): Boolean {
+    val keyboard = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+    return keyboard > 0.dp && LocalConfiguration.current.screenHeightDp.dp - keyboard < 280.dp
+}
+
+/** A dialog with a field to type into. It stays above the keyboard, and [content] leaves out what does not fit if that is tight. */
+@Composable
+fun TypingDialog(onDismiss: () -> Unit, content: @Composable (tight: Boolean) -> Unit) =
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val tight = keyboardIsTight()
+        Surface(
+            Modifier.safeDrawingPadding().padding(horizontal = 24.dp).widthIn(max = if (tight) 560.dp else 360.dp),
+            RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) { content(tight) }
+    }
 
 @Composable
 fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) =

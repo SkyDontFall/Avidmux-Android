@@ -127,7 +127,7 @@ echo "code $(in_code | wc -l), table $(in_table | wc -l)"; diff <(in_code) <(in_
 ```
 
 ```text
-code 49, table 49
+code 50, table 50
 same names
 ```
 
@@ -144,12 +144,12 @@ question about notifications (L14) and "Measure again" (L11).
 | `Opening`, `Notice` | Progress, message | L3 |
 | `Preview` | Picture | L4 |
 | `TimelineView`, `Overview`, `Editing` | Timeline, overview, buttons for moving | L5 |
-| `GoToButton`, `TimeDialog`, "Looking for a black frame…" | Menu, two dialogs | L6 |
+| `GoToButton`, `TypingDialog`, `TimeEntry`, "Looking for a black frame…" | Menu, two dialogs | L6 |
 | `EditButtons`, `IconAction` | Buttons and the menu "More" | L7 |
 | `AddButton` | Menu | L8 |
 | `SaveFrameButton`, `Question` | Menu, dialog | L9; `Question` also L13 |
 | `SoundSheet`, `TrackCard`, `FileButtons` | Sheet, menu of a track, the buttons "Audio" and "Export…" | L10, L13 |
-| `TrackSettings`, `Setting`, `NumberSetting`, `Picker`, `LanguageDialog`, `MappingDialog`, "Looking for the highest peak…" | Settings with their menus, three dialogs | L11 |
+| `TrackSettings`, `Setting`, `NumberSetting`, `Picker`, `TypingDialog`, `LanguageEntry`, `MappingDialog`, "Looking for the highest peak…" | Settings with their menus, three dialogs | L11 |
 | `SaveSoundSheet` | Dialog | L12 |
 | `ExportSheet`, `OptionsSheet`, `CopyChoice`, `MovedCutRow`, `ReencodeChoice`, `Choice`, `SoundPlanText` | Sheet and its parts | L13 |
 | `ExportStatus`, `AskForNotifications` | Progress and result, Android's question | L14 |
@@ -236,7 +236,7 @@ row says "Open". Results of earlier runs, such as those on the desktop below, do
 | `run.sh black_test` | 3 clips | Open | Open | Open | Open |
 | `run.sh sound_test` | 14 tests | Open | Open | Open | Open |
 | `:engine:testDebugUnitTest` | 52 | Open | Open | Open | Open |
-| `:app:testDebugUnitTest` | 56 | Open | Open | Open | Open |
+| `:app:testDebugUnitTest` | 58 | Open | Open | Open | Open |
 | Engine on the phone, without `SmartCutTest`: `BlackFramesTest` 1, `CopyTest` 3, `GrabTest` 4, `IndexTest` 4, `JoinTest` 7, `ManyCutsTest` 5, `ReencodeTest` 7, `SoundTracksTest` 14, `VersionTest` 1 | 46 | Open | Open | Open | Open |
 | App on the phone: `ExportTest` 10, `PlayTest` 4, `ReceiveTest` 3, `ReopenTest` 2 | 19 | Open | Open | Open | Open |
 
@@ -282,8 +282,9 @@ This holds only for these files:
 
 ## Fixed bugs
 
-[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Two bugs also
-need a check by hand: 11 b, turning while a file is chosen (row L8), and 12, the keyboard over the language dialog (table "By hand").
+[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Three bugs also
+need a check by hand: 11 b, turning while a file is chosen (row L8), 12, the keyboard over the language dialog (table "By hand"), and 16, the
+keyboard in landscape (rows L6 and L11).
 
 ## The first run on the phone (23 December 2026)
 

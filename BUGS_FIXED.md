@@ -185,6 +185,22 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   now show the message (`CopyChoice`, `ReencodeChoice`).
 - **Test:** `ExportingTest.theSheetSaysThatAVideoCanNoLongerBeRead`
 
+## Found when the phase check of Phase 3 went on
+
+### 16. In landscape, a tall keyboard covers what belongs to the field one types into
+
+- **Status:** fixed
+- **Requirement:** Everything works in landscape too (`ROADMAP.md`). In rows L6 and L11 of `docs/phase-3-checks.md`, the fields and their
+  buttons stay visible above the keyboard.
+- **Steps:** Hold the phone in landscape and use a keyboard with a row for tools and a row of numbers. It leaves 93 dp free below the status
+  bar. a) "Go to…", "Time…". b) The settings of an audio track, "Move by" or "Volume". c) The language of a track, type `ger`.
+- **Expected:** Above the keyboard are a) the field, "Go" and "Cancel", b) the field and "Set", c) the field, "Cancel" and a language.
+- **Actual:** a) "Go" and "Cancel" are covered. b) The lower part of the field and of "Set" is cut off. c) No language is visible.
+- **Cause:** Title, hint, handle of the sheet and the row of buttons took the little height that is left. If the keyboard leaves less than
+  280 dp, they are left out now or stand beside the field (`keyboardIsTight`). Bug 12 was tried with a lower keyboard.
+- **Test:** `SoundScreenTest.aTallKeyboardLeavesRoomForWhatOneTypesInto` (failed before the fix), `dialogsForTypingFitAboveATallKeyboard`
+  (what is in the two dialogs). The dialogs themselves by hand, rows L6 and L11
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

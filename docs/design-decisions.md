@@ -8,9 +8,12 @@ Written by the [design check](design-check.md).
 - **Phase:** 4, version 0.4.0
 - **Last commit examined:** `06df435`
 - **Review:** complete. It read every file in the scope again, as 172 of 210 had changed since `eda1aea`.
-- **Whole check:** not complete. The improvement part is open: the user has not yet chosen what to do with decisions 45 and 57, and question 3 has no answer.
+- **Start of the improvement:** `a3d5cd9`
+- **Improvement:** complete on 25 December 2026. The user was asked about every proposed change and every open question. 45 and 57 were chosen and are done. 20 and 31 were measured on two phones and stay as they are.
+- **Last commit that changed code:** `3a25acd`. All tests that need no phone passed on it, see part 5.
+- **Phone results from before this commit no longer count,** as Kotlin code in the app changed. [phase-4-checks.md](phase-4-checks.md) says so too, and the phase check runs every phone test again.
 
-The review has 60 decisions: 56 `keep`, 2 `change`, 2 `measure first`, 0 `removed`.
+The review has 60 decisions: 58 `keep`, 2 `change`, 0 `measure first`, 0 `removed`.
 Of the 42 decisions of Phase 3, none is gone. Those whose text says more or something else now are 2, 3, 4, 6, 7, 8, 11, 13, 17 to 20, 24, 26, 28 to 31, 33, 35, 38 and 40 to 42.
 Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is in this file at commit `b6f7ce0`.
 
@@ -37,7 +40,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 | 17 | The engine alone says which file type fits copied sound | `soundwrite.cpp`, `soundwrite.h` and others | `keep` |  | Changed in Phase 3, `a1caae2`. For other small rules that exist twice, see 60. |
 | 18 | What the user sees is decoded in software; only exports can use the phone's decoder, if the user wants | `decoder.cpp`, `decoder.h` and others | `keep` |  | The choice for exports is new. See also 50 and 51. |
 | 19 | The phone's encoder is the automatic choice for re-encoding, and only it gets a constant bitrate of 1.3 times the source | `reencode.cpp`, `reencode.h` and others | `keep` |  | x264 and x265, the alternative of Phase 3, are now a choice of the user. |
-| 20 | Re-encoding does its steps one after the other on one thread | `reencode.cpp`, `render.cpp` and others | `measure first` |  | Needs a phone. Measure how long decoding, fitting and encoding each take. See question 3. |
+| 20 | Re-encoding does its steps one after the other on one thread | `reencode.cpp`, `render.cpp` and others | `keep` |  | It was `measure first`. Measured on two phones on 25 December 2026, see there. |
 | 21 | Our own code writes the pixels of PNG pictures from deep video, and the HDR information | `grab.cpp`, `grab.h` and others | `keep` |  |  |
 | 22 | Timeline, draft and undo steps never change; every operation returns a new one | `Timeline.kt`, `Draft.kt` | `keep` |  |  |
 | 23 | Until the user changes the audio, there is no list of tracks, and one older choice counts instead | `Draft.kt`, `Edit.kt` and others | `keep` |  |  |
@@ -48,7 +51,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 | 28 | The engine holds a few functions that only tests use | `Edit.kt`, `FrameIndex.kt` and others | `keep` |  |  |
 | 29 | One view model holds one state that never changes | `EditorViewModel.kt`, `EditorScreen.kt` and others | `keep` |  |  |
 | 30 | ExoPlayer plays one item per segment; its sound is a WAV file that does not exist | `EditPlayer.kt`, `PlayedSound.kt` | `keep` |  |  |
-| 31 | Still pictures come from one thread, with at most two decoders and a store of decoded frames | `Stills.kt`, `EditorViewModel.kt` and others | `measure first` |  | Needs a phone. The time is measured now, the memory is not. See question 3, and 57. |
+| 31 | Still pictures come from one thread, with at most two decoders and a store of decoded frames | `Stills.kt`, `EditorViewModel.kt` and others | `keep` |  | It was `measure first`. Measured on two phones on 25 December 2026, see there and 57. |
 | 32 | Exports run apart from the screens, one at a time, with a foreground service | `ExportManager.kt`, `ExportService.kt` and others | `keep` |  |  |
 | 33 | Results are written as hidden files in the shared storage, and left-over ones are deleted at the start | `ExportManager.kt`, `App.kt` | `keep` |  | Phase 7 plans to continue after a restart. It has to order this clean-up after that; it does not have to undo it. |
 | 34 | The edit is kept in a session file shortly after each change | `ProjectStore.kt`, `EditorViewModel.kt` | `keep` |  |  |
@@ -62,7 +65,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 | 42 | Test clips are made by a script, with the frame number in each picture and a beep each second | `make.py`, `barcode.h` and others | `keep` |  |  |
 | 43 | A folder of numbered pictures is read as if it were one MOV file | `images.cpp`, `images.h` and others | `keep` |  |  |
 | 44 | Subtitles made of text are read completely when a video opens, and the engine writes them anew for each cut | `subtitles.cpp`, `subtitles.h` and others | `keep` |  |  |
-| 45 | The text of added subtitle files is kept in the project, but only reading a project has a largest size | `ProjectStore.kt`, `Project.kt` and others | `change` | waiting | A bug: the app saves a project that it cannot open again. Rare. |
+| 45 | The text of added subtitle files is kept in the project, and a project has a largest size | `ProjectStore.kt`, `Project.kt` and others | `change` | done | Commit `3a25acd`. It was also a bug, 27. |
 | 46 | A new file says nothing about the original unless the app knows the kind of fact, and the place is left out by default | `Details.kt`, `Edit.kt` and others | `keep` |  |  |
 | 47 | The app also offers file types in which Android's own reader does not find everything, and says so before | `Container.kt`, `Edit.kt` and others | `keep` |  |  |
 | 48 | Four encoders in the app stand beside the phone's, and two of them always look at the whole video first if there is a bitrate | `encoder.cpp`, `encoder.h` and others | `keep` |  |  |
@@ -74,7 +77,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 | 54 | Markers are points between frames, and markers with a name are the chapters of the file | `Draft.kt`, `Timeline.kt` and others | `keep` |  |  |
 | 55 | The app has its own list of the videos on the phone, beside the pickers of Android | `MediaPicker.kt`, `AndroidManifest.xml` and others | `keep` |  |  |
 | 56 | What the user chooses for the app is in its settings, and what belongs to one edit is in the edit | `Settings.kt`, `Draft.kt` and others | `keep` |  |  |
-| 57 | Comparing an export with its original uses a second store of still pictures, which keeps the original open afterwards | `Comparison.kt`, `CompareScreen.kt` and others | `change` | waiting | Memory that nobody needs any more. A small change. |
+| 57 | Comparing an export with its original uses a second store of still pictures, and both decoders close with the comparison | `Comparison.kt`, `CompareScreen.kt` and others | `change` | done | Commit `7c3ad03`. |
 | 58 | The app asks before it starts an encoder that needs more memory than is free | `VideoSettings.kt`, `EncoderSettings.kt` and others | `keep` |  |  |
 | 59 | Messages and panels lie over the controls and never change the place or size of the picture | `Messages.kt`, `GoToPanel.kt` and others | `keep` |  |  |
 | 60 | A few small rules exist in C++ and in Kotlin | `output.h`, `encoder.h` and others | `keep` |  |  |
@@ -255,11 +258,108 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 ### 20. Re-encoding does its steps one after the other on one thread
 
 - **Files:** `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/render.cpp`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/encoder.cpp`
-- **Reason, and whether it holds:** No reason is written down. Its benefit is simple code: no queues, and cancel stops at once. FFmpeg's decoders and the encoders in the app already use several threads inside, and the phone's encoder works beside the processor. So much already happens at the same time.
-- **Strongest alternative:** Decode, scale and encode at the same time, or let FFmpeg scale with several threads. Gain: possibly shorter exports. Cost: queues, more memory, harder cancelling.
-- **Verdict:** `measure first`
-- **What happened:** Nothing changed. The time of each step was not measured in this phase.
-- **Evidence:** Not measured. Part D measured whole exports only, 19 to 115 frames per second. These numbers do not say which step is the slow one.
+- **Reason, and whether it holds:** No reason was written down. Its benefit is simple code: no queues, and cancel stops at once. The measurement shows that the steps already overlap: FFmpeg's decoders and the encoders in the app use several threads inside, and the phone's encoder works beside the processor.
+- **Strongest alternative:** 1. A thread for each step: decode, convert, encode. Cost: two queues with up to 8 pictures (12 MB each in 4K), and errors and cancelling have to pass between three threads. 2. Use the memory of the converted pictures again instead of taking new memory for each one, about ten lines. 3. The same, and FFmpeg converts with four threads.
+- **Verdict:** `keep`
+- **What happened:** Measured, as the user wished. Nothing changed, as no other way is proven to be better.
+- **Evidence:** Measured on two phones with Android 17: the test phone and a newer, faster one. A temporary version of `reencode.cpp`, built from `7c3ad03` with the settings of the debug APK, ran in the engine's test app. The way was switched in the same process, and the order changed from run to run. Screen on, on the charger (the test phone was connected to it during the first minutes of part 1, the newer one was taken off it early in the repeat, see the result), thermal status 0 before every run, one warm-up and 7 counted runs each way, smallest gain worth a change 10 %. Whole exports without sound, with the software decoder. Median (lowest to highest), in ms.
+
+**1. A thread for each step.** "Steps" is the time for decoding / converting / encoding of one picture, one after another:
+
+| Phone | Export | Steps | One after another (today) | Three threads | Gain |
+|---|---|---|---|---|---|
+| The test phone | H.264 1080p, x264, 240 frames | 4.2 / 0.0 / 32.2 | 10874 (9577–11696) | 10967 (9638–15803) | none (0.9 % slower) |
+| The test phone | HEVC 4K, the phone's encoder, 120 frames | 3.8 / 8.1 / 5.6 | 3005 (2758–3368) | 2937 (2785–3163) | 2.3 %, not proven |
+| The test phone | H.264 4K, the phone's encoder, 120 frames | 2.5 / 7.1 / 5.0 | 2882 (2712–3070) | 2981 (2719–3051) | none (3.4 % slower) |
+| The test phone | H.264 1080p, the phone's encoder, 240 frames | 2.8 / 1.5 / 3.2 | 2256 (2200–2442) | 2023 (1933–2254) | 10.3 %, not proven: the runs of one way differ by 11 % |
+| The newer phone | H.264 1080p, x264, 240 frames | 2.8 / 0.0 / 20.8 | 6966 (6182–8390) | 8317 (6130–9325) | none (19.4 % slower) |
+| The newer phone | HEVC 4K, the phone's encoder, 120 frames | 5.2 / 7.0 / 4.4 | 2967 (2945–3214) | 2820 (2774–3793) | 5.0 %, not proven |
+| The newer phone | H.264 4K, the phone's encoder, 120 frames | 3.4 / 6.8 / 4.4 | 2969 (2781–3213) | 2767 (2524–3012) | 6.8 %, not proven |
+| The newer phone | H.264 1080p, the phone's encoder, 240 frames | 2.2 / 1.3 / 4.0 | 2207 (2189–2373) | 2144 (2121–2310) | 2.9 %, not proven |
+
+**2 and 3. Converting for the phone's encoder.** In 4K, taking new memory for each picture was the longest part of the longest step. "Converting" is the time for one picture:
+
+| Phone | Export | Way | Converting | Today | New | Gain | Same file |
+|---|---|---|---|---|---|---|---|
+| The test phone | HEVC 4K, 120 frames | the same memory again | 6.9 → 2.4 | 2775 (2748–2905) | 2600 (2521–2658) | 6.3 %, not proven | yes |
+| The test phone | HEVC 4K, 120 frames | the same memory again, four threads | 6.9 → 3.0 | 2775 (2748–2905) | 2646 (2567–2674) | 4.6 %, not proven | yes |
+| The test phone | H.264 4K, 120 frames | the same memory again | 6.4 → 2.1 | 2695 (2646–2723) | 2441 (2406–2596) | 9.4 %, not proven | yes |
+| The test phone | H.264 4K, 120 frames | the same memory again, four threads | 6.4 → 3.0 | 2695 (2646–2723) | 2483 (2450–2878) | 7.9 %, not proven | yes |
+| The test phone | H.264 1080p, 240 frames | the same memory again | 1.5 → 0.3 | 2257 (1931–2332) | 2086 (2025–2168) | 7.6 %, not proven | yes |
+| The test phone | H.264 1080p, 240 frames | the same memory again, four threads | 1.5 → 0.9 | 2257 (1931–2332) | 2102 (1808–2186) | 6.9 %, not proven | yes |
+| The newer phone | HEVC 4K, 120 frames | the same memory again | 5.2 → 1.1 | 2251 (2218–2296) | 2084 (2080–2124) | 7.4 %, not proven | yes |
+| The newer phone | HEVC 4K, 120 frames | the same memory again, four threads | 5.2 → 1.7 | 2251 (2218–2296) | 2090 (2072–2099) | 7.2 %, not proven | yes |
+| The newer phone | H.264 4K, 120 frames | the same memory again | 5.5 → 1.1 | 2334 (2237–2455) | 2177 (2028–2224) | 6.7 %, not proven | yes |
+| The newer phone | H.264 4K, 120 frames | the same memory again, four threads | 5.5 → 1.9 | 2334 (2237–2455) | 2134 (2041–2228) | 8.6 %, not proven | yes |
+| The newer phone | H.264 1080p, 240 frames | the same memory again | 1.6 → 0.3 | 2105 (2087–2112) | 2074 (2057–2112) | 1.5 %, not proven | yes |
+| The newer phone | H.264 1080p, 240 frames | the same memory again, four threads | 1.6 → 0.3 | 2105 (2087–2112) | 2067 (2064–2077) | 1.8 %, not proven | yes |
+
+**The repeat, for 2 only.** Before it started, this was written down: the exports are 5 times as long, again with 7 runs each way, because the start and the end of an export take about 1 s, which hides a part of the gain in a short one.
+
+| Phone | Export | Way | Converting | Today | New | Gain | Same file |
+|---|---|---|---|---|---|---|---|
+| The test phone | H.264 1080p, 1200 frames | the same memory again | 1.6 → 0.4 | 10557 (10070–10992) | 9669 (9491–9939) | 8.4 %, not proven | yes |
+| The test phone | HEVC 4K, 600 frames | the same memory again | 8.3 → 2.7 | 13127 (12989–13156) | 12454 (12202–12541) | 5.1 %, not proven | yes |
+| The test phone | H.264 4K, 600 frames | the same memory again | 7.6 → 2.3 | 12371 (11994–12648) | 11136 (11020–11423) | 9.98 %, not proven | yes |
+| The newer phone | H.264 1080p, 1200 frames | the same memory again | 1.6 → 0.3 | 9679 (9580–9680) | 9588 (9556–9605) | 0.9 %, not proven | yes |
+| The newer phone | HEVC 4K, 600 frames | the same memory again | 5.9 → 1.2 | 10644 (9926–12392) | 9483 (9439–10583) | 10.9 %, not proven: the runs of one way differ by 19 % | yes |
+| The newer phone | H.264 4K, 600 frames | the same memory again | 6.9 → 1.4 | 11782 (10048–12218) | 10889 (8481–11337) | 7.6 %, not proven | yes |
+
+**Result: keep.** Before the numbers of the newer phone were read, this was written down: each phone is judged alone, and a change is offered to the user if it is proven on one phone and makes nothing slower on the other.
+
+- **A thread for each step** reaches 10 % in one export of eight only: 10.3 %, 1080p on the test phone, where the runs of one way differ by 11 %. With x264 it is not faster on the test phone and 19 % slower on the newer one.
+- **The same memory again** makes converting 3 to 6 times as fast and leaves every file the same. But the steps already overlap, so a whole export gains only 0.9 to 10.9 %. One result reaches the 10 % that were chosen before, but does not count: during these runs, at 01:30, the newer phone was taken off its charger, and the runs of today's version differ by 19 %, more than the gain. Converting with four threads as well adds nothing.
+- For Phase 5, which puts filters between decoding and encoding and changes this code anyway: all 12 measurements of the same memory show a gain, none a loss. New memory for a 4K picture costs 4 to 6 ms each time.
+
+All runs, in ms:
+
+- The test phone, H.264 1080p, x264, 240 frames, one after another: warm-up 10568; 10418, 9577, 11332, 10657, 10874, 11385, 11696
+- The test phone, H.264 1080p, x264, 240 frames, three threads: warm-up 15385; 15803, 9638, 10967, 10787, 10748, 11372, 11704
+- The test phone, HEVC 4K, the phone's encoder, 120 frames, one after another: warm-up 3275; 2758, 2864, 3004, 3005, 3368, 3155, 3092
+- The test phone, HEVC 4K, the phone's encoder, 120 frames, three threads: warm-up 2872; 2785, 2937, 2912, 3086, 3163, 2925, 3007
+- The test phone, H.264 4K, the phone's encoder, 120 frames, one after another: warm-up 2718; 2712, 2882, 2822, 2926, 2872, 3070, 2889
+- The test phone, H.264 4K, the phone's encoder, 120 frames, three threads: warm-up 2952; 2981, 3051, 2763, 3042, 2719, 3041, 2861
+- The test phone, H.264 1080p, the phone's encoder, 240 frames, one after another: warm-up 2656; 2225, 2200, 2238, 2285, 2351, 2256, 2442
+- The test phone, H.264 1080p, the phone's encoder, 240 frames, three threads: warm-up 2083; 2009, 1933, 1942, 2095, 2147, 2023, 2254
+- The newer phone, H.264 1080p, x264, 240 frames, one after another: warm-up 6142; 6182, 7363, 8390, 7656, 6841, 6851, 6966
+- The newer phone, H.264 1080p, x264, 240 frames, three threads: warm-up 6325; 9286, 8317, 6130, 6759, 9325, 6905, 9243
+- The newer phone, HEVC 4K, the phone's encoder, 120 frames, one after another: warm-up 3547; 3214, 2967, 2994, 3063, 2965, 2967, 2945
+- The newer phone, HEVC 4K, the phone's encoder, 120 frames, three threads: warm-up 3073; 3793, 2851, 2820, 2776, 2779, 2830, 2774
+- The newer phone, H.264 4K, the phone's encoder, 120 frames, one after another: warm-up 2910; 2915, 3046, 2794, 2781, 2969, 3121, 3213
+- The newer phone, H.264 4K, the phone's encoder, 120 frames, three threads: warm-up 2818; 2737, 2570, 2524, 2819, 2767, 3012, 3000
+- The newer phone, H.264 1080p, the phone's encoder, 240 frames, one after another: warm-up 2509; 2360, 2373, 2343, 2203, 2196, 2189, 2207
+- The newer phone, H.264 1080p, the phone's encoder, 240 frames, three threads: warm-up 2309; 2289, 2310, 2301, 2129, 2144, 2135, 2121
+- The test phone, HEVC 4K, 120 frames, new memory for each picture: warm-up 3099; 2761, 2748, 2826, 2775, 2905, 2806, 2756
+- The test phone, HEVC 4K, 120 frames, the same memory again: warm-up 2704; 2521, 2615, 2658, 2588, 2589, 2600, 2632
+- The test phone, HEVC 4K, 120 frames, the same memory again, four threads: warm-up 2741; 2661, 2660, 2631, 2674, 2592, 2567, 2646
+- The test phone, H.264 4K, 120 frames, new memory for each picture: warm-up 2688; 2687, 2684, 2646, 2695, 2723, 2697, 2713
+- The test phone, H.264 4K, 120 frames, the same memory again: warm-up 2500; 2417, 2463, 2406, 2455, 2416, 2441, 2596
+- The test phone, H.264 4K, 120 frames, the same memory again, four threads: warm-up 2459; 2483, 2468, 2483, 2450, 2508, 2878, 2621
+- The test phone, H.264 1080p, 240 frames, new memory for each picture: warm-up 2453; 2095, 1931, 2332, 2295, 2228, 2257, 2332
+- The test phone, H.264 1080p, 240 frames, the same memory again: warm-up 2072; 2131, 2055, 2151, 2033, 2086, 2025, 2168
+- The test phone, H.264 1080p, 240 frames, the same memory again, four threads: warm-up 2118; 1808, 2186, 2163, 2091, 2170, 2056, 2102
+- The newer phone, HEVC 4K, 120 frames, new memory for each picture: warm-up 2648; 2244, 2218, 2248, 2251, 2288, 2296, 2284
+- The newer phone, HEVC 4K, 120 frames, the same memory again: warm-up 2076; 2124, 2084, 2083, 2080, 2081, 2113, 2089
+- The newer phone, HEVC 4K, 120 frames, the same memory again, four threads: warm-up 2073; 2072, 2090, 2091, 2097, 2099, 2086, 2083
+- The newer phone, H.264 4K, 120 frames, new memory for each picture: warm-up 2284; 2334, 2270, 2454, 2455, 2287, 2237, 2374
+- The newer phone, H.264 4K, 120 frames, the same memory again: warm-up 2113; 2140, 2028, 2190, 2224, 2037, 2177, 2222
+- The newer phone, H.264 4K, 120 frames, the same memory again, four threads: warm-up 2125; 2139, 2041, 2069, 2134, 2055, 2215, 2228
+- The newer phone, H.264 1080p, 240 frames, new memory for each picture: warm-up 2204; 2093, 2103, 2109, 2105, 2106, 2112, 2087
+- The newer phone, H.264 1080p, 240 frames, the same memory again: warm-up 2075; 2112, 2074, 2060, 2078, 2084, 2057, 2069
+- The newer phone, H.264 1080p, 240 frames, the same memory again, four threads: warm-up 2065; 2067, 2064, 2064, 2073, 2068, 2077, 2067
+- The test phone, H.264 1080p, 1200 frames, new memory for each picture: warm-up 10625; 10106, 10070, 10441, 10612, 10655, 10557, 10992
+- The test phone, H.264 1080p, 1200 frames, the same memory again: warm-up 9486; 9491, 9534, 9681, 9669, 9650, 9835, 9939
+- The test phone, HEVC 4K, 600 frames, new memory for each picture: warm-up 12915; 13149, 13127, 13156, 12989, 13126, 13150, 13113
+- The test phone, HEVC 4K, 600 frames, the same memory again: warm-up 12371; 12202, 12327, 12454, 12477, 12541, 12458, 12385
+- The test phone, H.264 4K, 600 frames, new memory for each picture: warm-up 12191; 12243, 11994, 12648, 12227, 12464, 12442, 12371
+- The test phone, H.264 4K, 600 frames, the same memory again: warm-up 11151; 11091, 11423, 11336, 11136, 11147, 11083, 11020
+- The newer phone, H.264 1080p, 1200 frames, new memory for each picture: warm-up 9832; 9663, 9679, 9680, 9680, 9675, 9680, 9580
+- The newer phone, H.264 1080p, 1200 frames, the same memory again: warm-up 9575; 9556, 9605, 9602, 9593, 9588, 9556, 9573
+- The newer phone, HEVC 4K, 600 frames, new memory for each picture: warm-up 10013; 10423, 9926, 10938, 10644, 11275, 10382, 12392
+- The newer phone, HEVC 4K, 600 frames, the same memory again: warm-up 8859; 9600, 9483, 9439, 10082, 9469, 10583, 9479
+- The newer phone, H.264 4K, 600 frames, new memory for each picture: warm-up 9723; 12073, 10048, 11782, 11342, 11693, 11849, 12218
+- The newer phone, H.264 4K, 600 frames, the same memory again: warm-up 10842; 8481, 10941, 10889, 10288, 10282, 11337, 11191
+
 
 ### 21. Our own code writes the pixels of PNG pictures from deep video, and the HDR information
 
@@ -354,11 +454,47 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 ### 31. Still pictures come from one thread, with at most two decoders and a store of decoded frames
 
 - **Files:** `app/src/main/java/app/avidmuxport/Stills.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/jni.cpp`
-- **Reason, and whether it holds:** The comment says why there are two: each decoder keeps many frames. The size of the store, 160 MB each, has no written reason.
-- **Strongest alternative:** A smaller store, or one that depends on the memory of the phone. Gain: less memory, so Android stops the app less often. Cost: stepping backwards decodes again.
-- **Verdict:** `measure first`
-- **What happened:** Nothing changed. The memory was not measured in this phase.
-- **Evidence:** The time is good: on the phone, one step in a 4K video took 26 ms and a jump 170 ms (`TimelineSpeedTest`). How much memory the app needs at most, and whether a smaller store makes steps back slower, is not measured.
+- **Reason, and whether it holds:** The comment says why there are two: each decoder keeps many frames. The size of the store, 160 MB each, had no written reason. The measurement gives one: it is a middle way between the memory and the time of a step back.
+- **Strongest alternative:** A store of another size. Smaller: less memory, so Android stops the app less often, but stepping back decodes again more often. Larger: the opposite.
+- **Verdict:** `keep`
+- **What happened:** Measured, as the user wished. Nothing changed, as no other size is better in both time and memory.
+- **Evidence:** Measured with the same phones, build and conditions as decision 20: one warm-up and 7 counted runs with each size, in changing order. Each run opened one decoder, showed frame 110 and stepped back 60 times. The mean of these steps counts, as a smaller store makes slow steps more frequent, not slower. The memory is what the process gained (PSS). Median (lowest to highest):
+
+| Phone | Video | Store | Mean time of a step, ms | Steps above 80 ms | Memory, MB |
+|---|---|---|---|---|---|
+| The test phone | H.264 1080p | 40 MB | 43 (42–44) | 7 | 94 (94–95) |
+| The test phone | H.264 1080p | 80 MB | 36 (35–37) | 3 | 130 (127–131) |
+| The test phone | H.264 1080p | 160 MB (today) | 34 (33–34) | 2 | 205 (205–206) |
+| The test phone | H.264 4K | 80 MB | 101 (90–107) | 19 | 267 (265–267) |
+| The test phone | H.264 4K | 160 MB (today) | 58 (52–62) | 9 | 350 (350–352) |
+| The test phone | H.264 4K | 320 MB | 39 (36–42) | 4 | 495 (481–497) |
+| The newer phone | H.264 1080p | 40 MB | 41 (41–42) | 6 | 86 (86–87) |
+| The newer phone | H.264 1080p | 80 MB | 37 (36–37) | 3 | 119 (118–120) |
+| The newer phone | H.264 1080p | 160 MB (today) | 35 (35–36) | 2 | 197 (197–198) |
+| The newer phone | H.264 4K | 80 MB | 74 (71–79) | 19 | 247 (246–247) |
+| The newer phone | H.264 4K | 160 MB (today) | 47 (46–50) | 9 | 330 (329–331) |
+| The newer phone | H.264 4K | 320 MB | 35 (34–37) | 4 | 461 (461–462) |
+
+**Result: keep 160 MB,** a middle way:
+
+- Twice as much makes a step back in 4K 26 and 33 % faster, but takes 131 and 145 MB more for each decoder, and there are two while comparing.
+- Half as much saves 75 to 83 MB, but makes a step back in 4K 57 and 74 % slower. In 1080p it is only 6 % slower.
+
+All runs:
+
+- The test phone, H.264 1080p, 40 MB: 43, 42, 42, 44, 43, 44, 44 ms; 94, 95, 94, 94, 94, 94, 94 MB
+- The test phone, H.264 1080p, 80 MB: 37, 36, 36, 36, 35, 35, 35 ms; 131, 127, 130, 130, 129, 129, 130 MB
+- The test phone, H.264 1080p, 160 MB: 34, 33, 34, 34, 34, 34, 34 ms; 205, 205, 206, 205, 206, 205, 205 MB
+- The test phone, H.264 4K, 80 MB: 90, 91, 97, 103, 101, 107, 101 ms; 267, 266, 267, 267, 267, 265, 267 MB
+- The test phone, H.264 4K, 160 MB: 53, 52, 58, 57, 60, 61, 62 ms; 350, 350, 352, 350, 352, 352, 350 MB
+- The test phone, H.264 4K, 320 MB: 37, 36, 36, 42, 39, 41, 40 ms; 483, 495, 495, 481, 495, 483, 497 MB
+- The newer phone, H.264 1080p, 40 MB: 41, 41, 41, 41, 41, 41, 42 ms; 86, 86, 86, 86, 87, 86, 86 MB
+- The newer phone, H.264 1080p, 80 MB: 37, 37, 37, 36, 37, 37, 37 ms; 119, 120, 119, 119, 119, 119, 118 MB
+- The newer phone, H.264 1080p, 160 MB: 35, 35, 36, 35, 35, 35, 35 ms; 197, 197, 197, 197, 197, 198, 198 MB
+- The newer phone, H.264 4K, 80 MB: 79, 77, 75, 74, 74, 74, 71 ms; 247, 246, 246, 247, 247, 247, 246 MB
+- The newer phone, H.264 4K, 160 MB: 50, 50, 47, 47, 47, 47, 46 ms; 330, 329, 330, 329, 330, 330, 331 MB
+- The newer phone, H.264 4K, 320 MB: 37, 35, 34, 35, 35, 35, 35 ms; 461, 462, 461, 461, 461, 462, 461 MB
+
 
 ### 32. Exports run apart from the screens, one at a time, with a foreground service
 
@@ -477,17 +613,17 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 - **What happened:** Nothing changed.
 - **Evidence:** `extras_test` reads the lines of the results again, after cuts and in all three file types. `SubtitlesTest` checks which tracks a result has.
 
-### 45. The text of added subtitle files is kept in the project, but only reading a project has a largest size
+### 45. The text of added subtitle files is kept in the project, and a project has a largest size
 
-- **Files:** `app/src/main/java/app/avidmuxport/ProjectStore.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `engine/src/main/java/app/avidmuxport/engine/Subtitles.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`
-- **Reason, and whether it holds:** The text is in the project, so that it cannot get lost and needs no permission. That reason holds. Reading stops at 10 MB (`MAX_PROJECT`), so that the app does not load a huge file that is no project. Saving does not know this limit. Before Phase 4, a project held only a few numbers and could not get so large.
+- **Files:** `app/src/main/java/app/avidmuxport/ProjectStore.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `engine/src/main/java/app/avidmuxport/engine/Subtitles.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `app/src/test/java/app/avidmuxport/ProjectsTest.kt`
+- **Reason, and whether it holds:** The text is in the project, so that it cannot get lost and needs no permission. That reason holds. Reading stops at 10 MB (`MAX_PROJECT`), so that the app does not load a huge file that is no project. At the review, saving did not know this limit: the app saved a project that it could not open again. Before Phase 4, a project held only a few numbers and could not get so large.
 - **Strongest alternative:** Saving checks the same limit. If the project is too large, the app says so, names the subtitle files as the cause, and saves nothing. Reading says "This project is too large" instead of "This is not a video file".
 - **Verdict:** `change`
 - **Gain:** reliability. The user learns it while the edit is still open, not when they need the project again.
 - **Risk:** low. Only projects above 10 MB are affected. Usual subtitle files have less than 0.5 MB.
 - **Behavior affected:** saving a project above 10 MB gives a message. Nothing else.
 - **Files to change:** `ProjectStore.kt`, `EditorViewModel.kt` (its error message for saving), a new test in `ProjectsTest.kt`, and bug 27 in `BUGS.md` and `BUGS_FIXED.md`.
-- **What happened:** Waits for the choice of the user.
+- **What happened:** The user first chose "Later". An open bug prevents the end of the phase, which the question had not said, so they were asked again and chose "Correct it now" (25 December 2026). Done in `3a25acd`. The new test `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved` failed before the change. After it, `ProjectsTest` and `SubtitleTest` passed.
 - **Evidence:** Shown by a trial at `06df435` (desktop, temporary test, not committed). Three added SRT files of 3.9 MB each, which the app allows, gave a project of 12,218,237 bytes. The app said "Saved as much.avidmux." and had no unsaved changes. Opening it again gave "This is not a video file that this app can read, or it is damaged."
 
 ### 46. A new file says nothing about the original unless the app knows the kind of fact, and the place is left out by default
@@ -589,17 +725,17 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 - **What happened:** Nothing changed.
 - **Evidence:** `EncoderTest.settingsCanBeKeptForEveryVideo`, `.aProjectKeepsItsSettings` and `DecoderTest.theChoiceIsRememberedAndTheResultIsTheSame`.
 
-### 57. Comparing an export with its original uses a second store of still pictures, which keeps the original open afterwards
+### 57. Comparing an export with its original uses a second store of still pictures, and both decoders close with the comparison
 
 - **Files:** `app/src/main/java/app/avidmuxport/Comparison.kt`, `app/src/main/java/app/avidmuxport/CompareScreen.kt`, `app/src/main/java/app/avidmuxport/Stills.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `app/src/test/java/app/avidmuxport/CompareTest.kt`
-- **Reason, and whether it holds:** A second store is right: the editor keeps its pictures while the user compares, and both videos have a decoder. But when the comparison ends, only the decoder of the new file is closed (`endComparison`). That of the original stays, with up to 160 MB of pictures, until its video is closed. No reason is written down. Not necessary.
+- **Reason, and whether it holds:** A second store is right: the editor keeps its pictures while the user compares, and both videos have a decoder. At the review, only the decoder of the new file was closed when the comparison ended (`endComparison`). That of the original stayed, with up to 160 MB of pictures, until its video was closed. No reason was written down.
 - **Strongest alternative:** Close both decoders when the comparison ends.
 - **Verdict:** `change`
 - **Gain:** resources. Up to 160 MB of pictures, and what the decoder itself needs. With less free memory, Android stops the app sooner, and encoders such as SVT-AV1 may not get enough.
 - **Risk:** low. The next comparison opens the original again, for one frame.
 - **Behavior affected:** none that the user can see.
 - **Files to change:** `Stills.kt`, `EditorViewModel.kt`, and a new test in `CompareTest.kt`.
-- **What happened:** Waits for the choice of the user.
+- **What happened:** The user chose it on 24 December 2026. Done in `7c3ad03`. The new test `CompareTest.noDecoderStaysOpen` failed before the change. After it, `CompareTest` and `PictureViewTest` passed.
 - **Evidence:** Shown in the code, and by a trial at `06df435` (temporary test, not committed) with a 1080p video of 50 frames: 0 decoders before comparing, 2 while comparing, 1 after it. The number does not vary and is the same on a phone, as the same Kotlin code runs there. Desktop only, one run: the app had 980 MB in use after the comparison, and 704 MB when that decoder was closed too.
 
 ### 58. The app asks before it starts an encoder that needs more memory than is free
@@ -641,8 +777,10 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
    - Answer (24 December 2026): if the storage fails, do not open the file and say why. If the file itself is cut off or damaged, open what can be read.
 2. **Should a later version be a small release build?** (decision 38, Phase 3)
    - Answer (24 December 2026): yes, in Phase 4. From then on, each release on GitHub has both the debug and the shipping APK.
-3. **Should decisions 20 and 31 be measured on a phone in this phase?** Both need a trial version of the app on the phone, for about one hour each.
-   - No answer yet.
+3. **Should decisions 20 and 31 be measured on a phone in this phase?** Both need a trial version on the phone.
+   - Answer (24 December 2026): now, and on both phones. The results are in the two decisions.
+4. **What to do with decisions 45 and 57?**
+   - Answer: change both, see there.
 
 The list of tests in `README.md` misses no test of the project. `smart_test` and `SmartCutTest` are named as experiments.
 
@@ -653,6 +791,30 @@ The review changed no code and ran none of the project's tests. Its trial ran on
 | Trial | Result |
 |---|---|
 | `./gradlew :app:testDebugUnitTest --tests 'app.avidmuxport.Trial*' -PrequireHostTests`, two temporary tests | Decisions 45 and 57 |
+
+### After the improvement
+
+On `3a25acd`, the last commit that changed code, with nothing uncommitted. The computer's FFmpeg has `libavcodec` 63.24.100.
+
+| Command | Passed | Failed | Skipped | Not applicable |
+|---|---|---|---|---|
+| `./gradlew :app:assembleDebug` | built | | | |
+| `python testclips/make.py --check` | 480 clips | 0 | 0 | |
+| `engine/src/hostTest/run.sh library` | built | | | |
+| `./gradlew testDebugUnitTest :app:lintDebug :engine:lintDebug --parallel --continue -PrequireHostTests`. The old results were deleted first, so every test ran | 240: 161 of the app, 79 of the engine. Lint: 0 errors, 12 warnings | 0 | 0 | |
+| `run.sh index_test`, `copy_test`, `grab_test`, `reencode_test`, `output_test`, `extras_test`, `animation_test` | 124 clips each | 0 | 0 | 0 |
+| `run.sh join_test` | 116 | 0 | 0 | 8 |
+| `run.sh decoder_test` | 115 | 0 | 0 | 9 |
+| `run.sh pair_test` | 24 | 0 | 0 | 2 |
+| `run.sh encoder_test` | 42 | 0 | 0 | 0 |
+| `run.sh sound_test` | 15 | 0 | 0 | 0 |
+| `run.sh images_test` | 11 | 0 | 0 | 0 |
+| `run.sh sample_test` | 7 | 0 | 0 | 0 |
+| `run.sh black_test` | 3 | 0 | 0 | 0 |
+
+`output_test` was started twice. The first time, the linker stopped with "ld returned 1 exit status" while three other tests were being built, so the test did not run. Alone, it was built and passed.
+
+`README.md` misses none of the tests. The tests that need a phone are part of the phase check. No new idea came up during the improvement.
 
 ## 6. Files read
 

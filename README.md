@@ -7,6 +7,8 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
 - **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus, FLAC, AC3 or PCM, whichever the file type can hold. Playing the edit lets you hear all of that.
 - **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
+- **Subtitles and chapters.** Text subtitles of the video, and SRT and ASS files that you add, follow the cuts and become tracks that viewers can turn off. Chapters are named markers in the edit and can be saved as chapters again.
+- **What the video tells about you.** The export shows the place, date, title and other facts that the original file has, and you choose what the new file keeps. The place is left out unless you turn it on. "About this video" shows everything that the app knows about a file.
 - **Turn or reshape the picture** without re-encoding, where the file type can store that (MP4, MOV and MKV).
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
@@ -56,7 +58,9 @@ If a version from 0.1 to 0.3 is installed, it becomes the new one and keeps its 
 - Android's own reader cannot open AC3 and E-AC3 files (`.ac3`, `.eac3`), so apps that rely on it cannot play them. The app warns before saving one.
 - Many phones cannot decode AC3. The app warns if this one cannot.
 - One track is heard at a time while playing. Tracks cannot be mixed together.
-- Subtitles, chapters, attachments and extra video tracks are not exported.
+- Subtitles that are pictures (DVD, Blu-ray, DVB), data tracks, attached files and extra video tracks are not exported. The export names them.
+- Subtitles and chapters need MP4, MOV or MKV files. Only MKV keeps the places, fonts and effects of ASS subtitles. The app does not show subtitles over the picture.
+- A lossless copy keeps the compressed picture as it is. If a camera hides facts such as the place in the picture itself, they stay there; only re-encoding removes them.
 - Files whose timestamps jump backwards by more than a second, such as joined recordings, are refused.
 - Some H.264 keyframes cannot start a lossless cut because later frames need earlier ones. The app then uses the previous keyframe that can.
 - If the phone cannot play a format (often MPEG-2), stepping, trimming and exporting still work with still pictures.
@@ -80,7 +84,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest

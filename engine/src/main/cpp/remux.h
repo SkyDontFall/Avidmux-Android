@@ -13,7 +13,8 @@ std::string pictureProblem(const Source& source, Container container);
  * another segment, and end on one of Source::copyEnds(). The container must store the look, unless that is plain.
  */
 int64_t copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-                     Container container, int outFd, const Progress& progress, const Look& look = {});
+                     Container container, int outFd, const Progress& progress, const Look& look = {},
+                     const Extras& extras = {});
 
 /**
  * Hash of each video packet a copy of this range keeps, in decode order. Independent of how the

@@ -7,6 +7,7 @@ import kotlin.math.abs
 data class AudioTrack(
     val codec: String, val channels: Int, val sampleRate: Int, val language: String,
     val layout: String = "", val bitrate: Long = 0, val bits: Int = 0, val isDefault: Boolean = false,
+    val name: String = "",
 )
 
 /** An audio file that edits refer to. Edit operations need no more than this, so tests can do without files. */

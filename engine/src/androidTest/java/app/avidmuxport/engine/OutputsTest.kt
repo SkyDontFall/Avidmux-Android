@@ -4,6 +4,7 @@ package app.avidmuxport.engine
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
+import android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION
 import android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
@@ -138,6 +139,34 @@ class OutputsTest {
                     MediaMetadataRetriever().use {
                         it.setDataSource(file.path)
                         assertEquals("rotation as Android sees it", if (c.androidTurns) "$total" else "0", it.extractMetadata(METADATA_KEY_VIDEO_ROTATION))
+                    }
+                }
+                "right"
+            }
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    /** Subtitles, chapters and facts do not get in the way of Android's reader, and it finds a place only if the user wants that. */
+    @Test
+    fun whatFilesSayAboutThemselves() {
+        for (name in listOf("described.mp4", "described.mov", "described.mkv")) Clips.open(name).use { source ->
+            val segments = listOf(Segment(source, 60..119), Segment(source, 0..29))
+            val want = source.codes(60..119) + source.codes(0..29)
+            for (c in Container.entries.filter { it.storesLook }) for (mode in ExportMode.entries) for (told in listOf(false, true)) attempt("$name in ${c.label}, $mode, ${if (told) "with" else "without"} the place") {
+                val extras = Extras(if (told) emptySet() else Extras.PRIVATE, listOf(Chapter(0, "One"), Chapter(2_400_000, "Two")))
+                exported(Edit(source, segments, mode, extras = extras), c) { out, file ->
+                    val found = phoneTracks(file)
+                    assertTrue("Android finds $found", "video/avc" in found && "audio/mp4a-latm" in found)
+                    assertEquals("the phone's decoder", want, phoneCodes(file))
+                    assertEquals("subtitles", source.info.subtitles.size, out.info.subtitles.size)
+                    assertEquals("chapters", listOf("One", "Two"), out.info.chapters.map { it.name })
+                    assertEquals("place", if (told) 1 else 0, out.info.tagsOf(Fact.Place).size)
+                    MediaMetadataRetriever().use {
+                        it.setDataSource(file.path)
+                        // Android looks for a place in MP4 and MOV files only.
+                        val place = it.extractMetadata(METADATA_KEY_LOCATION)
+                        assertEquals("place as Android sees it", if (told && c != Container.Mkv) "+12.9716+077.5946/" else null, place)
                     }
                 }
                 "right"

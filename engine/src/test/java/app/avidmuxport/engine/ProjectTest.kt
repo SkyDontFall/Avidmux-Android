@@ -33,6 +33,10 @@ class ProjectTest {
             val export = ExportChoices(container, look = Look(270, 239, 100))
             assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
         }
+        for (export in listOf(ExportChoices(leaveOut = emptySet()), ExportChoices(leaveOut = Fact.entries.toSet(), chapters = false)))
+            assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
+        val old = changed { getJSONObject("export").apply { remove("leaveOut"); remove("chapters") } }
+        assertEquals("older projects do not tell the place either", Extras.PRIVATE, Project.fromJson(old).export.leaveOut)
         assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("look", JSONObject().put("turn", 45).put("wide", 0).put("high", 0)) }))
     }
 

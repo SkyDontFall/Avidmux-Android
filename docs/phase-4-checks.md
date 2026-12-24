@@ -68,8 +68,8 @@ desktop. **Status: in work, started 24 December 2026.**
 | VC-1, Windows Media 9 (WMV 3), WMA Pro and VP6, which no program here can write | `sample_test`, 7 of 7 public files: each frame is the same picture as plain FFmpeg decodes, in the same order. The first run found B-frames in the wrong order |
 | Sound whose packets have no stated length (Opus, FLAC, Speex in FLV) is cut without a gap | `join_test`. Before the fix, 24 cuts lost 0.38 s |
 | If only some frames cannot be decoded, the preview says which, and the rest can be edited. No other frame is shown instead | `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` ([bug 20](../BUGS_FIXED.md)) |
-| Without a decoder, the file is refused when it is opened, with the codec's name | (P) `IndexTest.withoutADecoderTheFileIsRefusedByName`, with an FFV1 file. Not done yet |
-| (P) The same clips on the test phone | Not done yet |
+| Without a decoder, the file is refused when it is opened, with the codec's name | (P) `IndexTest.withoutADecoderTheFileIsRefusedByName`, with an FFV1 file: pass |
+| (P) The same clips on the test phone | The engine's tests, 57 of 57, and those of the app, 21 of 21, passed after milestone 10. The complete run with its own check follows at the end of the phase |
 | Raw H.264, HEVC and MPEG streams are refused, as they do not say when each frame is shown | Tried by hand; FFmpeg would guess 25 frames a second |
 | (P) FFmpeg, built with the new parts, and its checksums | `phone_tests.py` compares them. Not done yet |
 | **B2** A folder gives its numbered series: ordered by number, so that 10 comes after 9, with missing numbers shown before one is added. 25 pictures a second are filled in, and 23.976, 29.97 and 59.94 are exact | `ImageSeriesTest`, 7 tests with a folder like Android's, `FrameRateTest` |
@@ -78,14 +78,24 @@ desktop. **Status: in work, started 24 December 2026.**
 | A picture that is missing, damaged or has changed is named, in the preview and by the export. The others still work | `images_test`, `ImageSeriesTest.aMissingPictureIsNamedAndTheOthersStay` |
 | Only one picture is open at a time, and only the first one is read when a series is opened | By design: `Images::Reader` closes one before it opens the next |
 | Projects and the list of recent files find a series again, or ask for its folder | `ImageSeriesTest.aProjectFindsItsPicturesAgain` |
-| (P) The same with the phone's encoders | `ImagesTest`. Not done yet |
-| (P) With Android's own folder chooser, in the shipping build | `shipping_tests.py`. Not done yet |
+| (P) The same with the phone's encoders | `ImagesTest`: pass |
+| (P) With Android's own folder chooser, in the shipping build | `shipping_tests.py`: pass, with a series that has missing numbers, and its export |
 | **B3** MOV, TS, MPG, FLV, raw H.264 and raw HEVC: a copy has the same packets, frames, times, colors and bit depth as the original, and exports are exact to the frame. Sound stays with the picture | `output_test`, 120 of 120 clips; the worst change of the sound is below 0.05 s. `join_test` with 24 parts and `pair_test` with two different videos now go through these file types too |
 | What Android's own reader finds in each file type, and what the phone's decoder makes of it | (P) `OutputsTest.picturesThatAndroidFinds`, `.soundThatAndroidFinds`: 56 pairs of picture and file type and 53 of sound, all like the tables in [formats.md](formats.md). Outputs that Android does not find are offered with a warning until the user decides |
 | The sheet says what Android will not find, what a file type cannot hold, and what raw streams lack | `ExportingTest.theSheetSaysWhatAndroidDoesNotFind`, `.rawStreamsSayWhatTheyLack` |
 | Every kind of sound offered for a file type is complete there | (P) `SoundTracksTest.everyOfferedKindOfSound`, now with all file types |
 | (P) What the phone's encoder makes, in each file type | `OutputsTest.encodedForEveryFileType`, also the raw streams and a turned video |
-| Raw streams go to `Download/AvidmuxPort`, and unfinished files there are removed like the others | `ExportingTest.rawStreamsSayWhatTheyLack`; (P) `shipping_tests.py`. Not done yet |
+| Raw streams go to `Download/AvidmuxPort`, and unfinished files there are removed like the others | `ExportingTest.rawStreamsSayWhatTheyLack`; (P) `shipping_tests.py`: pass, with the same frames |
 | **B4** Turning and reshaping without re-encoding in MP4, MOV and MKV: the packets stay the same, and the result can be used again | `output_test` with 4 directions for each clip, `ExportingTest.theLookIsWrittenWithoutEncoding`, `FormatTest.typedShapes`, `ProjectTest` (saved in the project) |
 | (P) Android sees that the picture is turned | `OutputsTest.aNewLookWithoutEncoding`: in MP4 and MOV. Android ignores it in MKV files, so the app warns there |
 | Where the file type cannot store it, a copy is refused and re-encoding turns the picture itself | `output_test` with `rot90.mp4`, `ExportingTest.aTurnedVideoIsTurnedItselfWhereTheFileCannotSaySo` |
+| **B5** "About this video" shows the file type, size, codecs with profile and level, colors, HDR data, frame rate and keyframes, every track with its language and name, the chapters and all facts | `PrivateDataTest.theInformationSheetTellsWhatIsInTheFile`, `.theInformationSheetKnowsHdr`; `extras_test` asks every clip for its details |
+| **B6** Chapters become named markers, stay with their frames, and named markers become chapters in MP4, MOV and MKV, also when cuts move | `PrivateDataTest.chaptersComeAndGoWithTheFrames`, `DetailsTest.chaptersBecomeNamedMarkers`, `.namedMarkersBecomeChapters`, `.chaptersFollowCutsThatMove`, `extras_test` |
+| Subtitles follow the cuts: the right text at every frame, of the video's own tracks and of added files, copied and re-encoded, in MP4, MOV and MKV. Language, name and "on at first" are right | `extras_test` with SRT, ASS and MP4 text, for every clip with 150 regular frames. FFmpeg turned the first track on in MP4 even if none was meant to be; the app corrects that |
+| A track is added, described, removed and brought back, each as one undo step, and is saved in the project with its text | `SubtitleTest`, 8 tests, `SubtitlesTest`, 8 tests |
+| Old files without Unicode: the app asks for the letters and shows lines to compare. Other files are refused by name | `SubtitleTest.oldFilesAskWhichLettersAreRight`, `.otherFilesAreRefused`, `SubtitlesTest.olderFilesNeedAnAnswer` |
+| What gets lost is said before the export: ASS styles in MP4 and MOV, all subtitles in TS, MPG and FLV, subtitles as pictures | `SubtitleTest.theTracksOfTheVideoAreKept`, `extras_test` with `picture_subtitles.mkv` |
+| **B7** The place is left out by default, the rest is kept, and each fact can be left out. The switch for the place is always in sight | `PrivateDataTest.thePlaceIsLeftOutUnlessTheUserWantsIt`, `.eachFactCanBeLeftOut`, `.whatAFileTypeCannotStoreIsSaid`, `.aVideoThatTellsNothingShowsNoSwitches` |
+| Nothing else leaks: with everything left out, no word of the original's facts is anywhere in the bytes of the new file, also not from tracks, data tracks or attached files | `extras_test` with `described.mp4`, `.mov` and `.mkv`, in every file type, copied and re-encoded |
+| Subtitles that tell the place, as drones and dashboard cameras write them, count as a place | `SubtitleTest.thePlaceInSubtitlesIsPrivateToo`, `SubtitlesTest.aPlaceInTheTextIsLeftOutWithThePlace`, `extras_test` with five ways to write it |
+| (P) Android plays such files and finds the place only if the user kept it | `OutputsTest.whatFilesSayAboutThemselves`. Not done yet |

@@ -7,6 +7,10 @@
 #include <cstring>
 #include <numeric>
 
+extern "C" {
+#include <libavutil/intreadwrite.h>
+}
+
 static std::string readable(int64_t bytes) {
     char text[32];
     if (bytes >= 1000000000) snprintf(text, sizeof text, "%.1f GB", bytes / 1e9);
@@ -65,6 +69,120 @@ void Output::requireSpace(int64_t bytes) const {
                     readable(free) + " are free.");
 }
 
+/** Where a file was recorded, as in "+12.9716+077.5946/", with at least this many characters. Empty if this is no such text. */
+static std::string placeText(const std::string& text, size_t least) {
+    size_t at = 0;
+    const auto number = [&] {
+        const size_t start = at;
+        if (at < text.size() && (text[at] == '+' || text[at] == '-')) at++;
+        const size_t digits = at;
+        while (at < text.size() && isdigit(static_cast<unsigned char>(text[at]))) at++;
+        const bool any = at > digits;
+        if (at < text.size() && text[at] == '.')
+            do at++;
+            while (at < text.size() && isdigit(static_cast<unsigned char>(text[at])));
+        return any ? text.substr(start, at - start) : std::string();
+    };
+    const std::string north = number();
+    std::string east = number();
+    const std::string up = number();
+    if (north.empty() || east.empty() || (at < text.size() && text[at] != '/')) return "";
+    const size_t length = north.size() + east.size() + up.size() + 1;
+    if (length < least) {
+        // Digits that change nothing.
+        std::string more(least - length, '0');
+        if (east.find('.') == std::string::npos) more.insert(0, ".");
+        east += more;
+    }
+    return north + east + up + "/";
+}
+
+/** What FFmpeg's own way to store a place takes beside the name of the place, less what the usual way takes beside its text. */
+constexpr size_t SHORTEST_PLACE = 35 - 12;
+
+void Output::add(const Extras& extras, int64_t length) {
+    AVFormatContext* ctx = mux();
+    trackNames_ = extras.trackNames;
+    for (auto& [key, value] : extras.tags) {
+        std::string text = value;
+        if (isMp4(container_) && container_ != Container::Mov && key == "location") {
+            place_ = placeText(value, SHORTEST_PLACE);
+            if (place_.empty()) continue;
+            text = place_ + std::string(place_.size() - SHORTEST_PLACE, '-');
+        }
+        check(av_dict_set(&ctx->metadata, key.c_str(), text.c_str(), 0), "Output file");
+    }
+    auto chapters = extras.chapters;
+    if (chapters.empty()) return;
+    // MP4 has no way to say that the first one starts later. Readers would move it to the start.
+    if (isMp4(container_) && chapters[0].start > 0) chapters.insert(chapters.begin(), Extras::Chapter{0, ""});
+    ctx->chapters = static_cast<AVChapter**>(av_calloc(chapters.size(), sizeof(AVChapter*)));
+    if (!ctx->chapters) throw std::bad_alloc();
+    for (size_t i = 0; i < chapters.size(); i++) {
+        auto* c = static_cast<AVChapter*>(av_mallocz(sizeof(AVChapter)));
+        if (!c) throw std::bad_alloc();
+        ctx->chapters[ctx->nb_chapters++] = c;
+        c->id = int64_t(i) + 1;
+        // Files count chapters in milliseconds. Rounded up, they do not start in the frame before.
+        c->time_base = {1, 1000};
+        c->start = av_rescale_rnd(chapters[i].start, 1000, NANO.den, AV_ROUND_UP);
+        c->end = av_rescale_rnd(i + 1 < chapters.size() ? chapters[i + 1].start : length, 1000, NANO.den, AV_ROUND_UP);
+        check(av_dict_set(&c->metadata, "title", chapters[i].name.c_str(), 0), "Output file");
+    }
+}
+
+void Output::nameLike(AVStream* to, const AVStream* from) const {
+    const auto copy = [&](const char* key, const char* as) {
+        const auto* e = av_dict_get(from->metadata, key, nullptr, 0);
+        if (e && *e->value) av_dict_set(&to->metadata, as, e->value, 0);
+    };
+    copy("language", "language");
+    if (!trackNames_) return;
+    // MP4 has a word of its own for it.
+    copy("name", "title");
+    copy("title", "title");
+}
+
+/** Where the content of an MP4 box with this name starts and ends, which is in another one. [number] counts those with the same name. */
+std::pair<int64_t, int64_t> Output::box(std::pair<int64_t, int64_t> in, const char* name, int number) {
+    for (uint8_t head[16]; in.first + 8 <= in.second;) {
+        if (io_.readFrom(in.first, head, sizeof head) < 8) break;
+        int64_t size = AV_RB32(head), inside = 8;
+        if (size == 1) size = int64_t(AV_RB64(head + 8)), inside = 16;
+        if (size < inside) break;
+        if (!memcmp(head + 4, name, 4) && !number--) return {in.first + inside, in.first + size};
+        in.first += size;
+    }
+    throw Error("The output file could not be finished.");
+}
+
+/**
+ * FFmpeg writes the place where an MP4 video was recorded in a way that Android and most programs do not know. This turns
+ * it into the way that cameras use, which takes as many bytes, as the text was made for that.
+ */
+void Output::writePlace() {
+    const auto loci = box(box(box({0, io_.size()}, "moov"), "udta"), "loci");
+    std::string text = "\xA9xyz";
+    text += char(place_.size() >> 8);
+    text += char(place_.size());
+    text += "\x15\xC7" + place_;  // for texts without a language
+    if (int64_t(text.size()) != loci.second - loci.first + 4) throw Error("The place could not be stored in the file.");
+    check(io_.writeTo(loci.first - 4, reinterpret_cast<const uint8_t*>(text.data()), int(text.size())), "Finishing the output file");
+}
+
+/** FFmpeg turns the first subtitle track of an MP4 file on if none is meant to be. */
+void Output::turnOffTexts() {
+    for (unsigned i = 0; i < mux()->nb_streams; i++) {
+        const AVStream* st = mux()->streams[i];
+        if (st->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE || st->disposition & AV_DISPOSITION_DEFAULT) continue;
+        const int64_t flags = box(box(box({0, io_.size()}, "moov"), "trak", int(i)), "tkhd").first + 3;
+        uint8_t last = 0;
+        if (io_.readFrom(flags, &last, 1) != 1) throw Error("The output file could not be finished.");
+        last &= 0xFE;
+        check(io_.writeTo(flags, &last, 1), "Finishing the output file");
+    }
+}
+
 void Output::filter(AVStream* stream, const char* name) {
     const AVBitStreamFilter* filter = av_bsf_get_by_name(name);
     if (!filter) throw Error(std::string("This build has no ") + name + " filter.");
@@ -99,6 +217,8 @@ void Output::finish() {
     check(result, "Finishing the output file");
     avio_flush(mux()->pb);
     check(mux()->pb->error, "Writing the output file");
+    if (!place_.empty()) writePlace();
+    if (isMp4(container_)) turnOffTexts();
     ::report(progress_, 1);
 }
 
@@ -135,12 +255,6 @@ void applyLook(AVStream* stream, const Look& look) {
     auto* to = av_packet_side_data_new(&par->coded_side_data, &par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX, sizeof now, 0);
     if (!to) throw std::bad_alloc();
     memcpy(to->data, now, sizeof now);
-}
-
-void copyMetadata(AVFormatContext* out, const AVFormatContext* in) {
-    for (const char* key : {"title", "creation_time", "location", "comment", "artist"})
-        if (auto* e = av_dict_get(in->metadata, key, nullptr, 0))
-            av_dict_set(&out->metadata, key, e->value, 0);
 }
 
 AVRational commonTimeBase(const std::vector<AVRational>& bases) {

@@ -52,12 +52,7 @@ AVStream* addStream(Output& out, const SoundTrack& track, const AVStream* from) 
     if (from) to->disposition = from->disposition;
     if (track.isDefault) to->disposition |= AV_DISPOSITION_DEFAULT;
     else to->disposition &= ~AV_DISPOSITION_DEFAULT;
-    if (from && !track.file) {
-        if (track.codec == SoundCodec::Copy) av_dict_copy(&to->metadata, from->metadata, 0);
-        else if (auto* lang = av_dict_get(from->metadata, "language", nullptr, 0))
-            av_dict_set(&to->metadata, "language", lang->value, 0);
-        av_dict_set(&to->metadata, "encoder", nullptr, 0);
-    }
+    if (from && !track.file) out.nameLike(to, from);
     if (!track.ownLanguage) av_dict_set(&to->metadata, "language", track.language.c_str(), 0);
     return to;
 }

@@ -18,7 +18,9 @@ internal object Native {
     /** Of a video or an audio file. */
     external fun closeFile(file: Long)
     external fun describeSource(source: Long): String
+    external fun describeDetails(source: Long): String
     external fun describeSound(file: Long): String
+    external fun describeSubtitles(text: String): String
     external fun frameTimes(source: Long): LongArray
     external fun keyframes(source: Long): IntArray
     external fun copyStarts(source: Long): IntArray
@@ -52,11 +54,13 @@ internal object Native {
     ): Double
     external fun exportCopy(
         sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
-        turn: Int, wide: Int, high: Int, container: Int, fd: Int, progress: Progress?,
+        turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
     external fun exportReencode(
         main: Long, sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
-        turn: Int, wide: Int, high: Int, container: Int, fd: Int, progress: Progress?,
+        turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
     external fun saveSound(
         sources: LongArray, ranges: IntArray, start: Long,

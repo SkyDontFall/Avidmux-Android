@@ -18,6 +18,7 @@ import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.History
+import app.avidmuxport.engine.Languages
 import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.NamedMarker
@@ -29,9 +30,13 @@ import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.SourceFrame
+import app.avidmuxport.engine.SubtitleFile
+import app.avidmuxport.engine.SubtitleTrack
+import app.avidmuxport.engine.SubtitlesFrom
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
 import app.avidmuxport.engine.changed
+import app.avidmuxport.engine.chapterMarkers
 import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
@@ -96,6 +101,8 @@ data class EditorState(
     val recents: List<Recent> = emptyList(),
     /** A file of the project being opened that the user has to locate. */
     val missing: MissingVideo? = null,
+    /** A subtitle file that the user has to help with. */
+    val unreadSubtitles: UnreadSubtitles? = null,
     /** Videos waiting for the user to say whether they may replace the current edit. */
     val received: List<Uri> = emptyList(),
 ) {
@@ -125,6 +132,9 @@ data class EditorState(
     val playbackProblem: OpenVideo?
         get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable || it.source.info.isImages }?.let { videos[it.source] }
 }
+
+/** A subtitle file for this [video], of which only the user can tell which letters it has. */
+class UnreadSubtitles(val name: String, val bytes: ByteArray, val video: Footage)
 
 /** [problem] says what is wrong with it. A [series] is in a folder, not in a file. */
 class MissingVideo(val name: String, val problem: String, val series: ImageSeries?) {
@@ -216,9 +226,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             openProject(project, ProjectFile(uris[0], loader.displayName(uris[0])), unsaved = false)
         } else {
             val parts = loadAll(uris)
-            if (parts.isNotEmpty()) startWith(Draft(Timeline.of(parts)))
+            if (parts.isNotEmpty()) startWith(asOpened(parts))
         }
     }
+
+    private fun asOpened(parts: List<Segment>) = Draft(Timeline.of(parts), named = parts.chapterMarkers())
 
     /** Shows this as a new edit. [origin] is what "reset" goes back to. */
     private fun startWith(
@@ -232,10 +244,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         show(History(draft))
     }
 
-    fun append(uris: List<Uri>) = add(uris) { draft, parts -> draft.append(parts) }
+    fun append(uris: List<Uri>) = add(uris) { draft, parts -> draft.append(parts, parts.chapterMarkers()) }
 
     /** Puts files in front of the current frame. */
-    fun insert(uris: List<Uri>) = add(uris) { draft, parts -> draft.insert(parts) }
+    fun insert(uris: List<Uri>) = add(uris) { draft, parts -> draft.insert(parts, parts.chapterMarkers()) }
 
     private fun add(uris: List<Uri>, change: (Draft, List<Segment>) -> Draft) {
         if (uris.isNotEmpty()) whileOpening {
@@ -372,7 +384,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             log.error("Opening a project", e)
             return say("This project file is damaged.")
         }
-        startWith(draft, Draft(Timeline.of(sources.map { it.whole() })), draft.takeIf { !unsaved }, file, project.export)
+        startWith(draft, asOpened(sources.map { it.whole() }), draft.takeIf { !unsaved }, file, project.export)
         if (file != null) remember(Recent(file.uri, file.name, isProject = true))
     }
 
@@ -566,6 +578,53 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 "Android lets this app read ${temporary.joinToString { it.name }} only for now. A saved project may ask you to locate it.",
             )
         }
+    }
+
+    // Subtitles
+
+    /** Null makes them follow the videos again. */
+    fun changeSubtitles(change: (List<SubtitleTrack>) -> List<SubtitleTrack>?) = edit { draft ->
+        draft.copy(subtitles = change(draft.subtitleTracks))
+    }
+
+    /** Adds this file to the video at the current frame. */
+    fun addSubtitles(uri: Uri) {
+        val video = state.value.draft?.run { timeline.sourceFrame(frame).source } ?: return
+        tryToAdd({ loader.displayName(uri) }) {
+            val (name, bytes) = loader.read(uri, SubtitleFile.MOST_BYTES)
+            val text = SubtitleFile.decode(bytes)
+            val file = SubtitleFile(name, text ?: SubtitleFile.decode(bytes, SubtitleFile.CODINGS.first().first))
+            withContext(Dispatchers.IO) { file.info }
+            if (text != null) add(file, video) else _state.update { it.copy(unreadSubtitles = UnreadSubtitles(name, bytes, video)) }
+        }
+    }
+
+    /** What the user chose for [EditorState.unreadSubtitles], or null not to add the file. */
+    fun answerCoding(coding: String?) {
+        val unread = state.value.unreadSubtitles ?: return
+        _state.update { it.copy(unreadSubtitles = null) }
+        if (coding != null) tryToAdd({ unread.name }) {
+            val file = SubtitleFile(unread.name, SubtitleFile.decode(unread.bytes, coding))
+            withContext(Dispatchers.IO) { file.info }
+            add(file, unread.video)
+        }
+    }
+
+    private fun tryToAdd(name: () -> String, work: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("Adding subtitles", e)
+                say("${name()} was not added. ${explain(e)}")
+            }
+        }
+    }
+
+    private fun add(file: SubtitleFile, video: Footage) = changeSubtitles { all ->
+        all + SubtitleTrack(SubtitlesFrom.Added(file, video), Languages.inFileName(file.name), isDefault = all.none { it.isDefault })
     }
 
     /** Raises or lowers this track so that its highest peak in the exported part is just below the limit. */

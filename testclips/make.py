@@ -32,7 +32,7 @@ p.add_argument("--check", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "images", "pairs", "refused", "samples", "sounds"):
+for folder in ("black", "images", "pairs", "refused", "samples", "sounds", "texts"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -224,13 +224,52 @@ clips["sounds/languages.mkv"] = VIDEO + beep(1000) + beep(2000) + beep(3000) + [
     "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a"] + x264(3) + AAC + [
     "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=ger", "-disposition:a:0", "0", "-disposition:a:1", "default",
     "-disposition:a:2", "0"]
+# What files say about themselves, with subtitles and chapters. Every word that a test must not find in a new file has "Secret" in it.
+CUES = [(k + 0.2, k + 0.8, f"Cue {k}") for k in range(6)]
+CUES.insert(3, (2.5, 3.6, "Long \u00fc \U0001f3ac"))
+
+
+def srt(cues):
+    def time(t):
+        return f"00:00:{int(t):02},{round(t % 1 * 1000):03}"
+    return "\n".join(f"{i}\n{time(a)} --> {time(b)}\n<i>{text}</i>\nsecond line\n" for i, (a, b, text) in enumerate(cues, 1))
+
+
+STYLED = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,10,10,10,1
+Style: Sign,Arial,40,&H0000FFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,2,1,8,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""" + "\n".join(f"Dialogue: 0,0:00:{a:05.2f},0:00:{b:05.2f},Sign,,0,0,0,,{{\\pos(320,60)}}{text}\\Nsecond line" for a, b, text in CUES) + "\n"
+CAFE = srt([(0.5, 1.5, "Caf\u00e9 \u201eZ\u00fcrich\u201c \u20ac")])
+FACTS = ";FFMETADATA1\ntitle=Secret title\nartist=Secret person\ncomment=Secret comment\ncreation_time=2021-02-03T04:05:06Z\nlocation=+12.9716+077.5946/\n" + \
+    "".join(f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={a}\nEND={b}\ntitle={t}\n" for a, b, t in ((0, 2000, "Beginning"), (2000, 4400, "Middle \u00fc"), (4400, 6000, "End")))
+texts = {
+    "texts/cues.srt": srt(CUES).encode(), "texts/styled.ass": STYLED.encode(), "texts/windows.srt": CAFE.encode("cp1252"),
+    "texts/utf16.srt": b"\xff\xfe" + CAFE.replace("\n", "\r\n").encode("utf-16-le"), "texts/facts.txt": FACTS.encode(),
+}
+SPOKEN = AV + ["-i", str(OUT / "texts/cues.srt"), "-i", str(OUT / "texts/styled.ass"), "-i", str(OUT / "texts/facts.txt"), "-map_metadata", "4", "-map_chapters", "4",
+               "-map", "0:v", "-map", "1:a", *x264(2), *AAC, "-metadata:s:a", "title=Secret track"]
+clips["described.mp4"] = SPOKEN + ["-map", "2:s", "-c:s", "mov_text", "-metadata:s:s", "language=ger", "-metadata:s:v", "handler_name=Secret maker"]
+clips["described.mov"] = SPOKEN + ["-timecode", "01:00:00:00", "-metadata", "make=Secret make", "-metadata", "model=Secret model"]
+clips["described.mkv"] = SPOKEN + [
+    "-map", "2:s", "-map", "3:s", "-c:s:0", "srt", "-c:s:1", "ass", "-metadata:s:s:0", "language=ger", "-metadata:s:s:1", "language=eng", "-metadata:s:s:1", "title=Secret signs",
+    "-metadata:s:v", "creation_time=2021-02-03T04:05:06Z", "-metadata", "GPSLatitude=12.97 Secret", "-attach", str(OUT / "texts/facts.txt"), "-metadata:s:t", "mimetype=text/plain",
+    "-metadata:s:t", "filename=Secret.txt"]
 # Made from other clips: a rotation flag, and an edit list that hides frames before the start.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
     "pairs/other_rotation.mp4": ["-display_rotation", "90", "-i", str(OUT / "pairs/h264_same.mp4"), "-c", "copy"],
     "editlist.mp4": ["-ss", "1.48", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
 }
-# Where the file is, its SHA-256, and options for reading it. Only the container is changed, by a copy.
+# Where the file is, its SHA-256, options for reading it, and more for writing. Only the container is changed, by a copy.
 WMAPRO = ("isom/vc1-wmapro.ism", "2e3b095a96514b1ea5d8df91120e72040423b05d59ebe945b90a4e043bbd93b9", [])
 RAW = ("vc1/SMM0005.rcv", "2de6e6efe960bb0d93b0bfc0229e0b3b1fcdca72eb4b3e290de5f24fafa456f9", ["-r", "25"])
 FIELDS = ("vc1/SA10143.vc1", "5d4a5dff66ca45f32331810fc7f845ab0600850a0ee97d05db32572bb588222e", ["-r", "25"])
@@ -239,6 +278,8 @@ samples = {
     "samples/vp6_alpha.flv": ("flash-vp6/300x180-Scr-f8-056alpha.flv", "7f4925da2a8fec9822c823ccf16794cc1a0aa7779c7d2f0d83e62ef0a8e054cb", []),
     "samples/vc1_wmapro.wmv": WMAPRO, "samples/vc1_wmapro.mkv": WMAPRO, "samples/wmv3.wmv": RAW, "samples/wmv3.mkv": RAW,
     "samples/vc1_fields.mkv": FIELDS,
+    "picture_subtitles.mkv": ("sub/pgs_sub.sup", "ce6d8ed89cf557e34b90d49c5ce955731935c485b93892f69ab276cfe0c36c27", ["-i", str(OUT / "h264_bf.mp4")],
+                              ["-map", "0", "-map", "1", "-t", "6"]),
 }
 # Image sequences of 30 pictures each, 0 to 29, one kind in a folder.
 NUMBERS = lavfi(f"testsrc2=s=640x360:r=25:d=1.2,{marks(640, 360)}")
@@ -260,7 +301,7 @@ pictures += [f"images/mixed_{ext}/img_{i:03}.{ext}" for ext in ("png", "jpg") fo
 
 if args.check:
     made = Path(__file__).stat().st_mtime
-    names = [*clips, *derived, *samples, *pictures]
+    names = [*clips, *derived, *samples, *pictures, *texts]
     bad = [f"missing {n}" for n in names if not (OUT / n).exists()]
     bad += [f"old {n}" for n in names if (OUT / n).exists() and (OUT / n).stat().st_mtime < made]
     # The tests use every file in the folder, also one that this script no longer makes.
@@ -279,7 +320,7 @@ def make(item):
 
 
 def fetch(item):
-    name, (path, digest, opts) = item
+    name, (path, digest, opts, *more) = item
     try:
         with urllib.request.urlopen(f"https://fate-suite.ffmpeg.org/{path}", timeout=60) as answer:
             data = answer.read()
@@ -292,7 +333,7 @@ def fetch(item):
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / Path(path).name
         file.write_bytes(data)
-        return make((name, [*opts, "-i", str(file), "-c", "copy"]))
+        return make((name, [*opts, "-i", str(file), "-c", "copy", *sum(more, [])]))
 
 
 def with_direction(data, direction):
@@ -317,6 +358,8 @@ def draw(item):
 
 
 ok = True
+for name, data in texts.items():
+    (OUT / name).write_bytes(data)
 for batch in (clips, derived):
     with ThreadPoolExecutor(args.jobs) as pool:
         ok &= all(list(pool.map(make, [i for i in batch.items() if args.filter in i[0]])))

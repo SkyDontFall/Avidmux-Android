@@ -18,7 +18,7 @@ class FakeFootage(
 
     companion object {
         fun info(width: Int = 640, codec: String = "h264", audio: Int = 1) = VideoInfo(
-            "mov,mp4", codec, width, 360, 0, 1.0, 8, "bt709", 1_000_000, 0, 0,
+            "mov,mp4", codec, width, 360, 0, 1.0, 8, "bt709", 1_000_000, 0,
             List(audio) { AudioTrack("aac", 2, 48000, "") },
         )
     }

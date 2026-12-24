@@ -24,18 +24,38 @@ data class Markers(val start: Int, val end: Int) {
 /** A frame of the edit with a name. It stays with its frame, and goes away with it. */
 data class NamedMarker(val frame: Int, val name: String)
 
+/** The chapters of these parts, which are played one after the other, as named markers. */
+fun List<Segment>.chapterMarkers(): List<NamedMarker> {
+    val whole = Timeline.of(this)
+    var before = 0
+    return flatMap { part ->
+        val index = part.source.index
+        val first = before - part.frames.first
+        before += part.frames.count()
+        part.source.info.chapters.mapIndexedNotNull { i, chapter ->
+            // Files round these times, so that one can be just before its frame.
+            val frame = index.frameAt((chapter.startUs + 1000).coerceAtLeast(0))
+            // An unnamed one at the start only fills the time up to the first one.
+            val name = chapter.name.replace('\n', ' ').trim().ifEmpty { if (i == 0 && frame == 0) return@mapIndexedNotNull null else "Chapter ${i + 1}" }
+            NamedMarker(first + frame, name).takeIf { frame in part.frames && chapter.startUs < index.durationUs }
+        }.distinctBy { it.frame }
+    }.filter { it.frame in whole.all }
+}
+
 /** Whether an edit with this many frames can have these: at most one for each frame, in order, and each with a name. */
 internal fun List<NamedMarker>.fit(frames: Long): Boolean =
     all { it.frame in 0..<frames && it.name.isNotBlank() } && zipWithNext().all { (a, b) -> a.frame < b.frame }
 
 /**
  * What the user sees while editing: the timeline, the markers, the current frame, the audio tracks of the result and
- * the named markers. While the user has not changed the audio tracks, [sound] is null and they follow the main video.
+ * the named markers. While the user has not changed the audio tracks, [sound] is null and they follow the main video, and
+ * while [subtitles] is null, the result has all that the videos have.
  * Never changes; every operation returns a new one.
  */
 data class Draft(
     val timeline: Timeline, val markers: Markers = Markers(0, timeline.frameCount), val frame: Int = 0,
     val sound: List<SoundTrack>? = null, val named: List<NamedMarker> = emptyList(),
+    val subtitles: List<SubtitleTrack>? = null,
 ) {
     init {
         require(frame in timeline.all && markers.end <= timeline.frameCount) { "bad frame $frame or $markers" }
@@ -43,7 +63,17 @@ data class Draft(
     }
 
     /** Whether both hold the same work, wherever the two markers and the current frame are. */
-    fun sameEdit(other: Draft?): Boolean = timeline == other?.timeline && sound == other.sound && named == other.named
+    fun sameEdit(other: Draft?): Boolean = timeline == other?.timeline && sound == other.sound && named == other.named && subtitles == other.subtitles
+
+    /** The subtitle tracks of the result. */
+    val subtitleTracks: List<SubtitleTrack> get() = subtitles ?: SubtitleTrack.allOf(timeline.segments)
+
+    /** With the subtitle tracks changed. */
+    fun withSubtitles(change: (List<SubtitleTrack>) -> List<SubtitleTrack>): Draft {
+        val before = subtitleTracks
+        val after = change(before)
+        return if (after == before) this else copy(subtitles = after)
+    }
 
     /** The audio tracks of the result. Empty means no sound. */
     fun soundTracks(main: Footage): List<SoundTrack> =
@@ -64,6 +94,12 @@ data class Draft(
     val exportFrames: IntRange get() = if (markers.isEmpty) timeline.all else markers.frames
     val exportSegments: List<Segment> get() = timeline.slice(exportFrames)
     val exportStartUs: Long get() = timeline.startUs(exportFrames.first)
+
+    /** The named markers in what an export holds, as chapters. With a [plan], its times count. */
+    fun exportChapters(plan: CopyPlan? = null): List<Chapter> = named.filter { it.frame in exportFrames }.mapNotNull {
+        val at = if (plan == null) timeline.startUs(it.frame) - exportStartUs else plan.placeOf(it.frame - exportFrames.first)
+        at?.let { us -> Chapter(us, it.name) }
+    }.distinctBy { it.startUs }
 
     /** The added audio files in use. */
     val addedSounds: List<AddedSound> get() = sound.orEmpty().mapNotNull { (it.from as? SoundFrom.Added)?.file }.distinct()
@@ -93,7 +129,7 @@ data class Draft(
                     it > gone.last -> it - gone.count()
                     else -> null
                 }
-            })
+            }, subtitles = subtitles)
         }
     }
 
@@ -103,17 +139,17 @@ data class Draft(
         if (kept.isEmpty()) return null
         return Draft(
             Timeline.of(markedSegments), frame = frame.coerceIn(kept) - kept.first, sound = sound,
-            named = named.moved { if (it in kept) it - kept.first else null },
+            named = named.moved { if (it in kept) it - kept.first else null }, subtitles = subtitles,
         )
     }
 
-    /** With [parts] in front of the current frame, which moves to the first inserted one. */
-    fun insert(parts: List<Segment>): Draft = insertAt(frame, parts)
+    /** With [parts], which have these [names], in front of the current frame, which moves to the first inserted one. */
+    fun insert(parts: List<Segment>, names: List<NamedMarker> = emptyList()): Draft = insertAt(frame, parts, names)
 
-    /** With [parts] after the end. Stays at the current frame. */
-    fun append(parts: List<Segment>): Draft = insertAt(timeline.frameCount, parts).copy(frame = frame)
+    /** With [parts], which have these [names], after the end. Stays at the current frame. */
+    fun append(parts: List<Segment>, names: List<NamedMarker> = emptyList()): Draft = insertAt(timeline.frameCount, parts, names).copy(frame = frame)
 
-    private fun insertAt(at: Int, parts: List<Segment>): Draft {
+    private fun insertAt(at: Int, parts: List<Segment>, names: List<NamedMarker>): Draft {
         val result = timeline.withInserted(parts, at)
         val added = result.frameCount - timeline.frameCount
         val marks = when {
@@ -122,7 +158,8 @@ data class Draft(
             at < markers.end -> Markers(markers.start, markers.end + added)
             else -> markers
         }
-        return Draft(result, marks, at, sound, named.moved { if (it < at) it else it + added })
+        val all = named.moved { if (it < at) it else it + added } + names.map { it.copy(frame = it.frame + at) }
+        return Draft(result, marks, at, sound, all.sortedBy { it.frame }, subtitles)
     }
 
     /** With the current segment moved this many places later, or earlier if negative. Null if it cannot. */
@@ -147,7 +184,7 @@ data class Draft(
             return if (without >= first) without + moving.count() else without
         }
         val rest = timeline.without(moving)!! // there is something at that place
-        return Draft(rest.withInserted(timeline.slice(moving), first), frame = moved(frame), sound = sound, named = named.moved(::moved))
+        return Draft(rest.withInserted(timeline.slice(moving), first), frame = moved(frame), sound = sound, named = named.moved(::moved), subtitles = subtitles)
     }
 
     /** At the frames that [to] says, without those where it says null. */

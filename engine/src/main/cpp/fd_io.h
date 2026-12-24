@@ -56,9 +56,9 @@ public:
     /** Bytes the app may still write to this file's storage, or -1 if unknown. */
     int64_t freeSpace() const;
 
-private:
     int readFrom(int64_t at, uint8_t* buf, int size) override;
     int writeTo(int64_t at, const uint8_t* buf, int size) override;
 
+private:
     int fd_;
 };

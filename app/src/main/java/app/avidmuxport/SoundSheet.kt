@@ -350,7 +350,7 @@ private fun <T : Any> NumberSetting(name: String, unit: String, now: String, hin
 
 /** A button that shows the current choice and opens a menu with all of them. */
 @Composable
-private fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
         FilledTonalButton({ menu = true }, if (modifier == Modifier) Modifier else Modifier.fillMaxWidth()) { Text(now) }

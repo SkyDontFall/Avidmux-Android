@@ -14,6 +14,11 @@ static bool isMpegFamily(AVCodecID id) {
     return id == AV_CODEC_ID_MPEG4 || id == AV_CODEC_ID_MPEG1VIDEO || id == AV_CODEC_ID_MPEG2VIDEO || id == AV_CODEC_ID_VC1 || id == AV_CODEC_ID_WMV3;
 }
 
+int64_t playerStart(const Source& s) {
+    const AVFormatContext* ctx = s.format().ctx.get();
+    return !strncmp(ctx->iformat->name, "mpeg", 4) && ctx->start_time != AV_NOPTS_VALUE ? ctx->start_time : 0;
+}
+
 BsfPtr openUnpacker(const AVStream* st) {
     AVBSFContext* bsf = nullptr;
     check(av_bsf_alloc(av_bsf_get_by_name("mpeg4_unpack_bframes"), &bsf), "MPEG-4 unpacker");
@@ -258,8 +263,10 @@ void Source::readPackets(const Progress& progress) {
     Format f = open();
     AVStream* st = f.videoStream();
     const AVCodecParameters* par = st->codecpar;
+    std::map<int, std::shared_ptr<TextTrack>> texts;  // by stream
     for (unsigned i = 0; i < f.ctx->nb_streams; i++)
-        if (int(i) != f.video) f.ctx->streams[i]->discard = AVDISCARD_ALL;
+        if (TextTrack::isText(f.ctx->streams[i])) texts[int(i)] = std::make_shared<TextTrack>(f.ctx->streams[i]);
+        else if (int(i) != f.video) f.ctx->streams[i]->discard = AVDISCARD_ALL;
 
     const bool nalCodec = par->codec_id == AV_CODEC_ID_H264 || par->codec_id == AV_CODEC_ID_HEVC;
     const int lengthSize = nalLengthSize(par);
@@ -296,6 +303,7 @@ void Source::readPackets(const Progress& progress) {
         }
         if (n % 256 == 0) report(progress, std::min(1.0, avio_tell(f.ctx->pb) / fileSize));
         if (pkt->stream_index != f.video) {
+            if (auto t = texts.find(pkt->stream_index); t != texts.end()) t->second->add(f.ctx->streams[pkt->stream_index], pkt.get());
             av_packet_unref(pkt.get());
             continue;
         }
@@ -343,6 +351,10 @@ void Source::readPackets(const Progress& progress) {
         av_packet_unref(pkt.get());
     }
     if (packets_.empty()) throw Error("This file contains no video frames.");
+    for (auto& [stream, text] : texts) {
+        text->finish();
+        texts_.push_back(text);
+    }
     orderFrames(order);
     report(progress, 1);
 }

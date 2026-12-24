@@ -508,6 +508,10 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
         IconAction(R.drawable.ic_paste, "Paste before this frame", pasteable) { model.paste() }
         IconAction(R.drawable.ic_delete, "Delete marked part", marked) { model.deleteMarked() }
         var more by remember { mutableStateOf(false) }
+        var about by remember { mutableStateOf<OpenVideo?>(null) }
+        about?.let { InfoSheet(it) { about = null } }
+        var subtitles by remember { mutableStateOf(false) }
+        if (subtitles) SubtitleSheet(state, draft, model) { subtitles = false }
         Box {
             IconAction(R.drawable.ic_more, "More") { more = true }
             DropdownMenu(more, onDismissRequest = { more = false }) {
@@ -527,6 +531,11 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
                 item("Zoom out", !zoom.view.isWhole, stays = true) { zoom.out(draft) }
                 val saved by model.lastSaved.collectAsStateWithLifecycle()
                 val context = LocalContext.current
+                item("Subtitles…") { model.pause(); subtitles = true }
+                item("About this video") {
+                    model.pause()
+                    about = state.videos[draft.timeline.sourceFrame(draft.frame).source]
+                }
                 item("Open the last saved file", saved != null) { saved?.let { if (!context.view(it)) model.cannotView(it) } }
                 @Composable
                 fun choice(label: String, on: Boolean, change: (Settings) -> Settings) = DropdownMenuItem(

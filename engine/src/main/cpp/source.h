@@ -8,6 +8,7 @@
 #include "common.h"
 #include "fd_io.h"
 #include "images.h"
+#include "subtitles.h"
 
 /** One video packet, in decode order. Times are in the video stream's time base. */
 struct PacketEntry {
@@ -116,6 +117,8 @@ public:
     bool setsChange() const { return sets_.size() > 1; }
     /** The pictures that this video is made of, or null for a usual video. */
     const Images* images() const { return images_.get(); }
+    /** The subtitles made of text, in the order of the file. */
+    const std::vector<std::shared_ptr<const TextTrack>>& texts() const { return texts_; }
     bool unpackBFrames() const { return unpackBFrames_; }
     /** Whether packets are found by their place in the file, as such files have no index. */
     bool byteSeek() const { return byteSeek_; }
@@ -134,6 +137,7 @@ private:
     mutable std::mutex extentsLock_;
     mutable std::unordered_map<int, Extent> extents_;
     std::shared_ptr<const Images> images_;
+    std::vector<std::shared_ptr<const TextTrack>> texts_;
     ParamsPtr videoParams_;
     bool unpackBFrames_ = false, byteSeek_ = false;
     std::vector<PacketEntry> packets_;
@@ -141,6 +145,12 @@ private:
     std::vector<std::pair<int, std::vector<std::string>>> sets_;  // from which packet on they apply
     std::unordered_map<int64_t, int> packetAt_;  // file position -> first packet index
 };
+
+/**
+ * What players count as time 0, in microseconds on the file's clock: transport and program streams start at their first
+ * time stamp, others at 0.
+ */
+int64_t playerStart(const Source& source);
 
 /** Reads packets of a Source from any point, keeping track of which indexed packet each one is. */
 class PacketReader {

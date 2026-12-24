@@ -224,13 +224,14 @@ Target targetFor(const Source& main, Container container) {
 class Job {
 public:
     Job(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-        Container container, int fd, const Progress& progress, const Look& look)
-        : segments_(segments), main_(main), tracks_(tracks), start_(start), look_(look), canvas_(canvasFor(main, container)),
+        Container container, int fd, const Progress& progress, const Look& look, const Extras& extras)
+        : segments_(segments), main_(main), tracks_(tracks), start_(start), look_(look), extras_(extras), canvas_(canvasFor(main, container)),
           out_(fd, container, 0.05, progress) {
         if (auto problem = encodeProblem(container); !problem.empty()) throw Error(problem);
         for (auto& s : segments)
             if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount())
                 throw Error("The range is not valid.");
+        out_.add(extras, Layout::of(segments, NANO, start).length);
     }
 
     /** Returns the number of clipped samples. */
@@ -242,8 +243,9 @@ public:
         }
         for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last);
         out_.requireSpace(static_cast<int64_t>(video_->bit_rate / 8. * total_));
-        sound_ = std::make_unique<SoundTracks>(out_, tracks_, Layout::of(segments_, timeBase_, start_));
-        copyMetadata(mux(), main_.format().ctx.get());
+        const Layout layout = Layout::of(segments_, timeBase_, start_);
+        sound_ = std::make_unique<SoundTracks>(out_, tracks_, layout);
+        texts_ = std::make_unique<SubtitleTracks>(out_, extras_.subtitles, layout, video_->width, video_->height);
         out_.start();
 
         for (auto& s : segments_) segment(s);
@@ -252,6 +254,7 @@ public:
             throw Error("The phone's video encoder returned " + std::to_string(written_) + " of " +
                         std::to_string(sent_) + " frames, so the result would not be exact.");
         sound_->finish();
+        texts_->finish();
         out_.finish();
         return sound_->clipped();
     }
@@ -348,8 +351,7 @@ private:
         if (!hasHeader(out_.container()) && out_.container() != Container::Ts) out_.filter(videoStream_, "dump_extra");
         if (!look_.isPlain()) applyLook(videoStream_, look_);
         videoStream_->avg_frame_rate = video_->framerate;
-        av_dict_copy(&videoStream_->metadata, main_.video()->metadata, 0);
-        av_dict_set(&videoStream_->metadata, "encoder", nullptr, 0);
+        out_.nameLike(videoStream_, main_.video());
     }
 
     /** Phone encoders write color tags of their own choosing when the source has none; put the real ones back. */
@@ -394,6 +396,7 @@ private:
             sent_++;
             send(f.get());
             sound_->writeUntil(av_rescale_q(clock_, timeBase_, NANO));
+            texts_->writeUntil(av_rescale_q(clock_, timeBase_, NANO));
             out_.report(clock_ * av_q2d(timeBase_) / total_);
         }
     }
@@ -430,9 +433,11 @@ private:
     const std::vector<SoundTrack>& tracks_;
     const int64_t start_;
     const Look look_;
+    const Extras& extras_;
     const Canvas canvas_;
     Output out_;
     std::unique_ptr<SoundTracks> sound_;
+    std::unique_ptr<SubtitleTracks> texts_;
     CodecPtr video_;
     BsfPtr tagger_;
     bool tenBit_ = false;
@@ -493,6 +498,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
 }
 
 int64_t reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
-                         int64_t start, Container container, int outFd, const Progress& progress, const Look& look) {
-    return Job(main, segments, tracks, start, container, outFd, progress, look).run();
+                         int64_t start, Container container, int outFd, const Progress& progress, const Look& look,
+                         const Extras& extras) {
+    return Job(main, segments, tracks, start, container, outFd, progress, look, extras).run();
 }

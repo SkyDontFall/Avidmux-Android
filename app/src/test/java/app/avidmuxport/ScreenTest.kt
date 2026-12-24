@@ -104,6 +104,7 @@ abstract class ScreenTest {
     /** Jumps with the "Go to…" panel, which stays open. */
     protected fun goTo(place: String) {
         if (screen.onAllNodesWithContentDescription("Close").fetchSemanticsNodes().isEmpty()) choose("Go to…")
+        closePlayProblem()
         screen.onNodeWithText(place).performScrollTo().performClick()
         screen.waitForIdle()
     }

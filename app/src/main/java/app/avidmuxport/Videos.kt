@@ -10,6 +10,7 @@ import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.Progress
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.VideoSource
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -54,6 +55,21 @@ class VideoLoader(private val context: Context) {
             }
             Opened(name, uri, file.statSize, !lasting, source).also(opened)
         } ?: throw EngineException("The file could not be opened.")
+    }
+
+    /** Name and content of a file that is not to be larger than [most] bytes. */
+    suspend fun read(uri: Uri, most: Int): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
+        val content = ByteArrayOutputStream()
+        val part = ByteArray(1 shl 16)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            while (true) {
+                val count = input.read(part)
+                if (count < 0) break
+                content.write(part, 0, count)
+                if (content.size() > most) throw EngineException("It is too large.")
+            }
+        } ?: throw EngineException("The file could not be opened.")
+        displayName(uri) to content.toByteArray()
     }
 
     /** Only files the user picked can be opened again after a restart; shared ones usually cannot. */

@@ -26,6 +26,18 @@ data class Look(val turn: Int = 0, val wide: Int = 0, val high: Int = 0) {
     }
 }
 
+/**
+ * What goes into a new file beside picture and sound, as far as its type can hold it: what the main video says about
+ * itself without the facts in [leaveOut], [chapters], whose times count from the start of the new file, and [subtitles],
+ * where null stands for all that the videos have.
+ */
+data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter> = emptyList(), val subtitles: List<SubtitleTrack>? = null) {
+    companion object {
+        /** What new files do not tell unless the user wants it. */
+        val PRIVATE = setOf(Fact.Place)
+    }
+}
+
 /** A run of frames, first and last included. */
 data class Segment(val source: Footage, val frames: IntRange) {
     init {
@@ -44,6 +56,7 @@ data class Segment(val source: Footage, val frames: IntRange) {
 data class Edit(
     val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Converted,
     val tracks: List<SoundTrack>? = null, val startUs: Long = 0, val look: Look = Look(),
+    val extras: Extras = Extras(),
 ) {
     init {
         require(segments.any { it.source == main })
@@ -237,14 +250,25 @@ object Exporter {
      */
     fun export(edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null): ExportReport =
         write(edit, planSound(edit, container), progress) { flat, rest ->
+            val tags = edit.main.info.tagsFor(container, edit.extras.leaveOut).flatMap { listOf(it.key, it.value) }.toTypedArray()
+            val names = Fact.Title !in edit.extras.leaveOut
+            val chapters = edit.extras.chapters.takeIf { container.storesChapters }.orEmpty()
+            val starts = LongArray(chapters.size) { chapters[it].startUs * 1000 }
+            val titles = Array(chapters.size) { chapters[it].name }
+            val texts = if (container.storesSubtitles) (edit.extras.subtitles ?: SubtitleTrack.allOf(edit.segments)).kept(edit.segments, edit.extras.leaveOut) else emptyList()
+            val videos = LongArray(texts.size) { ((texts[it].from as? SubtitlesFrom.Added)?.video as VideoSource?)?.handle ?: 0 }
+            val numbers = texts.flatMap { listOf((it.from as? SubtitlesFrom.Videos)?.track ?: 0, if (it.isDefault) 1 else 0) }.toIntArray()
+            val words = texts.flatMap { listOf(it.language, it.name, (it.from as? SubtitlesFrom.Added)?.file?.text.orEmpty()) }.toTypedArray()
             flat.run {
                 when (edit.mode) {
                     ExportMode.Copy -> Native.exportCopy(
                         sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
+                        tags, names, starts, titles, videos, numbers, words,
                         container.ordinal, output.fd, rest,
                     )
                     ExportMode.Reencode -> Native.exportReencode(
                         edit.main.handle, sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
+                        tags, names, starts, titles, videos, numbers, words,
                         container.ordinal, output.fd, rest,
                     )
                 }

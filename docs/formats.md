@@ -149,6 +149,26 @@ MPG files are therefore only for copies of MPEG-1 and MPEG-2 video. The app cann
 "copied" means that sound which is already like that can stay as it is, but is not offered to convert to. FLV files hold one audio track. Many phones have no AC3
 decoder, for which the app warns. More details are in [phase-3-checks.md](phase-3-checks.md).
 
+### Subtitles, chapters and what a file says about itself
+
+| | MP4 | MOV | MKV | TS | MPG, FLV, raw |
+|---|---|---|---|---|---|
+| Text subtitles (SRT, ASS, WebVTT, MP4 text) | words, bold and italic | the same | all of ASS, with its fonts; the others as SRT | no | no |
+| Subtitles as pictures (DVD, Blu-ray, DVB) | no | no | no | no | no |
+| Chapters | yes | yes | yes | no | no |
+| Place, title, comment, people | yes | yes | yes | title only | FLV only |
+| Date and time | yes | yes | yes | no | no |
+| Make and model of the camera | no | yes | yes | no | FLV only |
+
+- Subtitles and chapters follow the cuts. Text that goes on across a cut stays one text if nothing is missing there.
+- In files that the user adds, SRT and ASS are read, in every kind of Unicode or in one of 15 older codings, for which the app asks.
+- Joined videos keep the look of ASS subtitles only if all have the same styles. If not, the words are kept.
+- MP4 and MOV files get an unnamed chapter at the start if the first one starts later, as they cannot say that.
+- Subtitles as pictures, data tracks, attached files and further video tracks are named before the export and left out.
+- **The place** is left out unless the user turns it on. That is also true for subtitles in which a drone or a dashboard camera wrote it. A copy keeps
+  the compressed picture as it is, so whatever a camera hides in the picture stream itself stays there. Re-encoding removes that.
+- The app stores nothing about the phone or the user in a new file.
+
 ### Pictures and moving pictures
 
 | PNG, JPEG frames | GIF | Animated WebP | Contact sheet |

@@ -30,6 +30,13 @@ object Languages {
         return all.find { it.code == usual }?.name ?: code
     }
 
+    /** What files like "film.en.srt" say about their language, if they do. */
+    fun inFileName(name: String): String {
+        val word = name.substringBeforeLast('.').substringAfterLast('.', "").lowercase()
+        val code = if (word.length == 2) runCatching { Locale.forLanguageTag(word).isO3Language }.getOrDefault("") else OTHER_CODES[word] ?: word
+        return all.find { it.code == code || it.name.lowercase() == word }?.code ?: SoundTrack.UNKNOWN_LANGUAGE
+    }
+
     /** Those whose name or code contains the text. */
     fun search(text: String): List<Language> {
         val wanted = text.trim().lowercase()

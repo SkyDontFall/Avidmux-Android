@@ -69,15 +69,14 @@ static AVStream* addVideo(Output& out, const Source& like, AVRational timeBase, 
     // The file and the video may say different things. Players follow the file.
     to->sample_aspect_ratio = par->sample_aspect_ratio = pixelAspect(like);
     to->disposition = from->disposition;
-    av_dict_copy(&to->metadata, from->metadata, 0);
-    av_dict_set(&to->metadata, "encoder", nullptr, 0);
+    out.nameLike(to, from);
     // What a decoder must know first is in the header of other files, but here in the video.
     if (!hasHeader(out.container()) && par->codec_id == AV_CODEC_ID_MPEG4 && par->extradata_size) out.filter(to, "dump_extra");
     return to;
 }
 
 int64_t copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-                     Container container, int outFd, const Progress& progress, const Look& look) {
+                     Container container, int outFd, const Progress& progress, const Look& look, const Extras& extras) {
     if (segments.empty()) throw Error("There is nothing to export.");
     const Source& first = *segments[0].source;
     bool setsInStream = false;
@@ -104,11 +103,12 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
 
     Output out(outFd, container, 0.4, progress);
     out.requireSpace(bytes);
-    copyMetadata(out.mux(), first.format().ctx.get());
+    out.add(extras, layout.length);
     // Before the sound: some players expect that.
     AVStream* to = addVideo(out, first, base, setsInStream);
     if (!look.isPlain()) applyLook(to, look);
     SoundTracks sound(out, tracks, layout);
+    SubtitleTracks texts(out, extras.subtitles, layout, to->codecpar->width, to->codecpar->height);
     out.start();
 
     const AVCodecID codec = first.videoParams()->codec_id;
@@ -153,6 +153,7 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
             pkt->pos = -1;
             out.write(pkt.get());
             sound.writeUntil(av_rescale_q(dts, base, NANO));
+            texts.writeUntil(av_rescale_q(dts, base, NANO));
             out.report(av_rescale_q(std::max<int64_t>(0, dts), base, NANO) / double(layout.length));
         }
         av_packet_unref(pkt.get());
@@ -160,6 +161,7 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
         offset += lengthOf(seg);
     }
     sound.finish();
+    texts.finish();
     out.finish();
     return sound.clipped();
 }

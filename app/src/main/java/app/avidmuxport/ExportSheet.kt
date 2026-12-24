@@ -53,6 +53,7 @@ import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
+import app.avidmuxport.engine.Extras
 import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.MovedCut
 import app.avidmuxport.engine.PlannedTrack
@@ -60,6 +61,7 @@ import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Sound
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
+import app.avidmuxport.engine.storesChapters
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,11 @@ fun ExportSheet(
     val info = main.source.info
     val container = state.export.container ?: Container.defaultFor(info)
     val look = if (container.storesLook) state.export.look else Look()
+    val names = remember(draft) { draft.exportChapters().size }
+    /** With a [plan], for a copy that moves cuts. */
+    fun extras(plan: CopyPlan? = null) = Extras(
+        state.export.leaveOut, if (state.export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles,
+    )
     OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
         if (container.isRaw) Text(rawLimits(segments), style = MaterialTheme.typography.bodyMedium)
         LookSettings(state.export.look, container, state.picture) { onChoose(state.export.copy(look = it)) }
@@ -96,7 +103,15 @@ fun ExportSheet(
         )
         // Another app can send a video while this is open.
         key(state.main) { NameField(state.exportName!!) { onChoose(state.export.copy(name = it)) } }
-        CopyChoice(state, draft, segments, main, container, look, { onExport(it, container) }, onGoTo)
+        val texts = remember(draft) { draft.subtitleTracks.flatMap { it.infoIn(segments.map { s -> s.source }.distinct()).values } }
+        FactSettings(info, container, texts, state.export.leaveOut) { onChoose(state.export.copy(leaveOut = it)) }
+        if (names > 0 && !container.isRaw) SwitchRow(
+            "Save named markers as chapters", if (names == 1) "1 chapter" else "$names chapters",
+            if (container.storesChapters) null else "${container.label} files cannot hold chapters.",
+            state.export.chapters && container.storesChapters, container.storesChapters,
+        ) { onChoose(state.export.copy(chapters = it)) }
+        SubtitlePlan(draft, segments, container, state.export.leaveOut)
+        CopyChoice(state, draft, segments, main, container, look, { edit, plan -> onExport(edit.copy(extras = extras(plan)), container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
@@ -107,7 +122,7 @@ fun ExportSheet(
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
-            onExport = { onExport(it, container) },
+            onExport = { onExport(it.copy(extras = extras()), container) },
         ) {
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
@@ -175,7 +190,7 @@ private fun AndroidWarning(container: Container, video: String, sound: List<Plan
 @Composable
 private fun CopyChoice(
     state: EditorState, draft: Draft, segments: List<Segment>, main: OpenVideo, container: Container, look: Look,
-    onExport: (Edit) -> Unit, onGoTo: (Int) -> Unit,
+    onExport: (Edit, CopyPlan) -> Unit, onGoTo: (Int) -> Unit,
 ) {
     val plan = remember(segments) { CopyPlan.of(segments) }
     val edit = remember(draft, plan, look) {
@@ -210,7 +225,7 @@ private fun CopyChoice(
             1 -> "Move 1 cut and export"
             else -> "Move ${moves.size} cuts and export"
         },
-        onClick = { edit?.let(onExport) },
+        onClick = { if (edit != null) onExport(edit, plan!!) },
     ) {
         if (plan == null) return@Choice
         if (moves.isEmpty()) Text("All cuts are clean and stay where they are.", style = MaterialTheme.typography.bodyMedium)
@@ -286,10 +301,7 @@ private fun OptionsSheet(
 ) = Sheet(title, onDismiss) {
     Text("File type")
     Chips(Container.entries, container, { it.label }, onContainer)
-    if (info.otherTracks > 0) Text(
-        "Subtitles and other extra tracks in this file will not be exported.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    leftOutText(info.others)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     choices()
 }
 
@@ -334,7 +346,7 @@ fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Un
     }
 
 @Composable
-private fun Warning(text: String) =
+fun Warning(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 
 /** What raw streams of these segments lack. */

@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.net.Uri
 import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.filterToOne
@@ -23,6 +24,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.Player
 import androidx.test.espresso.IdlingPolicies
 import java.io.File
 import java.time.Duration
@@ -86,9 +88,13 @@ abstract class ScreenTest {
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    protected fun open(vararg names: String) {
-        model.open(names.map(host::clip))
+    protected fun open(vararg names: String) = open(*names.map(host::clip).toTypedArray())
+
+    protected fun open(vararg files: Uri) {
+        model.open(files.toList())
         waitFor("opened") { state.opening == null && state.draft != null }
+        // On a slow computer, the message about playing could otherwise come between closing it and a click, and take the click.
+        waitFor("player") { state.playbackProblem != null || model.player.playbackState == Player.STATE_READY }
     }
 
     protected fun press(label: String) {

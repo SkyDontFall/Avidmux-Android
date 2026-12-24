@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -24,8 +27,14 @@ class ExportingTest : ScreenTest() {
         repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
     }
 
+    /** Waits until the sheet has found out that this is possible. */
+    private fun ready(button: String): SemanticsNodeInteraction {
+        waitFor("ready: $button") { screen.onAllNodes(hasText(button) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        return screen.onNodeWithText(button)
+    }
+
     private fun export(button: String): VideoSource {
-        screen.onNodeWithText(button).performScrollTo().assertIsEnabled().performClick()
+        ready(button).performScrollTo().performClick()
         waitFor("exported") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
         val result = model.exportState.value
         assertTrue("$result", result is ExportState.Saved)
@@ -126,16 +135,15 @@ class ExportingTest : ScreenTest() {
 
     /** Opens a video of which only this share is left afterwards, as if its storage had failed. */
     private fun openAndShorten(share: Double, before: () -> Unit) {
-        model.open(listOf(host.document("mine.mp4", "h264_bf.mp4")))
-        waitFor("opened") { state.opening == null && state.draft != null }
+        open(host.document("mine.mp4", "h264_bf.mp4"))
         before()
         RandomAccessFile(File(host.documents, "mine.mp4"), "rw").use { it.setLength((it.length() * share).toLong()) }
     }
 
     @Test
     fun aVideoThatCanNoLongerBeReadIsNotExported() {
-        openAndShorten(0.7) { openSheet() }
-        screen.onNodeWithText("Export without re-encoding").performScrollTo().assertIsEnabled().performClick()
+        openAndShorten(0.7) { openSheet(); ready("Export without re-encoding") }
+        ready("Export without re-encoding").performScrollTo().performClick()
         waitFor("stopped") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
         val result = model.exportState.value
         assertTrue("$result", result is ExportState.Failed && "could not be read to its end" in result.message)
@@ -148,7 +156,9 @@ class ExportingTest : ScreenTest() {
         openSheet()
         picture("unreadable")
         // Both ways to export a video. Copying a single part would read its file only when it is exported.
-        waitFor("message") { screen.onAllNodesWithText("could not be read to its end", substring = true).fetchSemanticsNodes().size == 2 }
+        // The preview behind the sheet says it too if its frame was not decoded before.
+        val inSheet = hasText("could not be read to its end", substring = true) and hasAnySibling(hasText("Lossless") or hasText("Frame-exact"))
+        waitFor("message") { screen.onAllNodes(inSheet).fetchSemanticsNodes().size == 2 }
         screen.onNodeWithText("Move 2 cuts and export").assertIsNotEnabled()
         screen.onNodeWithText("Re-encode and export").assertIsNotEnabled()
     }

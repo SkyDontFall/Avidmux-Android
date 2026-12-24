@@ -271,4 +271,13 @@ class EditingTest : ScreenTest() {
         waitFor("stopped") { state.searching == null }
         assertEquals(101, draft.frame)
     }
+
+    /** ExoPlayer does not even list a picture in one of these formats, and would play the sound alone. */
+    @Test
+    fun aPictureThatThePlayerDoesNotKnowIsSaid() {
+        for (name in listOf("prores.mov", "mpeg2.mov", "dnxhr.mkv", "mpeg1.mpg")) {
+            open(name)
+            screen.onNodeWithText("This phone cannot play $name", substring = true).assertExists()
+        }
+    }
 }

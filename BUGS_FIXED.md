@@ -292,6 +292,17 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Test:** `encoder_test` (`unnamed_colors`), `CompareTest.bothShowTheSameFrameAtTheSamePlace`, `EncoderTest.colorsThatNoOneNamesStayTheSame` (P).
   All failed before the fix
 
+### 26. Some videos play without a picture and the app does not say why
+
+- **Status:** fixed. In all versions before 0.4.0
+- **Requirement:** If the phone cannot play a video, the app says so, and editing still works with still pictures.
+- **Steps:** Open a ProRes, DNxHR or MJPEG video in MOV or MKV, MPEG-2 in MOV or AVI, or MPEG-1 in MPG. Press "Play".
+- **Expected:** "This phone cannot play …".
+- **Actual:** Only the sound plays. The picture stands still, without a message.
+- **Cause:** The app asked whether the player had a picture track that it could not decode. ExoPlayer does not list a track at all if it does not
+  know the format. The app now asks whether a picture is being played as soon as the player is ready.
+- **Test:** `EditingTest.aPictureThatThePlayerDoesNotKnowIsSaid`, which failed before the fix. 15 of the 124 test clips were affected
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

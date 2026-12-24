@@ -59,16 +59,21 @@ class EditPlayer(context: Context, private val listener: Listener) {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                // Without a decoder for the picture, ExoPlayer would play the sound alone.
-                fun missing(type: Int) = tracks.containsType(type) && !tracks.isTypeSelected(type)
-                if (missing(C.TRACK_TYPE_VIDEO)) reportUnplayable()
-                if (missing(C.TRACK_TYPE_AUDIO)) listener.onSoundProblem("This phone cannot play sound with these channels or this sample rate.")
+                requirePicture()
+                if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+                    listener.onSoundProblem("This phone cannot play sound with these channels or this sample rate.")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                requirePicture()
                 if (playbackState == Player.STATE_ENDED && playWhenReady) listener.onEnded()
             }
         })
+    }
+
+    /** Without a decoder for the picture, ExoPlayer would play the sound alone. It does not even list a picture in a format it does not know. */
+    private fun requirePicture() {
+        if (player.playbackState == Player.STATE_READY && !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) reportUnplayable()
     }
 
     private fun reportUnplayable() {

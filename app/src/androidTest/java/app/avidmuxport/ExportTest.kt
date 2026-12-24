@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
@@ -13,8 +15,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Encoding
-import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.ExportMode
+import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.SoundCodec
 import app.avidmuxport.engine.SoundFrom
 import app.avidmuxport.engine.SoundSource
@@ -114,6 +116,9 @@ class ExportTest {
 
     @Test
     fun cancelFromTheNotification() {
+        // The user is asked for this on the screen, at the first export.
+        if (Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val notifications = app.getSystemService(NotificationManager::class.java)
         open("size_3840x2160.mp4").use { source ->
             val work = ExportJob.Video(Edit.exactTrim(source, 0..source.index.lastFrame), Container.Mp4, "avidmux_test")

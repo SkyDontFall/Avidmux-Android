@@ -688,11 +688,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun previousKeyframe() = state.value.draft?.run { timeline.keyframeBefore(frame) }?.let(::goTo)
     fun nextKeyframe() = state.value.draft?.run { timeline.keyframeAfter(frame) }?.let(::goTo)
 
+    /** Whether the user looks at a part of the picture, so that every pixel counts. */
+    private var detail = false
+
+    fun showDetail(on: Boolean) {
+        if (detail == on) return
+        detail = on
+        state.value.pictureFrame?.let(wantedFrame::trySend)
+    }
+
     private suspend fun showFrame(frame: SourceFrame) {
         // The video may have been closed since this frame was asked for.
         if (frame.source !in state.value.videos) return
         try {
-            val picture = stills.render(frame)
+            val picture = stills.render(frame, detail)
             _state.update { it.copy(picture = picture, pictureFrame = frame) }
         } catch (e: EngineException) {
             log.error("Showing a frame", e)

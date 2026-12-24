@@ -11,21 +11,32 @@ import kotlinx.coroutines.flow.asStateFlow
 data class Settings(
     /** Shows the rows of buttons that are otherwise in "Go to…" and "More". */
     val showAll: Boolean = false,
+    /** How much of the height the picture gets when the screen is upright, or 0 for all that the controls leave. */
+    val pictureHeight: Float = 0f,
+    /** The same for the width on a wide screen. */
+    val pictureWidth: Float = 0f,
+    /** Where the bar is in full screen: 0 is at the left or top, 1 at the right or bottom. */
+    val barX: Float = 0.5f,
+    val barY: Float = 1f,
 )
 
 /** Keeps the [Settings] when the app ends. */
 class SettingsStore(context: Context) {
     private val file = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val _settings = MutableStateFlow(Settings(showAll = file.getBoolean(SHOW_ALL, false)))
+    private val _settings = MutableStateFlow(Settings().run {
+        Settings(
+            file.getBoolean("showAll", showAll), file.getFloat("pictureHeight", pictureHeight), file.getFloat("pictureWidth", pictureWidth),
+            file.getFloat("barX", barX), file.getFloat("barY", barY),
+        )
+    })
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
     fun change(operation: (Settings) -> Settings) {
         val new = operation(settings.value)
         _settings.value = new
-        file.edit { putBoolean(SHOW_ALL, new.showAll) }
-    }
-
-    private companion object {
-        const val SHOW_ALL = "showAll"
+        file.edit {
+            putBoolean("showAll", new.showAll).putFloat("pictureHeight", new.pictureHeight).putFloat("pictureWidth", new.pictureWidth)
+                .putFloat("barX", new.barX).putFloat("barY", new.barY)
+        }
     }
 }

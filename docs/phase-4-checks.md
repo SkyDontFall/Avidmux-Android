@@ -21,6 +21,7 @@ desktop. **Status: in work, started 24 December 2026.**
 | **(P) `shipping_tests.py`** on a copy with an ID of its own: install, open a video, mark, delete, undo, redo, export frame-exact and lossless, save a frame and the sound, find the edit again after Android stopped the app, save and reopen a project. The exports are checked on the desktop | Pass, all 10 steps. The first run found that R8 had removed `Progress.onProgress`, which only C++ calls, so the app crashed when it opened a video. `engine/consumer-rules.pro` keeps it now |
 | **Change of the signing key,** asked of the code of Android 15 and 16 (`KeyChangeTest`) with the real APK of 0.3.0 | With the proof the new key is accepted. Without it the update is refused, and so is the way back to the old key |
 | **(P) Change of the signing key on the phone** | Proves nothing: the test phone also accepts an update that is signed with an unrelated key |
+| **`release.py sign`** with a throwaway key: certificate, version, ID, "cannot be debugged", the proof and Android's own code | Pass. It wrote both APKs, 14.8 MB and 51.4 MB |
 | **FFmpeg, built again** with the script that writes checksums | All 6 libraries are the same byte for byte |
 | Signed with the user's key, installed over 0.3.0 | Not done yet; needs the key |
 
@@ -35,9 +36,13 @@ desktop. **Status: in work, started 24 December 2026.**
 | **A2** Named markers stay with their frame when parts are deleted, kept, inserted, appended or moved, and go away with a deleted frame | `DraftTest.namedMarkersStayWithTheirFrames`, `.namedMarkersMoveWithTheirSegment` (compares the source frame of each name after every possible move) |
 | They are undo steps, count as unsaved changes, are saved in the project, and can be jumped to, renamed and removed in "Go to…" | `DraftTest.namedMarkersAreUndoSteps`, `NamedMarkerTest.namedMarkersAreListedRenamedRemovedAndSaved`, `.typingAName` |
 | **A3** Every function of the 0.3.0 screen can be reached, in portrait and landscape; "Show all controls" brings the rows back and is remembered | `LayoutTest.everythingCanBeReachedInPortrait`, `…InLandscape` |
-| **The picture is larger** than in 0.3.0, or fills the screen | `PictureSizeTest`: 16:9 is 360 x 202.5 dp (fills the width) and 456 x 256.5 dp; 9:16 is 189 x 336 dp and 175.5 x 312 dp (fills the height) |
+| **The picture is larger** than in 0.3.0, or fills the screen | `PictureSizeTest`, with the handle of A6: 16:9 is 360 x 202.5 dp (fills the width) and 446 x 251 dp; 9:16 is 183.5 x 326 dp and 175.5 x 312 dp (fills the height) |
 | **A4** The panel covers only the controls and stays open | `LayoutTest.nothingMovesThePictureInPortrait`, `…InLandscape`, `EditingTest.movingAround` |
 | **A5** Messages, the panel and the progress of an export neither move nor cover the picture. Progress and its cancel button are visible wherever the controls are scrolled to | `LayoutTest.nothingMovesThePicture…` |
 | "Saved to…" goes away after 6 seconds; with a note, and after a failure, it stays; "More" opens the last saved file | `LayoutTest.savedGoesAwayByItselfButStaysReachable`, `.whatTheUserHasToKnowStays` |
+| **A6** Pinching zooms around the fingers, one finger moves the picture, and it stays so while stepping, until it is reset or another video is opened. The edit does not notice | `PictureViewTest.whatIsUnderTheFingersStaysThere`, `.pinchingEnlargesThePictureUntilItIsReset` |
+| The handle snaps to sizes, and each direction of the screen remembers its own | `PictureViewTest.theHandleResizesThePictureAndRemembersIt`, `.theHandleWorksOnAWideScreen` |
+| Full screen: turns to suit the video, timeline and bar work, the bar moves and remembers its place, a tap hides the controls | `PictureViewTest.fullScreen`, `.anUprightVideoTurnsTheScreenUpright` |
+| (P) Zoomed, in full screen and after leaving it, a playing video is shown right. The screen turns back, also with Android's rotation lock | Looked at on the test phone |
 | **A10** The name of the exported file: filled in, changed, characters replaced in the field, too long | `LayoutTest.theUserChoosesTheName`, `.namesThatAndroidTakes` |
 | "About and licenses" names Avidemux, with a link | `LayoutTest.aboutNamesAvidemux` |

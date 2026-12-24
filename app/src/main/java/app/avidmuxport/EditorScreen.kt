@@ -5,7 +5,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -15,19 +14,19 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDoc
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -57,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,8 +69,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -89,38 +87,72 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.Player
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.VideoInfo
 
 /** Room for a row of seven icons. */
 private val SideWidth = 344.dp
 
+/** The controls of an upright screen never get more than this part of it by themselves, even with large text. */
+private const val MAX_CONTROLS = 0.62f
+
 @Composable
 fun EditorScreen(model: EditorViewModel) {
     var about by rememberSaveable { mutableStateOf(false) }
     if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
+    val settings by model.settings.collectAsStateWithLifecycle()
+    val zoom = remember { mutableStateOf(PictureZoom()) }
+    LaunchedEffect(state.origin) { zoom.value = PictureZoom() }
+    LaunchedEffect(zoom.value.isZoomed) { model.showDetail(zoom.value.isZoomed) }
+    val timelineZoom = remember(state.origin, state.draft == null) { state.draft?.let { TimelineZoom(it.timeline) } }
+    // The height that all controls would take on an upright screen, in pixels.
+    val needed = remember { mutableIntStateOf(Int.MAX_VALUE) }
+    var fullScreen by rememberSaveable { mutableStateOf(false) }
+
     // They keep their open sheets, dialogs and file choosers when turning the phone moves them to another place.
     val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model) { about = true } } }
-    val preview = remember(model) { movableContentOf<EditorState, Modifier> { s, modifier -> Preview(s, model.player, modifier) } }
-    val side = remember(model) { movableContentOf<EditorState, Boolean> { s, wide -> Side(s, model, wide) { if (wide) bar(s) } } }
+    val picture = remember(model) {
+        movableContentOf<EditorState, Modifier, (() -> Unit)?, (() -> Unit)?> { s, modifier, onTap, onFullScreen ->
+            Picture(s, model.player, zoom, modifier, onTap, onFullScreen)
+        }
+    }
+    val side = remember(model) {
+        movableContentOf<EditorState, TimelineZoom?, Boolean, Boolean> { s, z, wide, fill -> Side(s, z, model, wide, fill, needed) { if (wide) bar(s) } }
+    }
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
+    val draft = state.draft
+    if (fullScreen && draft != null && timelineZoom != null) return FullScreen(state, draft, settings, timelineZoom, model, { fullScreen = false }) { modifier, onTap ->
+        picture(state, modifier, onTap, null)
+    }
+    val onFullScreen = if (draft == null) null else ({ fullScreen = true })
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val screen = LocalConfiguration.current
-        if (screen.screenWidthDp > screen.screenHeightDp) {
-            Row(Modifier.safeDrawingPadding()) {
-                preview(state, Modifier.weight(1f).fillMaxHeight())
-                Box(Modifier.width(SideWidth.coerceAtMost(screen.screenWidthDp.dp / 2)).fillMaxHeight()) { side(state, true) }
-            }
-        } else {
-            Column(Modifier.safeDrawingPadding()) {
-                bar(state)
-                preview(state, Modifier.weight(1f))
-                side(state, false)
+        BoxWithConstraints(Modifier.safeDrawingPadding()) {
+            val width = maxWidth
+            val height = maxHeight
+            if (screen.screenWidthDp > screen.screenHeightDp) {
+                val own = 1 - (SideWidth.coerceAtMost(width / 2) + HandleRoom) / width
+                val size = rememberPictureSize(settings.pictureWidth, own, listOf(0.3f, 0.4f, 0.5f), 0.25f..own) { new -> model.change { it.copy(pictureWidth = new) } }
+                Row {
+                    picture(state, Modifier.width(width * size.share).fillMaxHeight(), null, onFullScreen)
+                    SizeHandle(size, wide = true, width)
+                    Box(Modifier.weight(1f).fillMaxHeight()) { side(state, timelineZoom, true, true) }
+                }
+            } else {
+                var top by remember { mutableIntStateOf(0) }
+                val controls = with(LocalDensity.current) { needed.intValue.toDp() }.coerceAtMost(screen.screenHeightDp.dp * MAX_CONTROLS)
+                val own = 1 - (with(LocalDensity.current) { top.toDp() } + HandleRoom + controls) / height
+                val size = rememberPictureSize(settings.pictureHeight, own, listOf(0.25f, 0.4f, 0.55f, 0.7f), 0.2f..0.75f) { new -> model.change { it.copy(pictureHeight = new) } }
+                Column {
+                    Box(Modifier.onSizeChanged { top = it.height }) { bar(state) }
+                    // By itself, the picture takes what the controls leave.
+                    picture(state, (if (size.isOwn) Modifier.weight(1f) else Modifier.height(height * size.share)).fillMaxWidth(), null, onFullScreen)
+                    SizeHandle(size, wide = false, height)
+                    Box(if (size.isOwn) Modifier else Modifier.weight(1f)) { side(state, timelineZoom, false, !size.isOwn) }
+                }
             }
         }
     }
@@ -131,7 +163,9 @@ fun EditorScreen(model: EditorViewModel) {
  * controls nor the size of the picture. The controls can be scrolled out from under a message.
  */
 @Composable
-private fun Side(state: EditorState, model: EditorViewModel, wide: Boolean, top: @Composable () -> Unit) {
+private fun Side(
+    state: EditorState, zoom: TimelineZoom?, model: EditorViewModel, wide: Boolean, fill: Boolean, needed: MutableIntState, top: @Composable () -> Unit,
+) {
     val export by model.exportState.collectAsStateWithLifecycle()
     val settings by model.settings.collectAsStateWithLifecycle()
     val draft = state.draft
@@ -143,28 +177,25 @@ private fun Side(state: EditorState, model: EditorViewModel, wide: Boolean, top:
         state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
         else -> null
     }
-    // The heights of the messages and of all controls, in pixels.
+    // The height of the messages, in pixels.
     var over by remember { mutableIntStateOf(0) }
-    var needed by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val underMessages = Modifier.layout { content, constraints ->
         val placed = content.measure(constraints)
         layout(placed.width, placed.height + over) { placed.place(0, 0) }
     }
-    val height = if (wide) Modifier.fillMaxHeight() else {
-        // The picture keeps some room even with large text.
-        val limit = LocalConfiguration.current.screenHeightDp.dp * 0.62f
-        Modifier.heightIn(max = with(LocalDensity.current) { needed.toDp() }.coerceAtMost(limit))
-    }
+    val height = if (fill) Modifier.fillMaxHeight() else Modifier.heightIn(
+        max = with(LocalDensity.current) { needed.intValue.toDp() }.coerceAtMost(LocalConfiguration.current.screenHeightDp.dp * MAX_CONTROLS),
+    )
     AskForNotifications(export is ExportState.Running)
     BackHandler(goingTo && draft != null) { goingTo = false }
     Box(Modifier.fillMaxWidth().then(height)) {
         val covered = goingTo && draft != null
         Column(
             (if (covered) Modifier.clearAndSetSemantics {} else Modifier)
-                .verticalScroll(rememberScrollState()).then(underMessages).onSizeChanged { needed = it.height },
+                .verticalScroll(rememberScrollState()).then(underMessages).onSizeChanged { needed.intValue = it.height },
         ) {
             top()
-            Controls(state, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { goingTo = true }
+            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { goingTo = true }
         }
         if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) { GoToPanel(draft!!, model) { goingTo = false } }
@@ -229,28 +260,10 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
     }
 }
 
-@Composable
-private fun Preview(state: EditorState, player: Player, modifier: Modifier) {
-    Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-        val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
-        if (shown != null) Box(Modifier.aspectRatio(shown.source.info.displayAspect.toFloat())) {
-            AndroidView(
-                factory = { TextureView(it).also(player::setVideoTextureView) },
-                onRelease = player::clearVideoTextureView,
-                modifier = Modifier.fillMaxSize(),
-            )
-            val picture = state.picture
-            if (!state.playing && picture != null) Image(
-                picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
-            )
-        }
-    }
-}
-
 /** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
 @Composable
 private fun Controls(
-    state: EditorState, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit, onGoTo: () -> Unit,
+    state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit, onGoTo: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = inset).padding(bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         val draft = state.draft
@@ -261,9 +274,8 @@ private fun Controls(
         val onAudio = { model.pause(); audio = true }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
-            draft == null || main == null -> Welcome(state, model)
+            draft == null || main == null || zoom == null -> Welcome(state, model)
             else -> {
-                val zoom = remember { TimelineZoom(draft.timeline) }
                 Editing(state, draft, settings, zoom, model, onPlayProblem, onGoTo, onAudio)
                 EditButtons(state, draft, settings, zoom, model)
                 if (settings.showAll) OutlinedButton(onAudio, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text(state.soundText) }
@@ -363,15 +375,18 @@ private fun Editing(
     val frame = draft.frame
     val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
 
-    // Hour-long videos need more lines on narrow screens.
-    FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
-        Text("${formatTime(timeline.startUs(frame))} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 8.dp), style = mono)
-        val key = timeline.isKeyframe(frame)
-        Text(
-            // Always the same width, so that nothing below moves while stepping.
-            "${if (key) "Key  " else "Frame"} $frame of 0–${timeline.lastFrame}", style = mono,
-            color = if (key) MaterialTheme.colorScheme.primary else Color.Unspecified,
-        )
+    Column {
+        // Two lines if they do not fit into one, as with long videos on narrow screens.
+        FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
+            Text("${formatTime(timeline.startUs(frame))} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 6.dp), style = mono)
+            val key = timeline.isKeyframe(frame)
+            val last = timeline.lastFrame.toString()
+            Text(
+                // Always the same width, so that nothing below moves while stepping.
+                "${if (key) "Key  " else "Frame"} ${frame.toString().padStart(last.length)} of 0–$last", style = mono,
+                color = if (key) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            )
+        }
         Text(
             "Marked: " + when {
                 draft.markers.isEmpty -> "nothing"

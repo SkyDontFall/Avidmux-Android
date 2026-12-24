@@ -16,10 +16,11 @@ class Stills : AutoCloseable {
     /** Each decoder keeps many decoded frames, so only the ones used last stay open. */
     private val decoders = LinkedHashMap<VideoSource, StillDecoder>(4, 0.75f, true)
 
-    suspend fun render(frame: SourceFrame): Bitmap = withContext(thread) {
+    /** With [detail], as large as a picture on screen can be, which takes longer for videos larger than 1920 pixels. */
+    suspend fun render(frame: SourceFrame, detail: Boolean): Bitmap = withContext(thread) {
         val source = frame.source as VideoSource
         if (source !in decoders && decoders.size >= MAX_DECODERS) decoders.remove(decoders.keys.first())!!.close()
-        decoders.getOrPut(source) { StillDecoder(source) }.render(frame.frame, PREVIEW_SIDE)
+        decoders.getOrPut(source) { StillDecoder(source) }.render(frame.frame, if (detail) DETAIL_SIDE else PREVIEW_SIDE)
     }
 
     /** Runs [then] once this video is no longer in use here. */
@@ -35,6 +36,7 @@ class Stills : AutoCloseable {
 
     private companion object {
         const val PREVIEW_SIDE = 1920
+        const val DETAIL_SIDE = 4096
         const val MAX_DECODERS = 2
     }
 }

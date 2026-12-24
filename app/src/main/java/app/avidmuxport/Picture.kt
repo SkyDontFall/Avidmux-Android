@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.view.TextureView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import java.util.Locale
+
+/**
+ * The video or the still picture. Two fingers or two quick taps enlarge it, one finger moves it then. [zoomed] is not
+ * just a value, as several touches can come before the screen is drawn again.
+ */
+@Composable
+fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?) {
+    val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
+    val aspect = shown?.source?.info?.displayAspect?.toFloat()
+    var zoom by zoomed
+    val tap by rememberUpdatedState(onTap)
+    Box(
+        modifier.background(Color.Black).clipToBounds()
+            .then(if (state.playing) Modifier.keepScreenOn() else Modifier)
+            .pointerInput(aspect) {
+                if (aspect == null) return@pointerInput
+                detectTransformGestures { center, pan, by, _ ->
+                    val view = size.toSize()
+                    zoom = zoom.after(center - Offset(view.width / 2, view.height / 2), pan, by, PictureZoom.fit(aspect, view), view)
+                }
+            }
+            .pointerInput(aspect) {
+                if (aspect == null) return@pointerInput
+                detectTapGestures(
+                    onDoubleTap = { at ->
+                        val view = size.toSize()
+                        zoom = if (zoom.isZoomed) PictureZoom()
+                            else zoom.after(at - Offset(view.width / 2, view.height / 2), Offset.Zero, PictureZoom.TAPPED, PictureZoom.fit(aspect, view), view)
+                    },
+                ) { tap?.invoke() }
+            },
+        Alignment.Center,
+    ) {
+        if (aspect != null) Box(
+            Modifier.aspectRatio(aspect).graphicsLayer {
+                scaleX = zoom.scale
+                scaleY = zoom.scale
+                translationX = zoom.x * size.width
+                translationY = zoom.y * size.height
+            },
+        ) {
+            AndroidView(
+                factory = { TextureView(it).also(player::setVideoTextureView) },
+                onRelease = player::clearVideoTextureView,
+                modifier = Modifier.fillMaxSize(),
+            )
+            val picture = state.picture
+            if (!state.playing && picture != null) Image(
+                picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
+            )
+        }
+        if (zoom.isZoomed) FilledTonalButton(
+            { zoom = PictureZoom() }, Modifier.align(Alignment.TopStart).padding(8.dp).semantics { contentDescription = "Show the whole picture" },
+        ) { Text(String.format(Locale.ROOT, "%.1f×  ✕", zoom.scale)) }
+        if (onFullScreen != null) IconButton(onFullScreen, Modifier.align(Alignment.BottomEnd)) {
+            Icon(
+                painterResource(R.drawable.ic_full_screen), "Full screen",
+                Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(6.dp), Color.White,
+            )
+        }
+    }
+}

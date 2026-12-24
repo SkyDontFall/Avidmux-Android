@@ -50,13 +50,14 @@ internal fun List<NamedMarker>.fit(frames: Long): Boolean =
  * What the user sees while editing: the timeline, the markers, the current frame, the audio tracks of the result and
  * the named markers. While the user has not changed the audio tracks, [sound] is null and they follow the main video, and
  * while [subtitles] is null, the result has all that the videos have. Without a [canvas], the size of the result follows the
- * main video.
+ * main video, and without a [rate], all frames keep their times.
  * Never changes; every operation returns a new one.
  */
 data class Draft(
     val timeline: Timeline, val markers: Markers = Markers(0, timeline.frameCount), val frame: Int = 0,
     val sound: List<SoundTrack>? = null, val named: List<NamedMarker> = emptyList(),
     val subtitles: List<SubtitleTrack>? = null, val canvas: PictureSize? = null,
+    val rate: FrameRate? = null,
 ) {
     init {
         require(frame in timeline.all && markers.end <= timeline.frameCount) { "bad frame $frame or $markers" }
@@ -65,7 +66,7 @@ data class Draft(
 
     /** Whether both hold the same work, wherever the two markers and the current frame are. */
     fun sameEdit(other: Draft?): Boolean =
-        timeline == other?.timeline && sound == other.sound && named == other.named && subtitles == other.subtitles && canvas == other.canvas
+        timeline == other?.timeline && sound == other.sound && named == other.named && subtitles == other.subtitles && canvas == other.canvas && rate == other.rate
 
     /**
      * The finished pictures, or null for an edit that changes none: that one keeps its frames as they are. Their size is
@@ -119,6 +120,13 @@ data class Draft(
                 else -> segment.effects.copy(fadeOut = Fade(last - length, last, color))
             }
         }
+    }
+
+    /** With a slow movement in each of these segments, from its first to its last frame, or without any. */
+    fun withZoom(frames: IntRange, only: Footage?, start: ZoomPart, end: ZoomPart): Draft = withEffects(frames, only) { segment ->
+        val index = segment.source.index
+        val zoom = if (start == ZoomPart.ALL && end == ZoomPart.ALL) null else Zoom(start, end, index.startUs(segment.frames.first), index.startUs(segment.frames.last))
+        segment.effects.copy(zoom = zoom)
     }
 
     /** The audio tracks of the result. Empty means no sound. */
@@ -175,7 +183,7 @@ data class Draft(
                     it > gone.last -> it - gone.count()
                     else -> null
                 }
-            }, subtitles = subtitles, canvas = canvas)
+            }, subtitles = subtitles, canvas = canvas, rate = rate)
         }
     }
 
@@ -185,7 +193,7 @@ data class Draft(
         if (kept.isEmpty()) return null
         return Draft(
             Timeline.of(markedSegments), frame = frame.coerceIn(kept) - kept.first, sound = sound,
-            named = named.moved { if (it in kept) it - kept.first else null }, subtitles = subtitles, canvas = canvas,
+            named = named.moved { if (it in kept) it - kept.first else null }, subtitles = subtitles, canvas = canvas, rate = rate,
         )
     }
 
@@ -205,7 +213,7 @@ data class Draft(
             else -> markers
         }
         val all = named.moved { if (it < at) it else it + added } + names.map { it.copy(frame = it.frame + at) }
-        return Draft(result, marks, at, sound, all.sortedBy { it.frame }, subtitles, canvas)
+        return Draft(result, marks, at, sound, all.sortedBy { it.frame }, subtitles, canvas, rate)
     }
 
     /** With the current segment moved this many places later, or earlier if negative. Null if it cannot. */
@@ -230,7 +238,7 @@ data class Draft(
             return if (without >= first) without + moving.count() else without
         }
         val rest = timeline.without(moving)!! // there is something at that place
-        return Draft(rest.withInserted(timeline.slice(moving), first), frame = moved(frame), sound = sound, named = named.moved(::moved), subtitles = subtitles, canvas = canvas)
+        return Draft(rest.withInserted(timeline.slice(moving), first), frame = moved(frame), sound = sound, named = named.moved(::moved), subtitles = subtitles, canvas = canvas, rate = rate)
     }
 
     /** At the frames that [to] says, without those where it says null. */

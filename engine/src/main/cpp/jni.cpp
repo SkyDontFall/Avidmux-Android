@@ -15,6 +15,7 @@
 
 #include "animation.h"
 #include "black.h"
+#include "borders.h"
 #include "decoder.h"
 #include "describe.h"
 #include "grab.h"
@@ -171,8 +172,8 @@ struct DecoderHandle {
     std::unique_ptr<FrameDecoder> decoder;
     /** Makes finished pictures of the frames, if there are effects. */
     std::unique_ptr<Stage> stage;
-    DecoderHandle(const SourceRef& s, bool rough)
-        : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source)) {}
+    DecoderHandle(const SourceRef& s, bool rough, bool phones)
+        : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source, 160 << 20, phones)) {}
 };
 
 template <class T>
@@ -393,9 +394,9 @@ JNI(jintArray, copyEnds)(JNIEnv* env, jobject, jlong source) {
     return guard(env, [&] { return toInts(env, sourceAt(source)->copyEnds()); });
 }
 
-JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough) {
+JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough, jboolean phones) {
     return guard(env,
-                 [&] { return reinterpret_cast<jlong>(new DecoderHandle(sourceAt(source), rough)); });
+                 [&] { return reinterpret_cast<jlong>(new DecoderHandle(sourceAt(source), rough, phones)); });
 }
 JNI(void, closeDecoder)(JNIEnv*, jobject, jlong decoder) {
     delete reinterpret_cast<DecoderHandle*>(decoder);
@@ -433,6 +434,14 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
 /** -1 if there is none. */
 JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, jboolean backward, jobject progress) {
     return guard(env, [&] { return jint(findBlack(*sourceAt(source), first, last, backward, progressFrom(env, progress))); });
+}
+
+/** Left, top, width and height of the picture inside of its black borders, or null. */
+JNI(jintArray, findBorders)(JNIEnv* env, jobject, jlong source, jint first, jint last, jstring effects, jobject progress) {
+    return guard(env, [&]() -> jintArray {
+        const auto c = findBorders(*sourceAt(source), first, last, Effects::parse(textOf(env, effects)), progressFrom(env, progress));
+        return c.width ? toInts(env, std::vector<int>{c.left, c.top, c.width, c.height}) : nullptr;
+    });
 }
 
 /** Writes one frame as PNG to an empty file. */
@@ -624,10 +633,10 @@ JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
 
 /** What VideoSettings.toNative() makes. */
 static VideoEncoding encodingFrom(JNIEnv* env, jlongArray encoding) {
-    jlong v[10];
-    env->GetLongArrayRegion(encoding, 0, 10, v);
+    jlong v[12];
+    env->GetLongArrayRegion(encoding, 0, 12, v);
     if (env->ExceptionCheck()) throw JavaException{};
-    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}, {int(v[8]), int(v[9])}, {}};
+    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}, {int(v[8]), int(v[9])}, {int(v[10]), int(v[11])}, {}};
 }
 
 /** Empty if video can be encoded for this container, else why not. */

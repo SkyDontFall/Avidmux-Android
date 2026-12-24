@@ -91,8 +91,9 @@ class ProjectTest {
     @Test
     fun effectsComeBackTheSame() {
         assertEquals(3, JSONObject(project.toJson()).getInt("version"))
-        val effects = Effects(90, mirrored = true, crop = Crop(2, 4, 200, 100), fill = Fill.Cut, fadeOut = Fade(0, 1_000_000, Fade.WHITE))
-        for (changed in listOf(draft.withEffects(5..14) { effects }, draft.copy(canvas = PictureSize(1080, 1920)))) {
+        val effects = Effects(90, mirrored = true, crop = Crop(2, 4, 200, 100), fill = Fill.Cut, fadeOut = Fade(0, 1_000_000, Fade.WHITE),
+            tilt = -123, border = 0x1565C0, blurred = true, zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(1.5), 40_000, 900_000), deinterlaced = true)
+        for (changed in listOf(draft.withEffects(5..14) { effects }, draft.copy(canvas = PictureSize(1080, 1920)), draft.copy(rate = FrameRate(30000, 1001)))) {
             val saved = projectOf(changed)
             assertEquals(4, JSONObject(saved.toJson()).getInt("version"))
             assertEquals(saved, Project.fromJson(saved.toJson()))
@@ -103,6 +104,9 @@ class ProjectTest {
         assertEquals("This project file is damaged.", broken { getJSONObject("canvas").put("width", 100_000) })
         assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").put("turn", 91) })
         assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").put("fill", "zoom") })
+        assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").put("tilt", 451) })
+        assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").getJSONObject("zoom").getJSONObject("end").put("size", 0) })
+        assertEquals("This project file is damaged.", broken { put("rate", "0/1") })
     }
 
     @Test

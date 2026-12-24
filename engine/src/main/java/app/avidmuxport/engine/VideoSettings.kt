@@ -89,10 +89,10 @@ data class VideoSettings(
         .put("effort", effort.name.lowercase()).put("twoPasses", twoPasses).put("keyframes", keyframes).put("side", side).put("fileSize", fileSize)
 
     /** [size] is that of the edited picture, or null if the main video decides about it. */
-    internal fun toNative(phoneDecoder: Boolean, size: PictureSize?) = longArrayOf(
+    internal fun toNative(phoneDecoder: Boolean, size: PictureSize?, rate: FrameRate? = null) = longArrayOf(
         encoder.ordinal.toLong(), (kbps ?: 0) * 1000L, quality.ordinal.toLong(), effort.ordinal.toLong(),
         if (canChoosePasses && twoPasses) 1 else 0, keyframes.toLong(), side.toLong(), if (phoneDecoder) 1 else 0,
-        (size?.width ?: 0).toLong(), (size?.height ?: 0).toLong(),
+        (size?.width ?: 0).toLong(), (size?.height ?: 0).toLong(), (rate?.pictures ?: 0).toLong(), (rate?.seconds ?: 1).toLong(),
     )
 
     companion object {

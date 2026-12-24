@@ -10,6 +10,9 @@
 #include "output.h"
 
 extern "C" {
+#include <libavfilter/avfilter.h>
+#include <libavfilter/buffersink.h>
+#include <libavfilter/buffersrc.h>
 #include <libavutil/csp.h>
 #include <libavutil/imgutils.h>
 }
@@ -49,7 +52,7 @@ bool isPlanes(const AVPixFmtDescriptor* d, int bits) {
 }
 
 /** Where the color samples lie among those of brightness, across and down: 0 at the first of a pair, 1 at the second. */
-std::pair<double, double> colorPlace(const AVFrame* f) {
+std::pair<double, double> storedColorPlace(const AVFrame* f) {
     switch (f->chroma_location) {
         case AVCHROMA_LOC_CENTER: return {0.5, 0.5};
         case AVCHROMA_LOC_TOPLEFT: return {0, 0};
@@ -189,6 +192,47 @@ Size seenSize(const Source& source) {
     return s;
 }
 
+class Deinterlacer {
+public:
+    explicit Deinterlacer(const AVFrame* like) : graph_(avfilter_graph_alloc()) {
+        if (!graph_) throw std::bad_alloc();
+        const std::string format = "video_size=" + std::to_string(like->width) + "x" + std::to_string(like->height) + ":pix_fmt=" + std::to_string(like->format) +
+                                   ":time_base=1/100:pixel_aspect=1/1";
+        AVFilterContext* filter = nullptr;
+        add(&in_, "buffer", format.c_str());
+        add(&filter, "bwdif", "mode=send_frame:parity=auto:deint=all");
+        add(&out_, "buffersink", nullptr);
+        check(avfilter_link(in_, 0, filter, 0), NAME);
+        check(avfilter_link(filter, 0, out_, 0), NAME);
+        check(avfilter_graph_config(graph_.get(), nullptr), NAME);
+    }
+
+    /** Takes the frames one after the other, and returns the one before, or null after the first. */
+    FramePtr next(AVFrame* f) {
+        f->pts = count_++;
+        check(av_buffersrc_add_frame_flags(in_, f, AV_BUFFERSRC_FLAG_KEEP_REF), NAME);
+        FramePtr out = newFrame();
+        const int err = av_buffersink_get_frame(out_, out.get());
+        if (err == AVERROR(EAGAIN)) return nullptr;
+        check(err, NAME);
+        return out;
+    }
+
+    int last = -1;  // the frame of the source that came last
+
+private:
+    static constexpr const char* NAME = "Deinterlacing";
+    void add(AVFilterContext** c, const char* name, const char* options) {
+        const AVFilter* f = avfilter_get_by_name(name);
+        if (!f) throw Error(std::string("This build has no ") + name + " filter.");
+        check(avfilter_graph_create_filter(c, f, name, options, nullptr, graph_.get()), NAME);
+    }
+
+    std::unique_ptr<AVFilterGraph, PtrPtrDeleter<avfilter_graph_free>> graph_;
+    AVFilterContext *in_ = nullptr, *out_ = nullptr;
+    int64_t count_ = 0;
+};
+
 static Size turned(Size s, int degrees) { return degrees % 180 ? Size{s.height, s.width} : s; }
 
 Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects, Size size, const Colors& colors)
@@ -198,16 +242,44 @@ Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects
     if (c.width && (c.left < 0 || c.top < 0 || c.width < 2 || c.height < 2 || c.left + c.width > seen_.width || c.top + c.height > seen_.height ||
                     (c.left | c.top | c.width | c.height) % 2))
         throw Error("The part of the picture that shall stay is not valid.");
+    for (const auto& p : {effects.zoom.start, effects.zoom.end})
+        if (!(p.size >= 0.01 && p.left >= 0 && p.top >= 0 && p.left + p.size <= 1.0001 && p.top + p.size <= 1.0001)) throw Error("The zoom is not valid.");
 }
 
+Stage::~Stage() = default;
+
 FramePtr Stage::get(int n) {
-    const AVFrame* decoded = decoder_.get(n);
     const int64_t time = av_rescale_q(source_.frame(n).pts - source_.frame(0).pts, source_.video()->time_base, {1, 1000000});
-    FramePtr f = faded(fitted(upright(inColors(decoded))), time);
+    FramePtr f = faded(fitted(upright(effects_.deinterlaced ? whole(n) : inColors(decoder_.get(n))), time), time);
     f->colorspace = colors_.matrix;
     f->color_range = colors_.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
     f->color_trc = colors_.curve;
     f->sample_aspect_ratio = {1, 1};
+    return f;
+}
+
+/** Frame n without lines of two times. It depends on this frame, the one before and the one after, wherever the user came from. */
+FramePtr Stage::whole(int n) {
+    const int last = source_.frameCount() - 1;
+    const auto send = [&](int k) {
+        const AVFrame* decoded = decoder_.get(std::clamp(k, 0, last));
+        FramePtr f = inColors(decoded);
+        f->flags = decoded->flags & (AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST);
+        const auto place = f->chroma_location;
+        if (!deinterlacer_) deinterlacer_ = std::make_unique<Deinterlacer>(f.get());
+        FramePtr out = deinterlacer_->next(f.get());
+        deinterlacer_->last = k;
+        if (out) out->chroma_location = place;
+        return out;
+    };
+    if (!deinterlacer_ || deinterlacer_->last != n) {
+        deinterlacer_.reset();
+        // Before the first frame, the filter takes the first one again.
+        if (n > 0) send(n - 1);
+        send(n);
+    }
+    FramePtr f = send(n + 1);
+    if (!f) throw Error("Deinterlacing gave no picture.");
     return f;
 }
 
@@ -257,25 +329,26 @@ struct Stage::Place {
     int left, top;
 };
 
-Stage::Place Stage::placeOf(int width, int height) const {
+Stage::Place Stage::placeOf(int width, int height, Effects::Fill fill, Size size, const Effects::Zoom::Part& part) const {
     Effects::Crop c = effects_.crop;
     if (!c.width) c = {0, 0, seen_.width, seen_.height};
     double left = c.left, top = c.top, w = c.width, h = c.height;
-    int toW = size_.width, toH = size_.height;
+    int toW = size.width, toH = size.height;
     const double zoomW = toW / w, zoomH = toH / h;
-    if (effects_.fill == Effects::Fill::Borders) {
+    if (fill == Effects::Fill::Borders) {
         const double zoom = std::min(zoomW, zoomH);
-        toW = std::clamp(2 * int(std::lround(w * zoom / 2)), 2, size_.width);
-        toH = std::clamp(2 * int(std::lround(h * zoom / 2)), 2, size_.height);
-    } else if (effects_.fill == Effects::Fill::Cut) {
+        toW = std::clamp(2 * int(std::lround(w * zoom / 2)), 2, size.width);
+        toH = std::clamp(2 * int(std::lround(h * zoom / 2)), 2, size.height);
+    } else if (fill == Effects::Fill::Cut) {
         const double zoom = std::max(zoomW, zoomH), goneW = w - toW / zoom, goneH = h - toH / zoom;
         left += goneW / 2, top += goneH / 2, w -= goneW, h -= goneH;
         // Without a change of size, the samples stay as they are, and colors belong to pairs of them.
-        if (zoom == 1) left = 2 * std::floor(left / 2), top = 2 * std::floor(top / 2);
+        if (zoom == 1 && !effects_.zoom.on()) left = 2 * std::floor(left / 2), top = 2 * std::floor(top / 2);
     }
+    left += part.left * w, top += part.top * h, w *= part.size, h *= part.size;
     // The stored picture may have pixels that are not square.
     const double pw = double(width) / seen_.width, ph = double(height) / seen_.height;
-    Place p{{w * pw / toW, left * pw, 0, 0, toW}, {h * ph / toH, top * ph, 0, 0, toH}, (size_.width - toW) / 4 * 2, (size_.height - toH) / 4 * 2};
+    Place p{{w * pw / toW, left * pw, 0, 0, toW}, {h * ph / toH, top * ph, 0, 0, toH}, (size.width - toW) / 4 * 2, (size.height - toH) / 4 * 2};
     p.across.low = std::clamp(int(std::floor(c.left * pw)), 0, width - 1), p.down.low = std::clamp(int(std::floor(c.top * ph)), 0, height - 1);
     p.across.high = std::clamp(int(std::ceil((c.left + c.width) * pw)), p.across.low + 1, width);
     p.down.high = std::clamp(int(std::ceil((c.top + c.height) * ph)), p.down.low + 1, height);
@@ -297,49 +370,106 @@ static Axis colorAxis(const Axis& a, bool half, double place) {
     return c;
 }
 
-FramePtr Stage::fitted(FramePtr f) {
-    const Place place = placeOf(f->width, f->height);
+/** Where the colors of an upright picture lie. Turning moves them as well. */
+std::pair<double, double> Stage::colorPlace(const AVFrame* f) const {
+    const int degrees = (source_.rotation() + effects_.turn) % 360;
+    auto [x, y] = storedColorPlace(f);
+    if (degrees == 90) std::swap(x, y), x = 1 - x;
+    if (degrees == 180) x = 1 - x, y = 1 - y;
+    if (degrees == 270) std::swap(x, y), y = 1 - y;
+    if (effects_.mirrored) x = 1 - x;
+    if (effects_.flipped) y = 1 - y;
+    const AVPixFmtDescriptor* d = layoutOf(f);
+    return {d->log2_chroma_w ? x : 0, d->log2_chroma_h ? y : 0.5};
+}
+
+/** One color, or the picture f so large that nothing stays empty, and so blurred that nobody looks at it. */
+void Stage::fillBorders(const AVFrame* f, AVFrame* out) {
+    const AVPixFmtDescriptor* d = layoutOf(f);
+    const bool deep = d->comp[0].depth > 8;
+    const int bits = deep ? 10 : 8;
+    if (!effects_.blurred) {
+        const std::array<int, 3> color = colors_.samplesOf(effects_.border);
+        for (int p = 0; p < 3; p++) {
+            const int w = p ? out->width / 2 : out->width, h = p ? out->height / 2 : out->height;
+            for (int y = 0; y < h; y++)
+                if (deep) std::fill_n(rowOf<uint16_t>(out, p, y), w, uint16_t(color[p]));
+                else memset(rowOf<uint8_t>(out, p, y), color[p], size_t(w));
+        }
+        return;
+    }
+    // Blurring a small picture takes little time, and making it large again blurs it as well.
+    const int shorter = std::min(out->width, out->height), less = std::max(1, shorter / 90);
+    const Size size{std::max(4, out->width / less / 2 * 2), std::max(4, out->height / less / 2 * 2)};
+    const Place place = placeOf(f->width, f->height, Effects::Fill::Cut, size, {});
+    const auto [x, y] = colorPlace(f);
+    small_.across[0].prepare(place.across), small_.down[0].prepare(place.down);
+    small_.across[1].prepare(colorAxis(place.across, d->log2_chroma_w, x)), small_.down[1].prepare(colorAxis(place.down, d->log2_chroma_h, y));
+    const Axis across{double(size.width) / out->width, 0, 0, size.width, out->width}, down{double(size.height) / out->height, 0, 0, size.height, out->height};
+    large_.across[0].prepare(across), large_.down[0].prepare(down);
+    large_.across[1].prepare(colorAxis(across, true, x)), large_.down[1].prepare(colorAxis(down, true, y));
+    FramePtr small = pool_.get(planesOf(true, true, deep), size.width, size.height);
+    const auto make = deep ? resample<uint16_t> : resample<uint8_t>;
+    for (int p = 0; p < 3; p++) {
+        inRows(small_.down[p > 0].count(), [&](int from, int to) {
+            make(f->data[p], f->linesize[p], small_.across[p > 0], small_.down[p > 0], small->data[p], small->linesize[p], bits, from, to);
+        });
+        const int w = p ? size.width / 2 : size.width, h = p ? size.height / 2 : size.height;
+        (deep ? blur<uint16_t> : blur<uint8_t>)(small->data[p], small->linesize[p], w, h, p ? 2 : 4);
+        inRows(large_.down[p > 0].count(), [&](int from, int to) {
+            make(small->data[p], small->linesize[p], large_.across[p > 0], large_.down[p > 0], out->data[p], out->linesize[p], bits, from, to);
+        });
+    }
+}
+
+FramePtr Stage::fitted(FramePtr f, int64_t time) {
+    const Place place = placeOf(f->width, f->height, effects_.fill, size_, effects_.zoom.at(time));
     const AVPixFmtDescriptor* d = layoutOf(f.get());
     const bool deep = d->comp[0].depth > 8;
-    const bool whole = place.across.exact() && place.down.exact() && place.across.count == size_.width && place.down.count == size_.height;
-    if (whole && d->log2_chroma_w && d->log2_chroma_h) {
+    const bool full = place.across.count == size_.width && place.down.count == size_.height;
+    if (full && !effects_.tilt && place.across.exact() && place.down.exact() && d->log2_chroma_w && d->log2_chroma_h) {
         // Nothing but a part of the picture, so it can stay where it is.
         const int left = int(place.across.shift), top = int(place.down.shift), bytes = deep ? 2 : 1;
         f->width = size_.width, f->height = size_.height;
         for (int p = 0; p < 3; p++) f->data[p] += int64_t(p ? top / 2 : top) * f->linesize[p] + int64_t(p ? left / 2 : left) * bytes;
         return f;
     }
-    // Turning moves the colors as well.
-    const int degrees = (source_.rotation() + effects_.turn) % 360;
-    auto [x, y] = colorPlace(f.get());
-    if (degrees == 90) std::swap(x, y), x = 1 - x;
-    if (degrees == 180) x = 1 - x, y = 1 - y;
-    if (degrees == 270) std::swap(x, y), y = 1 - y;
-    if (effects_.mirrored) x = 1 - x;
-    if (effects_.flipped) y = 1 - y;
-    if (!d->log2_chroma_w) x = 0;
-    if (!d->log2_chroma_h) y = 0.5;
-    across_[0].prepare(place.across), down_[0].prepare(place.down);
-    across_[1].prepare(colorAxis(place.across, d->log2_chroma_w, x)), down_[1].prepare(colorAxis(place.down, d->log2_chroma_h, y));
-
+    const auto [x, y] = colorPlace(f.get());
     FramePtr out = pool_.get(planesOf(true, true, deep), size_.width, size_.height);
-    const std::array<int, 3> border = colors_.samplesOf(0);
-    for (int p = 0; p < 3; p++) {
-        const Weights &across = across_[p > 0], &down = down_[p > 0];
-        const int left = p ? place.left / 2 : place.left, top = p ? place.top / 2 : place.top, bytes = deep ? 2 : 1;
-        const int w = p ? size_.width / 2 : size_.width, h = p ? size_.height / 2 : size_.height;
-        const auto fill = [&](int y, int from, int to) {
-            if (deep) std::fill(rowOf<uint16_t>(out.get(), p, y) + from, rowOf<uint16_t>(out.get(), p, y) + to, uint16_t(border[p]));
-            else memset(out->data[p] + int64_t(y) * out->linesize[p] + from, border[p], size_t(to - from));
+    if (!full || effects_.tilt) fillBorders(f.get(), out.get());
+    const auto corner = [&](int p) { return out->data[p] + int64_t(p ? place.top / 2 : place.top) * out->linesize[p] + int64_t(p ? place.left / 2 : place.left) * (deep ? 2 : 1); };
+    const int bits = deep ? 10 : 8;
+    if (effects_.tilt) {
+        // From the visible part to the whole picture with square pixels, back by the angle around its middle, and to the stored samples.
+        const double angle = effects_.tilt * M_PI / 1800, cos = std::cos(angle), sin = std::sin(angle);
+        const double pw = double(f->width) / seen_.width, ph = double(f->height) / seen_.height, middleX = seen_.width / 2., middleY = seen_.height / 2.;
+        const auto stored = [&](double ox, double oy) {
+            const double sx = (place.across.scale * ox + place.across.shift) / pw - middleX, sy = (place.down.scale * oy + place.down.shift) / ph - middleY;
+            return std::pair((sx * cos + sy * sin + middleX) * pw, (sy * cos - sx * sin + middleY) * ph);
         };
-        for (int y = 0; y < h; y++) {
-            if (y < top || y >= top + down.count()) fill(y, 0, w);
-            else fill(y, 0, left), fill(y, left + across.count(), w);
+        for (int p = 0; p < 3; p++) {
+            const int step = p ? 2 : 1, halfW = p ? 1 << d->log2_chroma_w : 1, halfH = p ? 1 << d->log2_chroma_h : 1;
+            // Where the first sample of this plane lies, with its color between two pixels, and how far it is to the next ones.
+            const double px = p ? x : 0, py = p ? (d->log2_chroma_h ? y : 0.5) : 0;
+            const auto at = [&](int i, int j) {
+                const auto [u, v] = stored(i * step + px + 0.5, j * step + py + 0.5);
+                return std::pair((u - 0.5 - (halfW > 1 ? px : 0)) / halfW, (v - 0.5 - (halfH > 1 ? py : 0)) / halfH);
+            };
+            const auto [x0, y0] = at(0, 0);
+            const auto [x1, y1] = at(1, 0);
+            const auto [x2, y2] = at(0, 1);
+            const Tilt tilt{x0, y0, x1 - x0, y1 - y0, x2 - x0, y2 - y0, f->width / halfW, f->height / halfH};
+            inRows(place.down.count / step, [&](int from, int to) {
+                (deep ? tilted<uint16_t> : tilted<uint8_t>)(f->data[p], f->linesize[p], tilt, corner(p), out->linesize[p], place.across.count / step, bits, from, to);
+            });
         }
-        uint8_t* corner = out->data[p] + int64_t(top) * out->linesize[p] + int64_t(left) * bytes;
-        inRows(down.count(), [&](int from, int to) {
-            (deep ? resample<uint16_t> : resample<uint8_t>)(f->data[p], f->linesize[p], across, down, corner, out->linesize[p], deep ? 10 : 8, from, to);
-        });
+    } else {
+        picture_.across[0].prepare(place.across), picture_.down[0].prepare(place.down);
+        picture_.across[1].prepare(colorAxis(place.across, d->log2_chroma_w, x)), picture_.down[1].prepare(colorAxis(place.down, d->log2_chroma_h, y));
+        for (int p = 0; p < 3; p++)
+            inRows(picture_.down[p > 0].count(), [&](int from, int to) {
+                (deep ? resample<uint16_t> : resample<uint8_t>)(f->data[p], f->linesize[p], picture_.across[p > 0], picture_.down[p > 0], corner(p), out->linesize[p], bits, from, to);
+            });
     }
     out->chroma_location = f->chroma_location;
     return out;

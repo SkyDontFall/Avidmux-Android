@@ -45,26 +45,33 @@ struct Colors {
  */
 Size seenSize(const Source& source);
 
+/** Makes whole pictures of interlaced ones, one for each, with the frames before and after it. */
+class Deinterlacer;
+
 /**
  * Makes the finished frames of a segment with effects. Everything that shows or stores them gets them from here, so the
- * still picture is what an export holds before it is encoded. The order: turn, change of sides, crop, fit into the output,
- * fades. Turning, cutting and moving alone keep every sample as it is; the rest is calculated once, not step by step.
+ * still picture is what an export holds before it is encoded. The order: deinterlace, turn, change of sides, straighten, crop,
+ * zoom, fit into the output, fades. Turning, cutting and moving alone keep every sample as it is; the rest is calculated once, not step by step.
  * Not thread-safe.
  */
 class Stage {
 public:
     /** The decoder has to be the source's. Both must stay as long as this. */
     Stage(const Source& source, FrameDecoder& decoder, const Effects& effects, Size size, const Colors& colors);
+    ~Stage();
 
     /** Frame n of the source: three planes of YUV 4:2:0, upright and with square pixels. Its buffers may be the decoder's. */
     FramePtr get(int n);
 
 private:
     struct Place;
+    FramePtr whole(int n);
     FramePtr inColors(const AVFrame* f);
     FramePtr upright(FramePtr f);
-    Place placeOf(int width, int height) const;
-    FramePtr fitted(FramePtr f);
+    Place placeOf(int width, int height, Effects::Fill fill, Size size, const Effects::Zoom::Part& part) const;
+    std::pair<double, double> colorPlace(const AVFrame* f) const;
+    void fillBorders(const AVFrame* f, AVFrame* out);
+    FramePtr fitted(FramePtr f, int64_t time);
     FramePtr faded(FramePtr f, int64_t time);
 
     const Source& source_;
@@ -75,7 +82,10 @@ private:
     FramePool pool_;
     SwsPtr sws_;
     int width_ = 0, height_ = 0, format_ = -1;  // of the frames that sws_ is for
-    Weights across_[2], down_[2];               // for brightness and for color
+    std::unique_ptr<Deinterlacer> deinterlacer_;
+    struct Lines {
+        Weights across[2], down[2];  // for brightness and for color
+    } picture_, small_, large_;
 };
 
 /** Puts planes of YUV 4:2:0 into the layout that an encoder takes. */

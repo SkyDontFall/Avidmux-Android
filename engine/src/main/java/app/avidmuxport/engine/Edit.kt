@@ -54,19 +54,19 @@ data class Segment(val source: Footage, val frames: IntRange, val effects: Effec
  * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first
  * segment begins, for added audio files. Only some file types take a [look]. [video] and [phoneDecoder] count only when
  * re-encoding. The phone's decoder gives the same pictures as software, or [Exporter.export] throws [PhoneDecoderException].
- * Effects need an [output], see [Draft.output]. Without one, the main video decides about the picture's size and turn.
+ * With a [rate], frames are repeated or left out, which needs an encoder. Effects need an [output], see [Draft.output]. Without one, the main video decides about the picture's size and turn.
  */
 data class Edit(
     val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Converted,
     val tracks: List<SoundTrack>? = null, val startUs: Long = 0, val look: Look = Look(),
     val extras: Extras = Extras(), val video: VideoSettings = VideoSettings(), val phoneDecoder: Boolean = false,
-    val output: OutputPicture? = null,
+    val output: OutputPicture? = null, val rate: FrameRate? = null,
 ) {
     init {
         require(segments.any { it.source == main })
     }
 
-    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size)
+    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate)
 
     val durationUs: Long get() = segments.sumOf { it.durationUs }
 

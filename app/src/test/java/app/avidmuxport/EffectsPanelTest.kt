@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import app.avidmuxport.engine.Crop
 import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
+import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.ZoomPart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -51,9 +60,11 @@ class EffectsPanelTest : ScreenTest() {
         screen.onNodeWithText("1:1, 360×360").assertExists()
         picture("effects")
         // The numbers count from the sides of the picture as it is seen.
+        tap("By hand, straighten")
         screen.onNodeWithContentDescription("Cut off top in pixels").performScrollTo().performTextReplacement("20")
         screen.onNodeWithContentDescription("Cut off top in pixels").performImeAction()
         screen.waitForIdle()
+        tap("Done")
         assertEquals(Crop(140, 20, 360, 340), effects[0].crop)
         assertEquals(PictureSize(360, 340), state.output!!.size)
         screen.onNodeWithText("This picture has another shape than the result:").assertDoesNotExist()
@@ -61,7 +72,7 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals(PictureSize(1920, 1080), draft.canvas)
         tap("Cut off the edges")
         assertEquals(Fill.Cut, effects[0].fill)
-        pick("None", "1 s")
+        pick("None", "1 s", 1) // The first one is the zoom.
         assertEquals(Fade(0, 1_000_000), effects[0].fadeIn)
         pick("Black", "White")
         assertEquals(Fade(0, 1_000_000, Fade.WHITE), effects[0].fadeIn)
@@ -88,7 +99,7 @@ class EffectsPanelTest : ScreenTest() {
         tap("This segment")
         tap("Flip")
         assertEquals(listOf(true, false, false), effects.map { it.flipped })
-        pick("None", "0.5 s")
+        pick("None", "0.5 s", 1)
         assertEquals(listOf(Fade(0, 500_000), null, null), effects.map { it.fadeIn })
         // A part of a segment gets its own.
         press("Close")
@@ -99,6 +110,93 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals(listOf(0..39, 60..69, 70..89, 90..<first), draft.timeline.segments.dropLast(1).map { it.frames })
         assertEquals(listOf(false, false, true, false, false), effects.map { it.mirrored })
         picture("effects_segments")
+    }
+
+    @Test
+    fun cropAndStraightenByHand() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        tap("By hand, straighten")
+        waitFor("all of the picture") { state.pictureFrame == state.wantedPicture }
+        val frame = screen.onNodeWithContentDescription("The part that stays. Drag its corners, sides or middle")
+        // The upper left corner to a quarter of the picture.
+        frame.performTouchInput { down(Offset(2f, 2f)); repeat(10) { moveBy(Offset(width / 40f, height / 40f)) }; up() }
+        screen.waitForIdle()
+        val crop = effects[0].crop!!
+        assertEquals("$crop", 160.0, crop.left.toDouble(), 24.0)
+        assertEquals("$crop", 90.0, crop.top.toDouble(), 14.0)
+        assertEquals("the other corner stays", 640 to 360, crop.left + crop.width to crop.top + crop.height)
+        assertEquals("all of the picture stays visible", PictureSize(640, 360), state.wantedPicture!!.finish!!.output.size)
+        picture("effects_by_hand")
+        // The middle moves all of it, but not out of the picture.
+        frame.performTouchInput { down(Offset(width * 0.6f, height * 0.6f)); repeat(10) { moveBy(Offset(-width / 10f, 0f)) }; up() }
+        screen.waitForIdle()
+        assertEquals(crop.copy(left = 0), effects[0].crop)
+        press("Undo")
+        assertEquals(crop, effects[0].crop)
+        press("Undo")
+        assertNull(effects[0].crop)
+        // Straightened by 5 degrees, the empty corners are cut off, until the user wants to see them.
+        screen.onNodeWithContentDescription("Straighten").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(50f) }
+        screen.waitForIdle()
+        assertEquals(50, effects[0].tilt)
+        assertEquals(Crop.within(PictureSize(640, 360), 50), effects[0].crop)
+        press("0.1 degrees to the right")
+        assertEquals(51, effects[0].tilt)
+        assertEquals("cut off again for the new angle", Crop.within(PictureSize(640, 360), 51), effects[0].crop)
+        picture("effects_straighten")
+        tap("Show the empty corners")
+        assertNull(effects[0].crop)
+        tap("Reset")
+        assertEquals(Effects.NONE, effects[0])
+        press("Close")
+        waitFor("the frame as it is") { state.adjusting == null && state.pictureFrame == state.currentFrame }
+    }
+
+    @Test
+    fun bordersRateAndZoom() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        tap("Remove black borders")
+        waitFor("searched") { state.searching == null && state.message != null }
+        assertEquals("There are no black borders.", state.message)
+        model.dismissMessage()
+        screen.waitForIdle()
+        pick("640×360", "Another size…")
+        screen.onNode(hasSetTextAction() and isFocused()).performTextReplacement("400x400")
+        screen.onAllNodesWithText("Set").onLast().performClick()
+        screen.waitForIdle()
+        assertEquals(PictureSize(400, 400), draft.canvas)
+        pick("Black", "Blurred picture")
+        assertEquals(true, effects[0].blurred)
+        waitFor("picture") { state.picture?.run { width to height } == 400 to 400 && state.pictureFrame == state.wantedPicture }
+        picture("effects_blurred")
+        pick("Blurred picture", "Blue")
+        assertEquals(0x1565C0 to false, effects[0].run { border to blurred })
+        pick("As it is", "50")
+        assertEquals(FrameRate(50, 1), draft.rate)
+        screen.onNodeWithText("frames are repeated.", substring = true).assertExists()
+        pick("50", "23.976")
+        assertEquals(FrameRate(24000, 1001), draft.rate)
+        screen.onAllNodesWithText("None")[0].performScrollTo().performClick()
+        tap("In, 1.5×")
+        assertEquals(ZoomPart.ALL to ZoomPart.middle(1.5), effects[0].zoom!!.run { start to end })
+        assertEquals("over the whole segment", 0L to draft.timeline.startUs(draft.timeline.lastFrame), effects[0].zoom!!.run { startUs to endUs })
+        pick("In, 1.5×", "By hand…")
+        tap("At the start")
+        waitFor("all of the picture") { state.pictureFrame == state.wantedPicture }
+        screen.onNodeWithContentDescription("The part that stays. Drag its corners, sides or middle")
+            .performTouchInput { down(Offset(width - 2f, height - 2f)); repeat(10) { moveBy(Offset(-width / 20f, -height / 20f)) }; up() }
+        screen.waitForIdle()
+        val start = effects[0].zoom!!.start
+        assertEquals("$start", 0.5, start.size, 0.08)
+        assertEquals("$start", 0.0, start.left, 0.0)
+        assertEquals(ZoomPart.middle(1.5), effects[0].zoom!!.end)
+        picture("effects_zoom")
+        tap("Done")
+        tap("Deinterlace")
+        assertEquals(true, effects[0].deinterlaced)
+        assertEquals(listOf("zoom", "deinterlace"), effects[0].names)
     }
 
     /** The first or the last frame is only the color, whatever is cut away later. */

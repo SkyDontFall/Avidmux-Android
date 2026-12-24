@@ -29,6 +29,8 @@ data class VideoInfo(
     /** FFmpeg's number for the profile, and its name for how the pictures are laid out. */
     val profile: Int = UNKNOWN_PROFILE,
     val pixels: String = "yuv420p",
+    /** Whether the file says that its pictures consist of two half ones from two times. */
+    val interlaced: Boolean = false,
 ) {
     val isHdr: Boolean get() = transfer == "smpte2084" || transfer == "arib-std-b67"
     val isMp4Family: Boolean get() = "mp4" in container
@@ -57,7 +59,7 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
             audioTracks(getJSONArray("audio")), otherTracks(getJSONArray("others")),
             getJSONArray("tags").map { Tag(getString("key"), getString("value"), getInt("track").takeIf { it >= 0 }) },
             getJSONArray("chapters").map { Chapter(getLong("startUs"), getString("name")) }.sortedBy { it.startUs },
-            getInt("profile"), getString("pixels"),
+            getInt("profile"), getString("pixels"), getBoolean("interlaced"),
         )
     }
 
@@ -132,10 +134,11 @@ class SoundSource private constructor(@Volatile private var pointer: Long) : Add
 
 /**
  * Decodes exact single frames in software. Use from one thread at a time. With [rough], it is meant for small pictures
- * of keyframes: it takes one processor core and as little time as possible, and the values are not exact.
+ * of keyframes: it takes one processor core and as little time as possible, and the values are not exact. With [phones], the
+ * phone's decoder is used, which can only give finished pictures.
  */
-class StillDecoder(private val source: VideoSource, rough: Boolean = false) : AutoCloseable {
-    private var handle = Native.openDecoder(source.handle, rough)
+class StillDecoder(private val source: VideoSource, rough: Boolean = false, phones: Boolean = false) : AutoCloseable {
+    private var handle = Native.openDecoder(source.handle, rough, phones)
     private var finishing: Finish? = null
 
     /** Makes [frame]s as this says, or leaves them as they are. */
@@ -163,6 +166,12 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false) : Au
         )
         Native.renderFrame(handle, frame, bitmap)
         return bitmap
+    }
+
+    /** The same into a picture that exists already. */
+    fun renderInto(picture: Bitmap, frame: Int, finish: Finish? = null) {
+        use(finish)
+        Native.renderFrame(handle, frame, picture)
     }
 
     /**

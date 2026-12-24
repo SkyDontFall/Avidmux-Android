@@ -19,6 +19,12 @@ struct Effects {
     int turn = 0;
     bool mirrored = false, flipped = false;
 
+    /** FFmpeg's bwdif makes a whole picture of each two half ones, before everything else. */
+    bool deinterlaced = false;
+
+    /** Straightens the picture: clockwise around its middle, in tenths of a degree. What lies outside of it then is a border. */
+    int tilt = 0;
+
     /** The part that stays, in even numbers and pixels of the turned picture, see seenSize(). Without a width, all of it stays. */
     struct Crop {
         int left = 0, top = 0, width = 0, height = 0;
@@ -27,6 +33,25 @@ struct Effects {
 
     /** What happens where the picture has another shape than the output: it gets borders, loses its edges, or changes its shape. */
     enum class Fill { Borders, Cut, Stretch } fill = Fill::Borders;
+
+    /** What borders show: a color, or the picture itself, large and blurred. */
+    uint32_t border = 0;  // RGB
+    bool blurred = false;
+
+    /**
+     * Part of what would be visible, moving evenly from one place to another between two times. In shares of the width and the
+     * height, so that the shape stays the same.
+     */
+    struct Zoom {
+        struct Part {
+            double left = 0, top = 0, size = 1;
+            bool operator==(const Part&) const = default;
+        } start, end;
+        int64_t from = 0, to = 0;
+        bool on() const { return start != Part{} || end != Part{}; }
+        Part at(int64_t time) const;
+        bool operator==(const Zoom&) const = default;
+    } zoom;
 
     /** The picture comes out of a color, or goes into it, between two times. */
     struct Fade {

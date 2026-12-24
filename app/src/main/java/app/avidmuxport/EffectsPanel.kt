@@ -8,16 +8,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Crop
@@ -26,7 +33,10 @@ import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.VideoInfo
+import app.avidmuxport.engine.ZoomPart
 import app.avidmuxport.engine.seenSize
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -61,14 +71,17 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
     val now = segment.effects
     val info = segment.source.info
     fun change(how: (Effects) -> Effects) = model.changeEffects(frames, only) { how(it.effects) }
+    var asking by rememberSaveable { mutableStateOf<Ask?>(null) }
+    DisposableEffect(model) { onDispose { model.adjust(null) } }
 
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Effects", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(state.adjusting?.run { if (what == Adjust.Crop) "Crop and straighten" else "Zoom" } ?: "Effects", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             IconAction(R.drawable.ic_undo, "Undo", state.history!!.canUndo) { model.undo() }
             IconAction(R.drawable.ic_redo, "Redo", state.history.canRedo) { model.redo() }
             IconAction(R.drawable.ic_close, "Close") { onClose() }
         }
+        state.adjusting?.let { return@Column Adjustments(it, now, info, frames, only, model) }
         if (reaches.size > 1) Chips(reaches, reach, { it.label }) { chosen = it }
 
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -85,17 +98,42 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
                 model.changeEffects(frames, only) { it.effects.copy(crop = shape?.crop(it.source.info.seenSize.turned(it.effects.turn))) }
             }
         }
-        if (now.crop != null) CropEdges(now.crop!!, whole) { change { e -> e.copy(crop = it) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+            Act("By hand, straighten", Modifier.weight(1f)) { model.adjust(Adjusting(Adjust.Crop, reach)) }
+            Act("Remove black borders", Modifier.weight(1f)) { model.removeBorders(frames, only) }
+        }
 
         val main = state.main!!.source
         val usual = draft.usualSize(main)
         Setting("Size of the result") {
-            Picker("${draft.canvas ?: usual}", listOf(null) + SIZES, { it?.toString() ?: "$usual, as the main video" }) { model.chooseSize(it) }
+            Picker("${draft.canvas ?: usual}", listOf(null) + SIZES + OTHER_SIZE, { if (it == null) "$usual, as the main video" else if (it == OTHER_SIZE) "Another size…" else "$it" }) {
+                if (it == OTHER_SIZE) asking = Ask.Size else model.chooseSize(it)
+            }
         }
         val size = draft.canvas ?: usual
         if (!size.hasShapeOf(now.sizeOf(info)) || now.fill != Fill.Borders) {
             Text("This picture has another shape than the result:", style = MaterialTheme.typography.bodyMedium)
             Chips(Fill.entries, now.fill, { it.label }) { change { e -> e.copy(fill = it) } }
+        }
+        if (!size.hasShapeOf(now.sizeOf(info)) && now.fill == Fill.Borders || now.showsCorners(info)) Setting("Borders") {
+            Picker(if (now.blurred) "Blurred picture" else BORDERS[now.border] ?: "Color", listOf(null) + BORDERS.keys, { it?.let(BORDERS::getValue) ?: "Blurred picture" }) {
+                change { e -> e.copy(border = it ?: Fade.BLACK, blurred = it == null) }
+            }
+        }
+
+        Setting("Frame rate") {
+            Picker(draft.rate?.label ?: "As it is", listOf(null) + RATES + "", { if (it == null) "As it is" else it.ifEmpty { "Another…" } }) {
+                if (it == "") asking = Ask.Rate else model.chooseRate(it?.let(FrameRate::parse))
+            }
+        }
+        draft.rateText?.let { Small(it) }
+
+        val zoom = now.zoom?.run { start to end }
+        Setting("Zoom") {
+            Picker(if (zoom == null) "None" else ZOOMS.entries.find { it.value == zoom }?.key ?: "By hand", ZOOMS.keys.toList() + BY_HAND, { it }) {
+                if (it == BY_HAND) model.adjust(Adjusting(Adjust.ZoomEnd, reach))
+                else ZOOMS.getValue(it).let { (start, end) -> model.changeZoom(frames, only, start, end) }
+            }
         }
 
         for (isIn in listOf(true, false)) {
@@ -108,9 +146,86 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
             }
         }
 
+        Setting("Interlaced video") {
+            FilterChip(now.deinterlaced, { change { it.copy(deinterlaced = !now.deinterlaced) } }, { Text("Deinterlace") })
+        }
+        if (info.interlaced && !now.deinterlaced) Warning("The file says that this video is interlaced. Deinterlace it if you see fine lines where something moves.")
+
         if (!now.isNone) TextButton({ change { Effects.NONE } }) { Text("Remove these effects") }
         Small("The still picture shows effects exactly. Playing shows the original for now.")
     }
+    asking?.let { Question(it, model) { asking = null } }
+}
+
+/** What the panel asks for in a dialog. */
+private enum class Ask { Size, Rate }
+
+@Composable
+private fun Question(ask: Ask, model: EditorViewModel, onDone: () -> Unit) = TypingDialog(onDone) { tight ->
+    when (ask) {
+        Ask.Size -> TextEntry(
+            "Size of the result", "Width × height", "Set", tight, onDone, { onDone(); model.chooseSize(it) }, help = "Even numbers from 16 to ${PictureSize.MOST}. For example 1080×1350.",
+        ) { parseSize(it) }
+        Ask.Rate -> TextEntry(
+            "Frame rate", "Frames per second", "Set", tight, onDone, { onDone(); model.chooseRate(it) }, help = "From 1 to 240. For example 30 or 23.976.",
+        ) { text -> FrameRate.parse(text)?.takeIf { it.pictures >= it.seconds } }
+    }
+}
+
+/** Such as 1080×1350 or 1080 x 1350, or null. */
+fun parseSize(text: String): PictureSize? {
+    val (width, height) = Regex("\\s*(\\d{1,5})\\s*[x×X*:]\\s*(\\d{1,5})\\s*").matchEntire(text)?.destructured ?: return null
+    return PictureSize(width.toInt(), height.toInt()).takeIf { PictureSize.isPossible(it.width, it.height) }
+}
+
+/** Such as 30 or 23.976. */
+val FrameRate.label: String get() = plain((pictures * 1000.0 / seconds).roundToInt() / 1000.0)
+
+/** What the chosen rate does to the frames, or null without one. */
+val Draft.rateText: String?
+    get() {
+        val rate = rate ?: return null
+        val now = exportSegments.sumOf { it.frames.count() }
+        val then = (exportSegments.sumOf { it.durationUs } / 1e6 * rate.pictures / rate.seconds).roundToInt()
+        return when {
+            then > now -> "About ${then - now} of $then frames are repeated."
+            then < now -> "About ${now - then} of $now frames are left out."
+            else -> "The number of frames stays the same."
+        }
+    }
+
+/** What the user sets on the picture, with the numbers for it. */
+@Composable
+private fun Adjustments(how: Adjusting, now: Effects, info: VideoInfo, frames: IntRange, only: Footage?, model: EditorViewModel) {
+    if (how.what != Adjust.Crop) {
+        Small("Drag the frame on the picture. It moves evenly from the start to the end.")
+        Chips(listOf(Adjust.ZoomStart, Adjust.ZoomEnd), how.what, { it.label }) { model.adjust(how.copy(what = it)) }
+        return FilledTonalButton({ model.adjust(null) }) { Text("Done") }
+    }
+    val whole = now.wholeSize(info)
+    Small("Drag the corners, the sides or the middle of the frame on the picture.")
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Chips(listOf(false, true), how.keepsShape, { if (it) "Keep the shape" else "Free" }) { model.adjust(how.copy(keepsShape = it)) }
+        FilledTonalButton({ model.adjust(null) }) { Text("Done") }
+    }
+    val keepsCorners = now.showsCorners(info)
+    fun straighten(tilt: Int) = model.changeEffects(frames, only) { it.effects.straightened(tilt.coerceIn(-Effects.MOST_TILT, Effects.MOST_TILT), it.source.info, keepsCorners) }
+    var tilt by remember(now.tilt) { mutableFloatStateOf(now.tilt.toFloat()) }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        Text("Straighten", style = MaterialTheme.typography.bodyMedium)
+        TextButton({ straighten(now.tilt - 1) }, Modifier.semantics { contentDescription = "0.1 degrees to the left" }) { Text("−") }
+        Text("${plain(tilt.roundToInt() / 10.0)}°", style = MaterialTheme.typography.bodyMedium)
+        TextButton({ straighten(now.tilt + 1) }, Modifier.semantics { contentDescription = "0.1 degrees to the right" }) { Text("+") }
+        if (now.tilt != 0) TextButton({ straighten(0) }) { Text("Reset") }
+    }
+    Slider(
+        tilt, { tilt = it }, Modifier.semantics { contentDescription = "Straighten" }, valueRange = -Effects.MOST_TILT.toFloat()..Effects.MOST_TILT.toFloat(),
+        onValueChangeFinished = { straighten(tilt.roundToInt()) },
+    )
+    if (now.tilt != 0) FilterChip(
+        keepsCorners, { model.changeEffects(frames, only) { it.effects.copy(crop = null).straightened(it.effects.tilt, it.source.info, !keepsCorners) } }, { Text("Show the empty corners") },
+    )
+    CropEdges(now.crop ?: Crop.of(whole), whole) { model.setPart(it) }
 }
 
 /** How much is cut off at each side. */
@@ -160,5 +275,12 @@ private fun seconds(us: Long) = "${plain((us / 10_000.0).roundToInt() / 100.0)} 
 
 private val SHAPES = listOf(Shape(16, 9), Shape(9, 16), Shape(1, 1), Shape(4, 3), Shape(3, 4), Shape(4, 5), Shape(21, 9))
 private val SIZES = listOf(1920 to 1080, 1280 to 720, 854 to 480, 3840 to 2160, 1080 to 1920, 720 to 1280, 1080 to 1080, 1080 to 1350).map { (w, h) -> PictureSize(w, h) }
+private val OTHER_SIZE = PictureSize(0, 0)
+private const val BY_HAND = "By hand…"
+private val ZOOMS = linkedMapOf("None" to (ZoomPart.ALL to ZoomPart.ALL)) + listOf(1.2, 1.5, 2.0).flatMap { times ->
+    listOf("In, ${plain(times)}×" to (ZoomPart.ALL to ZoomPart.middle(times)), "Out, ${plain(times)}×" to (ZoomPart.middle(times) to ZoomPart.ALL))
+}
+private val RATES = listOf("23.976", "24", "25", "29.97", "30", "50", "59.94", "60")
+private val BORDERS = linkedMapOf(Fade.BLACK to "Black", Fade.WHITE to "White", 0x808080 to "Gray", 0xC62828 to "Red", 0xF9A825 to "Yellow", 0x2E7D32 to "Green", 0x1565C0 to "Blue")
 private val FADES = listOf(250_000L, 500_000L, 1_000_000L, 2_000_000L, 3_000_000L, 5_000_000L)
 private val COLORS = linkedMapOf(Fade.BLACK to "Black", Fade.WHITE to "White")

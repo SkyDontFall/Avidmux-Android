@@ -130,7 +130,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model, onAbout) } }
     val picture = remember(model) {
         movableContentOf<EditorState, Modifier, (() -> Unit)?, (() -> Unit)?> { s, modifier, onTap, onFullScreen ->
-            Picture(s, model.player, zoom, modifier, onTap, onFullScreen)
+            Picture(s, model.player, zoom, modifier, onTap, onFullScreen, model::setPart)
         }
     }
     val side = remember(model) {
@@ -228,7 +228,7 @@ private fun Side(
     state.searching?.let { progress ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Looking for a black frame…") },
+            title = { Text(state.searchingFor) },
             text = { LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()) },
             confirmButton = { TextButton(model::cancelSearch) { Text("Cancel") } },
         )

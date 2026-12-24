@@ -87,3 +87,82 @@ void resample(const uint8_t* src, int srcStride, const Weights& across, const We
 
 template void resample<uint8_t>(const uint8_t*, int, const Weights&, const Weights&, uint8_t*, int, int, int, int);
 template void resample<uint16_t>(const uint8_t*, int, const Weights&, const Weights&, uint8_t*, int, int, int, int);
+
+template <typename T>
+void tilted(const uint8_t* src, int srcStride, const Tilt& t, uint8_t* dst, int dstStride, int count, int bits, int from, int to) {
+    // A smaller picture takes all samples into account.
+    const double wide = std::max({1., std::hypot(t.ax, t.ay), std::hypot(t.bx, t.by)});
+    constexpr int PHASES = 256;
+    const int taps = 2 * int(std::ceil(2 * wide)), most = (1 << bits) - 1;
+    std::vector<int16_t> table(size_t(PHASES + 1) * taps);
+    for (int p = 0; p <= PHASES; p++) {
+        std::vector<double> weights(taps);
+        double sum = 0;
+        for (int k = 0; k < taps; k++) sum += weights[k] = cubic((k - (taps / 2 - 1) - double(p) / PHASES) / wide);
+        int16_t* to_ = &table[size_t(p) * taps];
+        int left = Weights::UNIT;
+        for (int k = 0; k < taps; k++) left -= to_[k] = int16_t(std::lround(weights[k] / sum * Weights::UNIT));
+        *std::max_element(to_, to_ + taps) += int16_t(left);
+    }
+    const ptrdiff_t line = srcStride / ptrdiff_t(sizeof(T));
+    const T* plane = reinterpret_cast<const T*>(src);
+    std::vector<T> edge(size_t(taps) * taps);
+    for (int y = from; y < to; y++) {
+        T* out = reinterpret_cast<T*>(dst + int64_t(y) * dstStride);
+        for (int x = 0; x < count; x++) {
+            const double u = t.x0 + x * t.ax + y * t.bx, v = t.y0 + x * t.ay + y * t.by;
+            // How much of the sample lies in the picture, whose first sample begins at -0.5.
+            const double inside = std::min({u, v, t.width - 1 - u, t.height - 1 - v}) + 0.5, share = inside / wide + 0.5;
+            if (share <= 0) continue;
+            const int left = int(std::floor(u)), top = int(std::floor(v));
+            const int16_t* across = &table[size_t(std::lround((u - left) * PHASES)) * taps];
+            const int16_t* down = &table[size_t(std::lround((v - top) * PHASES)) * taps];
+            const int first = left - taps / 2 + 1, upper = top - taps / 2 + 1;
+            const T* s = plane + upper * line + first;
+            ptrdiff_t step = line;
+            if (first < 0 || upper < 0 || first + taps > t.width || upper + taps > t.height) {
+                for (int j = 0; j < taps; j++)
+                    for (int i = 0; i < taps; i++) edge[size_t(j) * taps + i] = plane[std::clamp(upper + j, 0, t.height - 1) * line + std::clamp(first + i, 0, t.width - 1)];
+                s = edge.data(), step = taps;
+            }
+            int32_t sum = 1 << (2 * Weights::BITS - bits - 1);
+            for (int j = 0; j < taps; j++, s += step) {
+                int32_t row = 1 << (bits - 1);
+                for (int i = 0; i < taps; i++) row += s[i] * across[i];
+                sum += (row >> bits) * down[j];
+            }
+            const int value = std::clamp(sum >> (2 * Weights::BITS - bits), 0, most);
+            out[x] = share >= 1 ? T(value) : T(std::lround(out[x] + (value - out[x]) * share));
+        }
+    }
+}
+
+template <typename T>
+static void blurLine(T* line, ptrdiff_t step, int count, int reach, std::vector<int>& copy) {
+    copy.resize(count);
+    for (int i = 0; i < count; i++) copy[i] = line[i * step];
+    const auto at = [&](int i) { return copy[std::clamp(i, 0, count - 1)]; };
+    int sum = 0;
+    const int all = 2 * reach + 1;
+    for (int i = -reach; i <= reach; i++) sum += at(i);
+    for (int i = 0; i < count; i++) {
+        line[i * step] = T((sum + all / 2) / all);
+        sum += at(i + reach + 1) - at(i - reach);
+    }
+}
+
+template <typename T>
+void blur(uint8_t* data, int stride, int width, int height, int reach) {
+    T* plane = reinterpret_cast<T*>(data);
+    const ptrdiff_t line = stride / ptrdiff_t(sizeof(T));
+    std::vector<int> copy;
+    for (int time = 0; time < 3; time++) {
+        for (int y = 0; y < height; y++) blurLine(plane + y * line, 1, width, reach, copy);
+        for (int x = 0; x < width; x++) blurLine(plane + x, line, height, reach, copy);
+    }
+}
+
+template void tilted<uint8_t>(const uint8_t*, int, const Tilt&, uint8_t*, int, int, int, int, int);
+template void tilted<uint16_t>(const uint8_t*, int, const Tilt&, uint8_t*, int, int, int, int, int);
+template void blur<uint8_t>(uint8_t*, int, int, int, int);
+template void blur<uint16_t>(uint8_t*, int, int, int, int);

@@ -18,6 +18,7 @@ import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.History
 import app.avidmuxport.engine.Languages
 import app.avidmuxport.engine.Level
@@ -39,9 +40,11 @@ import app.avidmuxport.engine.SubtitleTrack
 import app.avidmuxport.engine.SubtitlesFrom
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.ZoomPart
 import app.avidmuxport.engine.changed
 import app.avidmuxport.engine.chapterMarkers
 import app.avidmuxport.engine.findBlack
+import app.avidmuxport.engine.findBorders
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
 import java.io.IOException
@@ -77,8 +80,11 @@ data class EditorState(
     /** The number of the audio track that playing lets the user hear. */
     val heard: Int = 0,
     val clipboard: List<Segment> = emptyList(),
-    /** 0..1 while looking for a black frame, else null. */
+    /** 0..1 while looking for a black frame or black borders, else null. */
     val searching: Float? = null,
+    val searchingFor: String = "",
+    /** What the user sets on the picture now, if anything. */
+    val adjusting: Adjusting? = null,
     /** 0..1 while looking for the highest peak of an audio track, else null. */
     val measuring: Float? = null,
     /** 0..1 while files are being read, else null. */
@@ -543,7 +549,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (now.timeline != before?.timeline || state.value.heardTrack != heard) playNew()
         if (now.timeline != before?.timeline || now.canvas != before.canvas || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
-            wantedFrame.trySend(state.value.currentFrame!!)
+            wantedFrame.trySend(state.value.wantedPicture!!)
         }
     }
 
@@ -567,8 +573,56 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Fades the first of these segments in, or the last one out. A length of 0 takes the fade away. */
     fun changeFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int) = edit { it.withFade(frames, only, isIn, lengthUs, color) }
 
+    fun changeZoom(frames: IntRange, only: Footage?, start: ZoomPart, end: ZoomPart) = edit { it.withZoom(frames, only, start, end) }
+
+    /** Lets the user set this on the picture, or no longer anything. */
+    fun adjust(how: Adjusting?) {
+        val before = state.value.wantedPicture
+        _state.update { it.copy(adjusting = how) }
+        val now = state.value.wantedPicture
+        if (now != null && now != before && !state.value.playing) wantedFrame.trySend(now)
+    }
+
+    /** Crops these frames to what is inside of their black borders. */
+    fun removeBorders(frames: IntRange, only: Footage?) {
+        pause()
+        val draft = state.value.draft ?: return
+        if (searchJob?.isActive == true) return
+        // The same video has the same borders in all of its segments, as long as they are turned in the same way.
+        val parts = draft.timeline.slice(frames).filter { only == null || it.source == only }.groupBy { Triple(it.source, it.effects.turn, it.effects.mirrored to it.effects.flipped) }
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, searchingFor = "Looking for black borders…", message = null) }
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    var done = 0
+                    parts.mapValues { (key, segments) ->
+                        val all = segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }
+                        (key.first as VideoSource).findBorders(all, segments.first().effects) { part ->
+                            _state.update { it.copy(searching = ((done + part) / parts.size).toFloat()) }
+                            isActive
+                        }.also { done++ }
+                    }
+                }
+                val sizes = found.values.filterNotNull().map { it.size }.distinct()
+                if (sizes.isEmpty()) return@launch _state.update { it.copy(message = "There are no black borders.") }
+                changeEffects(frames, only) { s ->
+                    val crop = found[Triple(s.source, s.effects.turn, s.effects.mirrored to s.effects.flipped)]
+                    if (crop == null) s.effects else s.effects.copy(crop = crop)
+                }
+                _state.update { it.copy(message = "Black borders are cut off. ${sizes.joinToString()} stays.") }
+            } catch (e: EngineException) {
+                _state.update { it.copy(message = e.message) }
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
     /** The size of the result, or null if it shall follow the main video. */
     fun chooseSize(size: PictureSize?) = edit { it.copy(canvas = size) }
+
+    /** How many frames the result has in a second, or null if all frames shall keep their times. */
+    fun chooseRate(rate: FrameRate?) = edit { it.copy(rate = rate) }
 
     // Sound
 
@@ -772,7 +826,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val draft = state.value.draft ?: return
         if (searchJob?.isActive == true) return
         searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, message = null) }
+            _state.update { it.copy(searching = 0f, searchingFor = "Looking for a black frame…", message = null) }
             try {
                 val found = withContext(Dispatchers.Default) {
                     draft.timeline.findBlack(draft.frame, backward) { value ->
@@ -827,6 +881,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val s = state.value
         val draft = s.draft ?: return
         if (s.playing) return pause()
+        adjust(null)
         val from = if (draft.frame >= draft.timeline.lastFrame) 0 else draft.frame
         look { it.goTo(from) }
         _state.update { it.copy(playing = true) }
@@ -852,7 +907,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         editPlayer.pause()
         _state.update { it.copy(playing = false) }
         val draft = state.value.draft
-        if (showFrame && draft != null) wantedFrame.trySend(state.value.currentFrame!!) else pictureIsOld = true
+        if (showFrame && draft != null) wantedFrame.trySend(state.value.wantedPicture!!) else pictureIsOld = true
     }
 
     // Exporting

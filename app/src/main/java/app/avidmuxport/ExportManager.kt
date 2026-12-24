@@ -241,7 +241,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             passes.deleteRecursively()
         }
         // This app does not open raw streams.
-        val encoded = work.takeIf { it.edit.mode == ExportMode.Reencode && !it.container.isRaw }
+        val encoded = work.takeIf { it.edit.mode == ExportMode.Reencode && !it.container.isRaw && it.edit.rate == null }
         return ExportState.Saved("$folder/${publish(uri, work.title) ?: work.title}", report.note(), uri, type, encoded)
     }
 

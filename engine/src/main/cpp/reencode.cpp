@@ -237,13 +237,14 @@ public:
     /** Returns the number of clipped samples. */
     int64_t run() {
         for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last), count_ += s.last - s.first + 1;
+        if (hasRate()) count_ = framesAt(encoding_.rate);
         format_ = describe();
         out_.requireSpace(static_cast<int64_t>(double(format_.bitrate) / 8 * total_));
         std::string notes;
         if (twice_) notes = firstPass();
         video_ = openEncoder(target_.encoder, encoding_, format_, twice_ ? Pass::Second : Pass::Only, notes.data());
         addVideo();
-        const Layout layout = Layout::of(segments_, timeBase_, start_);
+        const Layout layout = Layout::of(segments_, cutBase_, start_);
         sound_ = std::make_unique<SoundTracks>(out_, tracks_, layout);
         texts_ = std::make_unique<SubtitleTracks>(out_, extras_.subtitles, layout, video_->width, video_->height);
         out_.start();
@@ -276,6 +277,14 @@ private:
     /** Whether the frames are made by a Stage. An edit without effects does without it and stays as it always was. */
     bool isStaged() const { return encoding_.size.width > 0; }
 
+    bool hasRate() const { return encoding_.rate.num > 0; }
+
+    /** How many frames the result has at this rate. */
+    int framesAt(AVRational rate) const {
+        const int64_t length = Layout::of(segments_, NANO).length;
+        return int(std::max<int64_t>(1, av_rescale_q_rnd(length, NANO, av_inv_q(rate), AV_ROUND_NEAR_INF)));
+    }
+
     void tellProgress() {
         const double before = twice_ ? FIRST_PASS : 0;
         out_.report(before + (1 - before) * (sent_ + written_) / (2. * count_));
@@ -293,9 +302,11 @@ private:
         const bool hdr = colors_.isHdr();
         std::vector<AVRational> bases;
         for (auto& part : segments_) bases.push_back(part.source->video()->time_base);
-        timeBase_ = commonTimeBase(bases);
+        cutBase_ = commonTimeBase(bases);
+        timeBase_ = hasRate() ? av_inv_q(encoding_.rate) : cutBase_;
         double fps = (s.last - s.first + 1) / seconds(main_, s.first, s.last), rate = double(encoding_.bitrate);
         // What the user chose is for all frames together.
+        if (hasRate()) fps = av_q2d(encoding_.rate);
         if (rate) fps = count_ / total_;
         else rate = usualRate(s, fps);
         VideoFormat format = {
@@ -423,7 +434,8 @@ private:
     template <class Use>
     void eachFrame(Use use) {
         const AVPixelFormat format = inputFormat(target_.encoder, target_.tenBit);
-        int64_t clock = 0;  // end of the last frame, in timeBase_
+        int64_t clock = 0;  // end of the last frame, in cutBase_
+        int64_t made = 0;   // frames of the result, if it has a rate of its own
         for (auto& s : segments_) {
             const Source& src = *s.source;
             FrameDecoder decoder(src, 1, encoding_.phoneDecoder);
@@ -438,10 +450,18 @@ private:
                 return fitter.fit(decoded, decoder.planes(), colors_.matrix, colors_.fullRange);
             };
             for (int n = s.first; n <= s.last; n++) {
+                const int64_t shown = begin + av_rescale_q(src.frame(n).pts - start, tb, cutBase_);
+                clock = begin + av_rescale_q(src.frameEnd(n) - start, tb, cutBase_);
+                int64_t first = made;
+                if (hasRate()) {
+                    // The next frame does not count yet at the middle of the times of these.
+                    const bool isLast = &s == &segments_.back() && n == s.last;
+                    while (made < count_ && (isLast || av_compare_ts(2 * clock, cutBase_, 2 * made + 1, timeBase_) >= 0)) made++;
+                    if (made == first) continue;
+                }
                 const FramePtr f = make(n);
-                f->pts = begin + av_rescale_q(src.frame(n).pts - start, tb, timeBase_);
-                clock = begin + av_rescale_q(src.frameEnd(n) - start, tb, timeBase_);
-                f->duration = clock - f->pts;
+                f->pts = hasRate() ? first : shown;
+                f->duration = hasRate() ? 1 : clock - shown;
                 f->color_range = format_.range;
                 f->colorspace = format_.matrix;
                 f->color_primaries = format_.primaries;
@@ -449,6 +469,14 @@ private:
                 f->sample_aspect_ratio = canvas_.aspect;
                 if (encoding_.watch) encoding_.watch(f.get());
                 use(f.get());
+                while (++first < made) {
+                    // An encoder may still hold the one before.
+                    const FramePtr again(av_frame_clone(f.get()));
+                    if (!again) throw std::bad_alloc();
+                    again->pts = first;
+                    if (encoding_.watch) encoding_.watch(again.get());
+                    use(again.get());
+                }
             }
         }
     }
@@ -508,7 +536,7 @@ private:
     AVStream* videoStream_ = nullptr;
     PacketPtr packet_ = newPacket();
     std::map<int64_t, int64_t> durations_;  // of the frames that are still in the encoder
-    AVRational timeBase_{};
+    AVRational timeBase_{}, cutBase_{};  // of the new video, and of what the cuts are rounded to
     Colors colors_;
     FramePool pool_;
     int64_t lastVideo_ = INT64_MIN;

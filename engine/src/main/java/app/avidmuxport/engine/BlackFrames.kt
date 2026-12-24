@@ -29,3 +29,11 @@ internal fun Timeline.findIn(
     }
     return null
 }
+
+/**
+ * The part inside of the black borders of these frames of a video, after it is turned as [effects] say, or null if there are
+ * none. Throws CancellationException when [progress] returns false.
+ */
+fun VideoSource.findBorders(frames: IntRange, effects: Effects = Effects.NONE, progress: Progress? = null): Crop? =
+    Native.findBorders(handle, frames.first, frames.last, Effects(effects.turn, effects.mirrored, effects.flipped).toNative(), progress)
+        ?.let { (left, top, width, height) -> Crop(left, top, width, height) }

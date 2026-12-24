@@ -38,6 +38,23 @@ private:
     std::vector<int16_t> values_;
 };
 
+/** Where the samples of a turned plane come from: sample (x, y) lies at (x0 + x·ax + y·bx, y0 + x·ay + y·by) of the source. */
+struct Tilt {
+    double x0 = 0, y0 = 0, ax = 1, ay = 0, bx = 0, by = 1;
+    int width = 0, height = 0;  // of the source
+};
+
+/**
+ * The same as resample() for a plane that is turned by any angle, over what dst holds: where the source ends, its samples
+ * stay. dst is the first sample of the part that is made, which has count samples in each row.
+ */
+template <typename T>
+void tilted(const uint8_t* src, int srcStride, const Tilt& tilt, uint8_t* dst, int dstStride, int count, int bits, int from, int to);
+
+/** Makes a plane smooth in place: each sample becomes the mean of those around it, three times. */
+template <typename T>
+void blur(uint8_t* plane, int stride, int width, int height, int reach);
+
 /** Makes the rows from to before to of a plane with 8 bits (T = uint8_t) or up to 14 (T = uint16_t) in each sample. */
 template <typename T>
 void resample(const uint8_t* src, int srcStride, const Weights& across, const Weights& down, uint8_t* dst, int dstStride, int bits, int from, int to);

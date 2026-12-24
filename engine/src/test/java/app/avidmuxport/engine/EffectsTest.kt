@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import kotlin.math.abs
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -118,5 +119,69 @@ class EffectsTest {
         assertEquals(listOf("turn", "mirror", "crop", "fit", "fade"), all.names)
         for (bad in listOf("""{"turn":45}""", """{"crop":{"left":1,"top":0,"width":16,"height":16}}""", """{"crop":{"left":0,"top":0,"width":8,"height":16}}""", """{"fadeIn":{"startUs":5,"endUs":5,"color":0}}"""))
             assertThrows(bad, IllegalArgumentException::class.java) { Effects.fromJson(JSONObject(bad)) }
+    }
+
+    @Test
+    fun draggingACrop() {
+        val whole = PictureSize(640, 360)
+        val crop = Crop(100, 50, 200, 100)
+        assertEquals("the middle moves all", Crop(110, 40, 200, 100), crop.dragged(0, 0, 10.4, -10.6, whole))
+        assertEquals("not out of the picture", Crop(440, 0, 200, 100), crop.dragged(0, 0, 900.0, -900.0, whole))
+        assertEquals("a corner", Crop(80, 60, 220, 90), crop.dragged(-1, -1, -20.0, 10.0, whole))
+        assertEquals("a side", Crop(100, 50, 540, 100), crop.dragged(1, 0, 900.0, 77.0, whole))
+        assertEquals("never too small", Crop(284, 50, 16, 100), crop.dragged(-1, 0, 900.0, 0.0, whole))
+        // With a shape, the larger change counts, and the opposite corner stays.
+        assertEquals(Crop(100, 50, 240, 120), crop.dragged(1, 1, 40.0, 0.0, whole, 2.0))
+        assertEquals(Crop(60, 30, 240, 120), crop.dragged(-1, -1, 0.0, -20.0, whole, 2.0))
+        assertEquals("up to the edge", Crop(0, 0, 300, 150), crop.dragged(-1, -1, -900.0, -900.0, whole, 2.0))
+        assertEquals("a side grows to both of the others", Crop(100, 40, 240, 120), crop.dragged(1, 0, 40.0, 0.0, whole, 2.0))
+        // Whatever a finger does, the result is a crop of this picture.
+        val random = kotlin.random.Random(1)
+        repeat(5000) {
+            val aspect = listOf(null, 0.3, 1.0, 2.0, 5.0).random(random)
+            val new = crop.dragged(random.nextInt(-1, 2), random.nextInt(-1, 2), random.nextDouble(-900.0, 900.0), random.nextDouble(-900.0, 900.0), whole, aspect)
+            assertTrue("$new", new.left + new.width <= whole.width && new.top + new.height <= whole.height)
+        }
+    }
+
+    @Test
+    fun straightening() {
+        for (tilt in listOf(1, 50, -50, 200, 450)) {
+            val crop = Crop.within(PictureSize(640, 360), tilt)
+            assertTrue("$tilt: $crop shows corners", !Effects(tilt = tilt, crop = crop).showsCorners(info))
+            // By this little, it only gets a margin.
+            if (abs(tilt) > 1) {
+                val larger = Crop(crop.left - 4, crop.top - 4, crop.width + 8, crop.height + 8)
+                assertTrue("$tilt: $larger would do as well", Effects(tilt = tilt, crop = larger).showsCorners(info))
+            }
+            assertEquals("$tilt: the shape", 640.0 / 360, crop.size.aspect, 0.03)
+        }
+        val straight = Effects.NONE.straightened(50, info)
+        assertEquals(Crop.within(PictureSize(640, 360), 50), straight.crop)
+        assertEquals("another angle does not make it ever smaller", Crop.within(PictureSize(640, 360), 10), straight.straightened(10, info).crop)
+        assertEquals("nothing is left of it", Effects.NONE, straight.straightened(0, info))
+        assertEquals("the corners may stay", Effects(tilt = 50), Effects.NONE.straightened(50, info, keepsCorners = true))
+        val small = Effects(crop = Crop(300, 150, 40, 40))
+        assertEquals("a small crop has none", small.copy(tilt = 50), small.straightened(50, info))
+        assertEquals("a square stays one", 1.0, Effects(crop = Crop(140, 0, 360, 360)).straightened(100, info).crop!!.size.aspect, 0.01)
+        // In a mirror, the picture leans the other way; turned, it leans the same way.
+        assertEquals(-50, straight.swapped(true, info).tilt)
+        assertEquals(50, straight.turnedBy(true, info).tilt)
+    }
+
+    @Test
+    fun zoomFollowsTurnsAndCuts() {
+        val part = ZoomPart(0.1, 0.2, 0.5)
+        val zoom = Effects(zoom = Zoom(ZoomPart.ALL, part, 0, 1_000_000))
+        fun Effects.end(): List<Double> = this.zoom!!.end.run { listOf(left, top, size).map { Math.round(it * 1000) / 1000.0 } }
+        assertEquals("turned right, the left side is the upper one", listOf(0.3, 0.1, 0.5), zoom.turnedBy(true, info).end())
+        assertEquals(zoom.end(), zoom.turnedBy(true, info).turnedBy(false, info).end())
+        assertEquals("mirrored", 0.4, zoom.swapped(true, info).zoom!!.end.left, 1e-9)
+        assertEquals("flipped", 0.3, zoom.swapped(false, info).zoom!!.end.top, 1e-9)
+        val draft = Draft(Timeline.of(listOf(Segment(a, 10..59), Segment(b, 0..29), Segment(a, 60..99))))
+        val zoomed = draft.withZoom(draft.timeline.all, a, ZoomPart.ALL, part)
+        assertEquals("each segment has its own times", listOf(10 to 59, null, 60 to 99),
+            zoomed.timeline.segments.map { s -> s.effects.zoom?.let { z -> s.source.index.run { (0..lastFrame).first { startUs(it) == z.startUs } to (0..lastFrame).first { startUs(it) == z.endUs } } } })
+        assertTrue(zoomed.withZoom(zoomed.timeline.all, null, ZoomPart.ALL, ZoomPart.ALL).timeline == draft.timeline)
     }
 }

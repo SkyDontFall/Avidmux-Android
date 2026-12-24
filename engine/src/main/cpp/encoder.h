@@ -33,6 +33,11 @@ struct VideoEncoding {
      * video decides about size, turn and shape. side can still make it smaller.
      */
     Size size = {};
+    /**
+     * Pictures per second of the result, or 0/1 to keep all frames with their times. Frame k then shows what the edit shows at
+     * the middle of its time, so frames are repeated or left out, but never mixed. That is what FFmpeg's fps filter does.
+     */
+    AVRational rate = {0, 1};
     /** For tests: sees each finished frame before it is encoded. */
     std::function<void(const AVFrame*)> watch = {};
 };

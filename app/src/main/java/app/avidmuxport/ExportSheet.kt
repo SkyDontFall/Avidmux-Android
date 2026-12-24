@@ -132,7 +132,7 @@ fun ExportSheet(
             about = "Keeps exactly the frames you chose.",
             draft = draft,
             edit = remember(draft, look, video) {
-                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = output)
+                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = output, rate = draft.rate)
             },
             container = container,
             wanted = state.export.sound,
@@ -144,6 +144,10 @@ fun ExportSheet(
             if (decoding.wanted) decoding.problem?.let {
                 Text("Decodes in software, as the phone's decoder cannot be used here. $it", style = MaterialTheme.typography.bodyMedium)
             }
+            if (output != null || draft.rate != null) Text(
+                listOfNotNull(output?.size?.toString(), draft.rate?.let { "${it.label} frames per second" }).joinToString(", ", "The result has ", "."),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
                 val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
@@ -198,7 +202,7 @@ private fun NameField(now: String, onName: (String) -> Unit) {
 /** Why what this edit exports cannot be a copy, or null if effects do not matter. */
 val Draft.effectsProblem: String?
     get() {
-        val names = exportSegments.flatMap { it.effects.names }.distinct() + listOfNotNull("size".takeIf { canvas != null })
+        val names = exportSegments.flatMap { it.effects.names }.distinct() + listOfNotNull("size".takeIf { canvas != null }, "frame rate".takeIf { rate != null })
         return if (names.isEmpty()) null
         else "Effects change the picture itself, so it has to be encoded again. This edit uses: ${names.joinToString()}."
     }

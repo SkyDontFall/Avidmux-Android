@@ -27,12 +27,13 @@ internal object Native {
     external fun copyEnds(source: Long): IntArray
     external fun joinStarts(source: Long): IntArray
 
-    external fun openDecoder(source: Long, rough: Boolean): Long
+    external fun openDecoder(source: Long, rough: Boolean, phones: Boolean): Long
     external fun closeDecoder(decoder: Long)
     /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main]. With no size, the frames as they are. */
     external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
+    external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
 
     external fun grabFrame(decoder: Long, frame: Int, fd: Int)

@@ -130,15 +130,24 @@ data class Draft(
         val from = timeline.segmentAt(frame)
         val to = from + places
         if (places == 0 || to !in timeline.segments.indices) return null
-        val moving = timeline.framesOf(from)
-        // Neighbors may become one segment, so new positions are counted in frames.
-        val first = timeline.segments.toMutableList().apply { removeAt(from) }.take(to).sumOf { it.frames.count() }
+        return moveSegment(from, timeline.framesOf(to).run { if (places > 0) last + 1 else first })
+    }
+
+    /**
+     * With this segment in front of frame [at], counted as it is now; the frame count means after the end. A segment that
+     * goes on across that place is split. Null if nothing would change.
+     */
+    fun moveSegment(segment: Int, at: Int): Draft? {
+        val moving = timeline.framesOf(segment)
+        if (at in moving.first..moving.last + 1) return null
+        val first = if (at > moving.last) at - moving.count() else at
         fun moved(frame: Int): Int {
             if (frame in moving) return first + frame - moving.first
             val without = if (frame > moving.last) frame - moving.count() else frame
             return if (without >= first) without + moving.count() else without
         }
-        return Draft(timeline.withMoved(from, to), frame = moved(frame), sound = sound, named = named.moved(::moved))
+        val rest = timeline.without(moving)!! // there is something at that place
+        return Draft(rest.withInserted(timeline.slice(moving), first), frame = moved(frame), sound = sound, named = named.moved(::moved))
     }
 
     /** At the frames that [to] says, without those where it says null. */

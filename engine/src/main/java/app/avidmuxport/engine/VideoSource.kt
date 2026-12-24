@@ -103,9 +103,12 @@ class SoundSource private constructor(@Volatile private var pointer: Long) : Add
     }
 }
 
-/** Decodes exact single frames in software. Use from one thread at a time. */
-class StillDecoder(private val source: VideoSource) : AutoCloseable {
-    private var handle = Native.openDecoder(source.handle)
+/**
+ * Decodes exact single frames in software. Use from one thread at a time. With [rough], it is meant for small pictures
+ * of keyframes: it takes one processor core and as little time as possible, and the values are not exact.
+ */
+class StillDecoder(private val source: VideoSource, rough: Boolean = false) : AutoCloseable {
+    private var handle = Native.openDecoder(source.handle, rough)
 
     /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. */
     fun render(frame: Int, maxSide: Int = Int.MAX_VALUE): Bitmap {

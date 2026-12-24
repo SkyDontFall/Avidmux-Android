@@ -112,8 +112,9 @@ jlong keep(MediaRef file) {
 /** Keeps its Source alive even if Kotlin closes that first. */
 struct DecoderHandle {
     SourceRef source;
-    FrameDecoder decoder;
-    explicit DecoderHandle(const SourceRef& s) : source(s), decoder(*source) {}
+    std::unique_ptr<FrameDecoder> decoder;
+    DecoderHandle(const SourceRef& s, bool rough)
+        : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source)) {}
 };
 
 template <class T>
@@ -338,9 +339,9 @@ JNI(jintArray, copyEnds)(JNIEnv* env, jobject, jlong source) {
     return guard(env, [&] { return toInts(env, sourceAt(source)->copyEnds()); });
 }
 
-JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source) {
+JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough) {
     return guard(env,
-                 [&] { return reinterpret_cast<jlong>(new DecoderHandle(sourceAt(source))); });
+                 [&] { return reinterpret_cast<jlong>(new DecoderHandle(sourceAt(source), rough)); });
 }
 JNI(void, closeDecoder)(JNIEnv*, jobject, jlong decoder) {
     delete reinterpret_cast<DecoderHandle*>(decoder);
@@ -348,7 +349,7 @@ JNI(void, closeDecoder)(JNIEnv*, jobject, jlong decoder) {
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const AVFrame* f = d->decoder.get(frame);
+        const AVFrame* f = d->decoder->get(frame);
         AndroidBitmapInfo info;
         void* pixels;
         if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
@@ -376,7 +377,7 @@ JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, 
 JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jint fd) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const AVFrame* f = d->decoder.get(frame);
+        const AVFrame* f = d->decoder->get(frame);
         AVRational aspect = f->sample_aspect_ratio;
         if (aspect.num <= 0 || aspect.den <= 0) aspect = {1, 1};
         PacketPtr png = encodePng(f, d->source->rotation(), aspect);
@@ -457,6 +458,48 @@ JNI(void, readStream)(JNIEnv* env, jobject, jlong stream, jlong first, jshortArr
             if (env->ExceptionCheck()) throw JavaException{};
             done += n;
         }
+    });
+}
+
+/**
+ * Where the sound of the first track comes from, five numbers for each run without a cut: when it begins in the edited
+ * video, its length, where it begins in the file, all in nanoseconds, the number of the file's track, and which file
+ * that is: a place in sources, -1 for the added file, or -2 for silence.
+ */
+JNI(jlongArray, soundPieces)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
+    return guard(env, [&] {
+        const auto track = tracksFrom(env, longs, ints, gains, languages).at(0);
+        const auto segments = segmentsFrom(env, sources, ranges);
+        std::vector<int64_t> all;
+        for (const Piece& p : piecesOf(track, Layout::of(segments, NANO, start))) {
+            int64_t which = p.media ? -1 : -2;
+            for (size_t i = 0; p.media && i < segments.size() && which < 0; i++)
+                if (segments[i].source == p.media) which = int64_t(i);
+            all.insert(all.end(), {p.out, p.length, p.from, p.track, which});
+        }
+        return toLongs(env, all);
+    });
+}
+
+JNI(jlong, openLoudness)(JNIEnv* env, jobject, jlong file, jint track, jint channels, jint inputs, jintArray map) {
+    return guard(env, [&] {
+        std::vector<int> m(env->GetArrayLength(map));
+        env->GetIntArrayRegion(map, 0, jsize(m.size()), m.data());
+        return reinterpret_cast<jlong>(new Loudness(mediaAt(file), track, channels, inputs, std::move(m)));
+    });
+}
+JNI(void, closeLoudness)(JNIEnv*, jobject, jlong handle) {
+    delete reinterpret_cast<Loudness*>(handle);
+}
+/** Fills out from this stretch of 5 ms on. 16384 is full scale; the numbers have no sign. */
+JNI(void, readLoudness)(JNIEnv* env, jobject, jlong handle, jlong first, jshortArray out) {
+    guard(env, [&] {
+        std::vector<float> peaks(env->GetArrayLength(out));
+        reinterpret_cast<Loudness*>(handle)->read(first, peaks.data(), int(peaks.size()));
+        std::vector<jshort> small(peaks.size());
+        // Rounded up, so that only silence is 0.
+        for (size_t i = 0; i < peaks.size(); i++) small[i] = jshort(uint16_t(std::min(65535.f, std::ceil(peaks[i] * 16384))));
+        env->SetShortArrayRegion(out, 0, jsize(small.size()), small.data());
     });
 }
 

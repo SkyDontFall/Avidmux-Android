@@ -53,8 +53,16 @@ static bool test(const char* path) {
                 problem = "random access to " + std::to_string(n) + " gave " + std::to_string(got) +
                           " instead of " + std::to_string(codes[n]);
         }
-        if (d.errors() + r.errors() && problem.empty())
-            problem = std::to_string(d.errors() + r.errors()) + " decoder errors";
+        // The small pictures of the timeline: every keyframe, last one first.
+        auto rough = FrameDecoder::rough(s);
+        for (int n = s.frameCount() - 1; n >= 0; n--) {
+            if (!s.frame(n).startable()) continue;
+            const int got = readBarcode(rough->get(n));
+            if (got != codes[n] && problem.empty())
+                problem = "the small picture of keyframe " + std::to_string(n) + " shows " + std::to_string(got) + " instead of " + std::to_string(codes[n]);
+        }
+        const int errors = d.errors() + r.errors() + rough->errors();
+        if (errors && problem.empty()) problem = std::to_string(errors) + " decoder errors";
         printf("%s %-24s %3d frames %d..%d rot %d %d-bit starts %s ends %s %s\n",
                problem.empty() ? "ok  " : "FAIL", name, s.frameCount(), codes.front(), codes.back(),
                s.rotation(), s.bitDepth(), list(s.copyStarts()).c_str(), list(s.copyEnds()).c_str(),

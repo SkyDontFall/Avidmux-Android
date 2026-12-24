@@ -18,6 +18,11 @@ data class Settings(
     /** Where the bar is in full screen: 0 is at the left or top, 1 at the right or bottom. */
     val barX: Float = 0.5f,
     val barY: Float = 1f,
+    /** What the timeline shows. */
+    val smallPictures: Boolean = true,
+    val waveform: Boolean = true,
+    /** Markers and segments that are dragged snap to what they come near. */
+    val snap: Boolean = true,
 )
 
 /** Keeps the [Settings] when the app ends. */
@@ -27,6 +32,7 @@ class SettingsStore(context: Context) {
         Settings(
             file.getBoolean("showAll", showAll), file.getFloat("pictureHeight", pictureHeight), file.getFloat("pictureWidth", pictureWidth),
             file.getFloat("barX", barX), file.getFloat("barY", barY),
+            file.getBoolean("smallPictures", smallPictures), file.getBoolean("waveform", waveform), file.getBoolean("snap", snap),
         )
     })
     val settings: StateFlow<Settings> = _settings.asStateFlow()
@@ -37,6 +43,7 @@ class SettingsStore(context: Context) {
         file.edit {
             putBoolean("showAll", new.showAll).putFloat("pictureHeight", new.pictureHeight).putFloat("pictureWidth", new.pictureWidth)
                 .putFloat("barX", new.barX).putFloat("barY", new.barY)
+                .putBoolean("smallPictures", new.smallPictures).putBoolean("waveform", new.waveform).putBoolean("snap", new.snap)
         }
     }
 }

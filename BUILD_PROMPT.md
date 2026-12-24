@@ -142,7 +142,8 @@ video stays visible, and stays open until the user closes it.
 
 **A8. Snapping.** While the user drags a marker or a segment, it snaps to cuts, markers, named markers and the position
 when it comes near, with a short vibration. So markers and segments can be dragged on the timeline, which is new. It can
-be turned off, and moves nothing that the user does not drag.
+be turned off, and moves nothing that the user does not drag. A marker is dragged by a grip, a segment after a long press.
+A segment that is dropped inside another one splits it, and the app says so before the finger is lifted.
 
 **A9. The app's own media picker.**
 

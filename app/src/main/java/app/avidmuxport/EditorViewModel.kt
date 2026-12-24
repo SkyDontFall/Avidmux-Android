@@ -18,12 +18,14 @@ import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.History
 import app.avidmuxport.engine.Level
+import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.NamedMarker
 import app.avidmuxport.engine.Project
 import app.avidmuxport.engine.ProjectSound
 import app.avidmuxport.engine.ProjectSource
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
+import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.Timeline
@@ -134,6 +136,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProjectStore(app)
     private val log = (app as App).log
     private val stills = Stills()
+    /** What the timeline shows beside the segments. */
+    val art = TimelineArt({ (app as App).artCache }, ::keyOf) { log.error("Drawing the timeline", it) }
     private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
     private var openJob: Job? = null
     private var searchJob: Job? = null
@@ -319,10 +323,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(videos = it.videos - unused.map { v -> v.source }.toSet(), sounds = it.sounds - unusedSounds.map { v -> v.source }.toSet())
         }
         unused.forEach { close(it.source) }
-        unusedSounds.forEach { exports.closeWhenIdle(it.source) }
+        unusedSounds.forEach { close(it.source) }
     }
 
-    private fun close(source: VideoSource) = stills.release(source) { exports.closeWhenIdle(source) }
+    private fun close(source: VideoSource) = art.release(source) { stills.release(source) { exports.closeWhenIdle(source) } }
+    private fun close(source: SoundSource) = art.release(source) { exports.closeWhenIdle(source) }
+
+    /** What tells an open file from all others, or null if it is not open. */
+    private fun keyOf(file: AutoCloseable): String? = when (file) {
+        is VideoSource -> state.value.videos[file]?.run { "$uri $size ${source.index.count} ${source.index.durationUs}" }
+        is SoundSource -> state.value.sounds[file]?.run { "$uri $size ${source.durationUs}" }
+        else -> null
+    }
 
     // Projects
 
@@ -626,10 +638,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun keepMarked() = edit { it.keepMarked() }
     fun moveSegment(places: Int) = edit { it.moveSegment(places) }
+    /** Puts a segment in front of frame [at], if that is another place. */
+    fun moveSegment(segment: Int, at: Int) = edit { it.moveSegment(segment, at) }
 
     fun setStart() = look { it.markStart() }
     fun setEnd() = look { it.markEnd() }
     fun markAll() = look { it.markAll() }
+    fun mark(markers: Markers) = look { it.copy(markers = markers) }
 
     /** Gives the current frame this name, or another one. */
     fun nameFrame(name: String) = edit { it.withName(name) }
@@ -770,7 +785,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         editPlayer.release()
         state.value.videos.values.forEach { close(it.source) }
-        state.value.sounds.values.forEach { exports.closeWhenIdle(it.source) }
-        stills.close()
+        state.value.sounds.values.forEach { close(it.source) }
+        art.close { stills.close() }
     }
 }

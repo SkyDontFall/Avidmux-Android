@@ -244,6 +244,43 @@ void SoundStream::read(float** planes, int offset, int count) {
     }
 }
 
+Loudness::Loudness(std::shared_ptr<const Media> media, int track, int channels, int inputs, std::vector<int> map)
+    : media_(std::move(media)), track_(track) {
+    const AVStream* st = media_->soundStream(track);
+    if (!st) throw Error("The file has no such audio track.");
+    if (!map.empty() && int(map.size()) != channels) throw Error("The channel settings do not fit.");
+    // Another rate would hardly change the peaks.
+    format_.rate = std::max(1000, st->codecpar->sample_rate);
+    av_channel_layout_default(&format_.layout, channels);
+    format_.inputs = inputs;
+    format_.map = std::move(map);
+    block_.assign(channels, std::vector<float>(size_t(format_.rate) / 100));
+    for (auto& b : block_) planes_.push_back(b.data());
+}
+
+void Loudness::read(int64_t first, float* out, int count) {
+    const auto sampleAt = [&](int64_t stretch) { return av_rescale_rnd(stretch * STRETCH, format_.rate, NANO.den, AV_ROUND_DOWN); };
+    const Extent extent = media_->extent(track_);
+    for (int i = 0; i < count; i++) {
+        const int64_t n = first + i;
+        if ((n + 1) * STRETCH <= extent.start || n * STRETCH >= extent.end) {
+            out[i] = 0;
+            continue;
+        }
+        if (n != next_) {
+            if (reader_) reader_->restart(n * STRETCH, extent.end);
+            else reader_ = std::make_unique<AudioReader>(media_, track_, n * STRETCH, extent.end, format_);
+        }
+        const int samples = static_cast<int>(sampleAt(n + 1) - sampleAt(n));
+        reader_->read(planes_.data(), 0, samples);
+        float peak = 0;
+        for (const auto& b : block_)
+            for (int k = 0; k < samples; k++) peak = std::max(peak, std::abs(b[k]));
+        out[i] = peak;
+        next_ = n + 1;
+    }
+}
+
 double peakOf(const SoundTrack& track, const Layout& layout, const Progress& progress) {
     SoundTrack plain = track;
     plain.gain = 1;

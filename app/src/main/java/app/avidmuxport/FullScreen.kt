@@ -63,9 +63,10 @@ fun FullScreen(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween) {
                     val style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
                     Text("${formatTime(draft.timeline.startUs(draft.frame))} / ${formatTime(draft.timeline.durationUs)}", style = style)
-                    Text("Frame ${draft.frame}", style = style)
+                    Text(timelineZoom.hint ?: "Frame ${draft.frame}", style = style)
                 }
-                TimelineView(draft, state.videos.keys, timelineZoom, model::goTo)
+                // The picture itself needs the room.
+                TimelineView(state, draft, timelineZoom, settings, model, pictures = false)
             }
         }
     }

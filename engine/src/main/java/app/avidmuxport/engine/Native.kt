@@ -23,7 +23,7 @@ internal object Native {
     external fun copyEnds(source: Long): IntArray
     external fun joinStarts(source: Long): IntArray
 
-    external fun openDecoder(source: Long): Long
+    external fun openDecoder(source: Long, rough: Boolean): Long
     external fun closeDecoder(decoder: Long)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
@@ -65,6 +65,14 @@ internal object Native {
     ): Long
     external fun closeStream(stream: Long)
     external fun readStream(stream: Long, first: Long, out: ShortArray, count: Int)
+
+    external fun soundPieces(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+    ): LongArray
+    external fun openLoudness(file: Long, track: Int, channels: Int, inputs: Int, map: IntArray): Long
+    external fun closeLoudness(handle: Long)
+    external fun readLoudness(handle: Long, first: Long, out: ShortArray)
 
     external fun readAudio(source: Long, track: Int, rate: Int): FloatArray
     external fun audioPacketHashes(file: Long, track: Int): LongArray

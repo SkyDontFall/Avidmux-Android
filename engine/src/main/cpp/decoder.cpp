@@ -9,8 +9,14 @@ static const AVCodec* softwareDecoder(AVCodecID id) {
     return avcodec_find_decoder(id);
 }
 
-FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes)
-    : source_(source), reader_(source, false), cacheBytes_(cacheBytes) {
+FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes) : FrameDecoder(source, cacheBytes, false) {}
+
+std::unique_ptr<FrameDecoder> FrameDecoder::rough(const Source& source) {
+    return std::unique_ptr<FrameDecoder>(new FrameDecoder(source, 0, true));
+}
+
+FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes, bool rough)
+    : source_(source), reader_(source, false), cacheBytes_(cacheBytes), rough_(rough) {
     const AVCodecParameters* par = source.videoParams();
     const AVCodec* codec = softwareDecoder(par->codec_id);
     if (!codec || (codec->capabilities & AV_CODEC_CAP_HARDWARE))
@@ -18,7 +24,8 @@ FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes)
     codec_.reset(avcodec_alloc_context3(codec));
     if (!codec_) throw std::bad_alloc();
     check(avcodec_parameters_to_context(codec_.get(), par), "Decoder setup");
-    codec_->thread_count = 0;
+    codec_->thread_count = rough ? 1 : 0;
+    if (rough) codec_->skip_loop_filter = AVDISCARD_ALL;
     // Packets carry frame numbers instead of times, so decoded frames identify themselves.
     codec_->pkt_timebase = {1, 1000};
     check(avcodec_open2(codec_.get(), codec, nullptr), "Opening the decoder");
@@ -85,14 +92,21 @@ const AVFrame* FrameDecoder::get(int n) {
     const int wanted = source_.frames()[n];
     if (nextPacket_ < 0 || draining_ || n <= lastFrame_ || from >= nextPacket_) start(from);
 
-    // A decoder never holds back more frames than this.
-    const int limit = wanted + 64 + std::max(codec_->thread_count, 0);
+    // A decoder never holds back more frames than this. The second field of a frame has a packet of its own.
+    const auto& packets = source_.packets();
+    const bool fields = wanted + 1 < int(packets.size()) && packets[wanted + 1].flags & PacketEntry::SecondField;
+    const int limit = rough_ ? wanted + fields : wanted + 64 + std::max(codec_->thread_count, 0);
     for (;;) {
         FramePtr frame = newFrame();
         int err = avcodec_receive_frame(codec_.get(), frame.get());
         if (err == AVERROR(EAGAIN)) {
-            if (nextPacket_ > limit) break;
-            sendNext();
+            if (nextPacket_ > limit) {
+                if (!rough_ || draining_) break;
+                draining_ = true;
+                avcodec_send_packet(codec_.get(), nullptr);
+            } else {
+                sendNext();
+            }
             continue;
         }
         if (err == AVERROR_EOF) break;

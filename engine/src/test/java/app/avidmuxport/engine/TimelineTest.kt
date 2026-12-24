@@ -111,8 +111,9 @@ class TimelineTest {
                         val i = random.nextInt(t.segments.size)
                         val to = random.nextInt(t.segments.size)
                         val parts = List(t.segments.size) { plain.slice(t.framesOf(it)) }.toMutableList()
+                        val moving = t.slice(t.framesOf(i))
                         parts.add(to, parts.removeAt(i))
-                        t = t.withMoved(i, to)
+                        t.without(t.framesOf(i))?.let { t = it.withInserted(moving, parts.take(to).sumOf { p -> p.size }) }
                         plain = parts.flatten()
                     }
                 }

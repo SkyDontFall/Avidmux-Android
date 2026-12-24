@@ -124,6 +124,21 @@ class DraftTest {
         assertNull(start.moveSegment(1))
     }
 
+    @Test
+    fun segmentsGoToAnyPlace() {
+        val d = start.goTo(40).insert(listOf(b.whole())).mark(3..5) // a0..39 b0..29 a40..99
+        assertEquals("to the end", listOf("a0..99", "b0..29"), d.moveSegment(1, 130)!!.parts())
+        assertEquals("to the start", listOf("a40..99", "a0..39", "b0..29"), d.moveSegment(2, 0)!!.parts())
+        assertEquals("into one before it", listOf("a0..9", "b0..29", "a10..99"), d.moveSegment(1, 10)!!.parts())
+        val into = d.goTo(41).withName("in b").moveSegment(1, 100)!!
+        assertEquals("into one after it", listOf("a0..69", "b0..29", "a70..99"), into.parts())
+        assertEquals(SourceFrame(b, 1), into.timeline.sourceFrame(into.frame))
+        assertEquals("in b ${into.frame}", into.names().single())
+        for (at in 40..70) assertNull("it is there already", d.moveSegment(1, at))
+        assertNull(start.moveSegment(0, 0))
+        assertNull(start.moveSegment(0, 100))
+    }
+
     private val named = start.goTo(70).withName("late").goTo(10).withName("early").goTo(30).withName(" middle ")
 
     private fun Draft.names() = named.map { "${it.name} ${it.frame}" }

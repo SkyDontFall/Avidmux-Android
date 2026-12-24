@@ -126,7 +126,7 @@ class PictureViewTest : ScreenTest() {
     fun theHandleResizesThePictureAndRemembersIt() {
         openAndLook("size_1080x1920.mp4")
         val own = bounds().height
-        drag("Size of the picture", 0, 150)
+        drag("Size of the picture", 0, 190)
         val large = bounds().height
         assertTrue("$own to $large", large > own + 100.dp)
         assertEquals("one of the sizes", 0.7f, SettingsStore(screen.activity).settings.value.pictureHeight)

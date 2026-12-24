@@ -105,10 +105,6 @@ class Timeline private constructor(val segments: List<Segment>) {
         return of(slice(0..<at) + parts + slice(at..lastFrame))
     }
 
-    /** One segment taken out and put back so that it becomes number [to]. */
-    fun withMoved(segment: Int, to: Int): Timeline =
-        of(segments.toMutableList().apply { add(to, removeAt(segment)) })
-
     override fun equals(other: Any?) = other is Timeline && other.segments == segments
     override fun hashCode() = segments.hashCode()
     override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { "${it.frames}" }

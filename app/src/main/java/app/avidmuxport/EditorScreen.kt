@@ -388,16 +388,17 @@ private fun Editing(
             )
         }
         Text(
-            "Marked: " + when {
+            zoom.hint ?: ("Marked: " + when {
                 draft.markers.isEmpty -> "nothing"
                 draft.allMarked -> "everything, "
                 else -> draft.markers.frames.run { if (first == last) "frame $first, " else "frames $first–$last, " }
-            } + if (draft.markers.isEmpty) "" else formatTime(timeline.markerUs(draft.markers.end) - timeline.markerUs(draft.markers.start)),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            } + if (draft.markers.isEmpty) "" else formatTime(timeline.markerUs(draft.markers.end) - timeline.markerUs(draft.markers.start))),
+            maxLines = 1, style = MaterialTheme.typography.bodySmall,
+            color = if (zoom.hint == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
         )
     }
 
-    TimelineView(draft, state.videos.keys, zoom, model::goTo)
+    TimelineView(state, draft, zoom, settings, model)
     if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.End) {
         IconAction(R.drawable.ic_zoom_out, "Zoom out", !zoom.view.isWhole) { zoom.out(draft) }
         IconAction(R.drawable.ic_zoom_in, "Zoom in", zoom.view.canZoomIn) { zoom.closer(draft) }
@@ -506,11 +507,17 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
                 val saved by model.lastSaved.collectAsStateWithLifecycle()
                 val context = LocalContext.current
                 item("Open the last saved file", saved != null) { saved?.let { if (!context.view(it)) model.cannotView(it) } }
-                DropdownMenuItem(
-                    text = { Text("Show all controls") }, trailingIcon = { Checkbox(settings.showAll, null) },
-                    modifier = Modifier.semantics { toggleableState = ToggleableState(settings.showAll) },
-                    onClick = { more = false; model.change { it.copy(showAll = !it.showAll) } },
+                @Composable
+                fun choice(label: String, on: Boolean, change: (Settings) -> Settings) = DropdownMenuItem(
+                    text = { Text(label) }, trailingIcon = { Checkbox(on, null) },
+                    modifier = Modifier.semantics { toggleableState = ToggleableState(on) },
+                    onClick = { more = false; model.change(change) },
                 )
+                HorizontalDivider()
+                choice("Small pictures", settings.smallPictures) { it.copy(smallPictures = !it.smallPictures) }
+                choice("Waveform", settings.waveform) { it.copy(waveform = !it.waveform) }
+                choice("Snap while dragging", settings.snap) { it.copy(snap = !it.snap) }
+                choice("Show all controls", settings.showAll) { it.copy(showAll = !it.showAll) }
             }
         }
     }

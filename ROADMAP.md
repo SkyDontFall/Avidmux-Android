@@ -129,6 +129,24 @@ later parts.
   https://avidemux.org. Say that it inspired this app, and that none of its code is used (if still true).
 - **Choose the name of the exported file.** The export settings show a name field, already filled in with the
   original file's name, so the user can change it or export right away. Never overwrite an existing file.
+- **Choose how much the app may see: all videos or only some.** Today the app can read only the files the user picks, one
+  selection at a time. In addition, the app gets its own media picker, which shows the videos it has access to.
+  - Android asks the question, the first time the user opens the picker and not when the app starts: allow all, allow
+    limited access, or don't allow.
+  - With limited access, the picker shows the chosen videos and an "Allow more videos" button. It opens Android's
+    selection again. Android's dialog never appears without a tap on a button.
+  - Without access, everything works as today, through "From gallery" and "From files". "From files" always stays, for
+    projects and for files that Android does not list as videos.
+  - Android 14 and newer offer limited access. On Android 10 to 13 the choice is all or nothing, so the button is not shown.
+  - The user can change the access at any time in Android's settings, and limited access can expire. The app checks it each
+    time it returns to the screen and never remembers it. If a video in a project can no longer be read, the user locates
+    it, as today.
+  - "All" means all videos, not every file on the phone. The brief decides whether the picker also lists audio files, which
+    have a permission of their own.
+  - **Google Play** allows this permission only if the system's picker is not enough for the main purpose of the app, and
+    asks for a declaration. The brief checks whether this app qualifies before the work starts. Source:
+    [Google Play's rules](https://support.google.com/googleplay/android-developer/answer/14115180). How it works:
+    [Partial access to photos and videos](https://developer.android.com/about/versions/14/changes/partial-photo-video-access).
 
 **Done when:**
 
@@ -137,6 +155,8 @@ later parts.
   measures it in dp, with the default settings, paused and with no message showing: a 16:9 and a 9:16 video, each on a
   screen of 360 x 800 dp and of 800 x 360 dp, with the same fixed system bars and no camera cutout before and after.
   The sizes in 0.3.0 are measured and written down before the work starts.
+- Videos can be opened with full access, with limited access and with none. With limited access, the button adds more videos
+  to the picker. Taking the access away in Android's settings does not crash the app or lose the edit.
 
 ### Part B: formats
 

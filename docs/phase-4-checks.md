@@ -80,3 +80,12 @@ desktop. **Status: in work, started 24 December 2026.**
 | Projects and the list of recent files find a series again, or ask for its folder | `ImageSeriesTest.aProjectFindsItsPicturesAgain` |
 | (P) The same with the phone's encoders | `ImagesTest`. Not done yet |
 | (P) With Android's own folder chooser, in the shipping build | `shipping_tests.py`. Not done yet |
+| **B3** MOV, TS, MPG, FLV, raw H.264 and raw HEVC: a copy has the same packets, frames, times, colors and bit depth as the original, and exports are exact to the frame. Sound stays with the picture | `output_test`, 120 of 120 clips; the worst change of the sound is below 0.05 s. `join_test` with 24 parts and `pair_test` with two different videos now go through these file types too |
+| What Android's own reader finds in each file type, and what the phone's decoder makes of it | (P) `OutputsTest.picturesThatAndroidFinds`, `.soundThatAndroidFinds`: 56 pairs of picture and file type and 53 of sound, all like the tables in [formats.md](formats.md). Outputs that Android does not find are offered with a warning until the user decides |
+| The sheet says what Android will not find, what a file type cannot hold, and what raw streams lack | `ExportingTest.theSheetSaysWhatAndroidDoesNotFind`, `.rawStreamsSayWhatTheyLack` |
+| Every kind of sound offered for a file type is complete there | (P) `SoundTracksTest.everyOfferedKindOfSound`, now with all file types |
+| (P) What the phone's encoder makes, in each file type | `OutputsTest.encodedForEveryFileType`, also the raw streams and a turned video |
+| Raw streams go to `Download/AvidmuxPort`, and unfinished files there are removed like the others | `ExportingTest.rawStreamsSayWhatTheyLack`; (P) `shipping_tests.py`. Not done yet |
+| **B4** Turning and reshaping without re-encoding in MP4, MOV and MKV: the packets stay the same, and the result can be used again | `output_test` with 4 directions for each clip, `ExportingTest.theLookIsWrittenWithoutEncoding`, `FormatTest.typedShapes`, `ProjectTest` (saved in the project) |
+| (P) Android sees that the picture is turned | `OutputsTest.aNewLookWithoutEncoding`: in MP4 and MOV. Android ignores it in MKV files, so the app warns there |
+| Where the file type cannot store it, a copy is refused and re-encoding turns the picture itself | `output_test` with `rot90.mp4`, `ExportingTest.aTurnedVideoIsTurnedItselfWhereTheFileCannotSaySo` |

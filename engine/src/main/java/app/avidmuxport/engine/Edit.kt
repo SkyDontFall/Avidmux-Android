@@ -5,21 +5,26 @@ import android.os.ParcelFileDescriptor
 import kotlin.math.log10
 import kotlin.math.pow
 
-/** Output file types. The order matches the native enum. */
-enum class Container(val label: String, val extension: String, val mimeType: String) {
-    Mp4("MP4", "mp4", "video/mp4"),
-    Mkv("MKV", "mkv", "video/x-matroska");
-
-    companion object {
-        /** MP4 and MOV stay in that family; everything else goes to MKV, which holds almost any codec. Pictures have to be encoded anyway. */
-        fun defaultFor(info: VideoInfo): Container = if (info.isMp4Family || info.isImages) Mp4 else Mkv
-    }
-}
-
 enum class ExportMode { Copy, Reencode }
 
 /** What happens to the sound when the picture is re-encoded. */
-enum class Sound(val label: String) { Original("Keep original sound"), Aac("Convert to AAC") }
+enum class Sound { Original, Converted }
+
+/**
+ * How players shall show the picture. It is only written into the file; the picture itself stays the same. It is turned
+ * clockwise by [turn] degrees more than so far, and seen like that, it is [wide] to [high]. Zeros leave its shape alone.
+ */
+data class Look(val turn: Int = 0, val wide: Int = 0, val high: Int = 0) {
+    init {
+        require(turn in 0..270 && turn % 90 == 0 && (wide == 0) == (high == 0) && wide in 0..MOST && high in 0..MOST) { "bad look $this" }
+    }
+
+    val isPlain get() = turn == 0 && wide == 0
+
+    companion object {
+        const val MOST = 10_000
+    }
+}
 
 /** A run of frames, first and last included. */
 data class Segment(val source: Footage, val frames: IntRange) {
@@ -34,11 +39,11 @@ data class Segment(val source: Footage, val frames: IntRange) {
  * What to export: segments played one after the other. [main] sets the format of the picture. [tracks] are the audio
  * tracks; null means the user has not changed them, so they are the main video's. Only then does [sound] count, and
  * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first
- * segment begins, for added audio files.
+ * segment begins, for added audio files. Only some file types take a [look].
  */
 data class Edit(
-    val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Aac,
-    val tracks: List<SoundTrack>? = null, val startUs: Long = 0,
+    val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Converted,
+    val tracks: List<SoundTrack>? = null, val startUs: Long = 0, val look: Look = Look(),
 ) {
     init {
         require(segments.any { it.source == main })
@@ -148,16 +153,28 @@ object Exporter {
     }
 
     /** Which kinds of sound to offer in this container: those that Android's own reader finds there. */
-    fun codecsFor(container: Container): List<SoundCodec> = SoundCodec.entries - when (container) {
-        Container.Mp4 -> SoundCodec.Pcm
-        Container.Mkv -> SoundCodec.Ac3
+    fun codecsFor(container: Container): List<SoundCodec> = when (container) {
+        Container.Mp4 -> SoundCodec.entries - SoundCodec.Pcm
+        Container.Mkv -> SoundCodec.entries - SoundCodec.Ac3
+        Container.Mov -> listOf(SoundCodec.Aac, SoundCodec.Pcm, SoundCodec.Mp3)
+        Container.Ts -> listOf(SoundCodec.Aac, SoundCodec.Ac3, SoundCodec.Mp3)
+        Container.Mpg -> listOf(SoundCodec.Mp3)
+        // Android finds nothing in there. MP3 is left out, as FLV does not know its most usual rate.
+        Container.Flv -> listOf(SoundCodec.Aac, SoundCodec.Flac, SoundCodec.Opus)
+        Container.RawH264, Container.RawHevc -> emptyList()
     }
+
+    /** What sound becomes that nobody chose a codec for, but that has to be converted. */
+    fun usualCodec(container: Container): SoundCodec = if (SoundCodec.Aac in codecsFor(container)) SoundCodec.Aac else SoundCodec.Mp3
 
     /** What [export] will do to the sound. Show it before. Reads a little of the files. */
     fun planSound(edit: Edit, container: Container): List<PlannedTrack> {
+        if (container.isRaw) return emptyList()
         val tracks = edit.soundTracks
-        val convertAll = edit.tracks == null && edit.mode == ExportMode.Reencode && edit.sound == Sound.Aac
-        return plan(edit, tracks, convertAll, codecsFor(container)) { copies ->
+        if (container == Container.Flv && tracks.size > 1)
+            throw EngineException("FLV files hold only one audio track, and this edit has ${tracks.size}. Remove the others under Audio, or choose another file type.")
+        val convertAll = edit.tracks == null && edit.mode == ExportMode.Reencode && edit.sound == Sound.Converted
+        return plan(edit, tracks, convertAll, container) { copies ->
             edit.flat(copies).run {
                 Native.copyProblems(sources, ranges, start, longs, ints, gains, languages, container.ordinal, edit.mode == ExportMode.Reencode)
             }
@@ -169,16 +186,19 @@ object Exporter {
         val track = edit.soundTracks[index]
         val source = track.sourceTrack(edit.main, edit.segments)
         val copied = SoundContainer.forCopyOf(source?.codec.orEmpty())
-        val planned = plan(edit, listOf(track), false, SoundCodec.entries) { copies ->
+        val planned = plan(edit, listOf(track), false, null) { copies ->
             // One part can be cut anywhere. Joins only depend on the sound being alike.
             edit.flat(copies).run { Native.copyProblems(sources, ranges, start, longs, ints, gains, languages, copied.number, edit.segments.size == 1) }
         }.single()
         return planned to (planned.format?.let { SoundContainer.forCodec(it.codec) } ?: copied)
     }
 
+    /** Without a [container], each track gets a file of its own. */
     private fun plan(
-        edit: Edit, tracks: List<SoundTrack>, convertAll: Boolean, possible: List<SoundCodec>, problems: (List<PlannedTrack>) -> Array<String>,
+        edit: Edit, tracks: List<SoundTrack>, convertAll: Boolean, container: Container?, problems: (List<PlannedTrack>) -> Array<String>,
     ): List<PlannedTrack> {
+        val possible = container?.let(::codecsFor) ?: SoundCodec.entries
+        val fallback = Encoding(container?.let(::usualCodec) ?: SoundCodec.Aac)
         val sources = tracks.map { it.sourceTrack(edit.main, edit.segments) }
         fun converted(i: Int, encoding: Encoding, reason: String?) =
             PlannedTrack(tracks[i], sources[i], tracks[i].formatFor(sources[i] ?: SILENT, encoding), reason)
@@ -189,11 +209,15 @@ object Exporter {
             val wanted = t.encoding
             val problem = whyNot[i]
             when {
-                wanted != null && wanted.codec !in possible -> converted(i, FALLBACK, "This file type cannot hold ${wanted.codec.label} here.")
-                wanted != null || convertAll -> converted(i, wanted ?: FALLBACK, null)
-                t.isProcessed -> converted(i, FALLBACK, "Its settings change the sound itself.")
+                wanted != null && wanted.codec !in possible -> converted(i, fallback, "This file type cannot hold ${wanted.codec.label} here.")
+                container == Container.Mov && wanted?.codec == SoundCodec.Pcm && converted(i, wanted, null).format!!.channels > 2 ->
+                    converted(i, fallback, "Android finds only mono and stereo PCM in MOV files.")
+                container == Container.Mov && wanted?.codec == SoundCodec.Pcm && converted(i, wanted, null).format!!.bits > 16 ->
+                    converted(i, wanted.copy(bits = 16), "Android finds only 16-bit PCM in MOV files.")
+                wanted != null || convertAll -> converted(i, wanted ?: fallback, null)
+                t.isProcessed -> converted(i, fallback, "Its settings change the sound itself.")
                 problem.isNullOrEmpty() -> PlannedTrack(t, sources[i], null)
-                else -> converted(i, FALLBACK, problem)
+                else -> converted(i, fallback, problem)
             }
         }
     }
@@ -215,9 +239,13 @@ object Exporter {
         write(edit, planSound(edit, container), progress) { flat, rest ->
             flat.run {
                 when (edit.mode) {
-                    ExportMode.Copy -> Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, container.ordinal, output.fd, rest)
+                    ExportMode.Copy -> Native.exportCopy(
+                        sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
+                        container.ordinal, output.fd, rest,
+                    )
                     ExportMode.Reencode -> Native.exportReencode(
-                        edit.main.handle, sources, ranges, start, longs, ints, gains, languages, container.ordinal, output.fd, rest,
+                        edit.main.handle, sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
+                        container.ordinal, output.fd, rest,
                     )
                 }
             }
@@ -244,15 +272,24 @@ object Exporter {
         return ExportReport(clipped, measured)
     }
 
-    /** The video codec re-encoding uses. May try out the phone's encoder, so not for the main thread. */
-    fun reencodedAs(main: VideoSource): String = if (Native.outputCodec(main.handle) == "hevc") "HEVC" else "H.264"
+    /** The kinds of video and sound in the result that Android's own reader does not find there, by FFmpeg's names. */
+    fun hiddenFromAndroid(container: Container, video: String, sound: List<PlannedTrack>): List<String> =
+        (listOf(video).filterNot(container::androidFinds) + sound.mapNotNull { p ->
+            val codec = p.format?.codecName ?: p.source!!.codec
+            codec.takeUnless { container.androidFinds(codec, p.format?.channels ?: p.source!!.channels) }
+        }).distinct()
+
+    /** Why no video can be encoded for this container, or null if it can. */
+    fun encodeProblem(container: Container): String? = Native.encodeProblem(container.ordinal).ifEmpty { null }
+
+    /** The video codec re-encoding uses, h264 or hevc. May try out the phone's encoder, so not for the main thread. */
+    fun reencodedAs(main: VideoSource, container: Container): String = Native.outputCodec(main.handle, container.ordinal)
 
     /** What re-encoding this edit loses, written for the user. Ask before exporting unless empty. */
-    fun reencodeWarnings(edit: Edit): List<String> {
-        return edit.flat(emptyList()).run { Native.reencodeWarnings(edit.main.handle, sources, ranges).lines().filter { it.isNotEmpty() } }
+    fun reencodeWarnings(edit: Edit, container: Container): List<String> {
+        return edit.flat(emptyList()).run { Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal).lines().filter { it.isNotEmpty() } }
     }
 
-    private val FALLBACK = Encoding(SoundCodec.Aac)
     /** How much of the progress bar measuring every track may take. */
     private const val MEASURING = 0.3
 }

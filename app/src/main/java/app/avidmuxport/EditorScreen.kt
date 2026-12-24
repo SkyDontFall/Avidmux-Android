@@ -245,7 +245,7 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
             )
             state.main?.source?.info?.let {
                 Text(
-                    "${if (it.isImages && it.codec == "mjpeg") "JPEG" else it.codec.uppercase()}  ${it.width}×${it.height}  ${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "",
+                    "${if (it.isImages && it.codec == "mjpeg") "JPEG" else codecLabel(it.codec)}  ${it.width}×${it.height}  ${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -463,7 +463,7 @@ fun NameEntry(name: String, isNew: Boolean, tight: Boolean, onDismiss: () -> Uni
 
 /** One line to type into. [read] makes something of the text, or returns null while that is not possible. */
 @Composable
-private fun <T : Any> TextEntry(
+fun <T : Any> TextEntry(
     title: String, label: String, action: String, tight: Boolean, onDismiss: () -> Unit, onDone: (T) -> Unit,
     initial: String = "", help: String? = null, read: (String) -> T?,
 ) {

@@ -59,11 +59,13 @@ static bool test(const std::string& path) {
     bool ok = true;
     char line[200];
     std::string notes;
-    for (Container c : {Container::Mp4, Container::Mkv})
+    for (Container c : {Container::Mp4, Container::Mkv, Container::Mov, Container::Ts, Container::Mpg, Container::Flv})
         for (bool copy : {true, false}) {
+            if (copy ? !pictureProblem(*s, c).empty() : !encodeProblem(c).empty()) continue;
+            if (c == Container::Flv && tracks > 1) continue;  // the app says that these hold only one
             const auto& segments = copy ? groups : exact;
             const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/join_" + name +
-                                    (copy ? "_c" : "_r") + (c == Container::Mp4 ? ".mp4" : ".mkv");
+                                    (copy ? "_c." : "_r.") + label(c);
             std::string why;
             if (!problemOf(*s, segments, c, !copy).empty() || (!copy && !tracks)) continue;
             try {
@@ -86,7 +88,7 @@ static bool test(const std::string& path) {
                 const auto shown = codes(r);
                 if (shown != want) why = "wrong frames";
                 else if (copy && packets != videoPacketHashes(r, 0, r.frameCount() - 1)) why = "packets differ";
-                else if (c == Container::Mp4 && !indexFirst(tmp)) why = "the index is not at the start";
+                else if (isMp4(c) && !indexFirst(tmp)) why = "the index is not at the start";
                 else if (audioTracks(r) != tracks) why = "audio tracks lost";
                 for (int t = 0; why.empty() && t < tracks; t++) {
                     // Compared with the source, whose own encoder delay is not our doing.

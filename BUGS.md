@@ -34,6 +34,8 @@ None.
 - [17](BUGS_FIXED.md#17-the-sample-rate-in-the-description-of-a-track-is-not-the-one-in-its-menu). The sample rate in the description of a track is not the one in its menu
 - [18](BUGS_FIXED.md#18-the-last-half-second-of-an-edit-has-no-sound-when-playing-starts-there). The last half second of an edit has no sound when playing starts there
 - [20](BUGS_FIXED.md#20-when-a-frame-cannot-be-decoded-the-picture-of-another-frame-stays). When a frame cannot be decoded, the picture of another frame stays
+- [21](BUGS_FIXED.md#21-a-video-whose-file-states-another-shape-of-the-pixels-than-the-video-itself-cannot-be-copied). A video whose file states another shape of the pixels than the video itself cannot be copied
+- [22](BUGS_FIXED.md#22-sound-tracks-that-ffmpeg-cannot-read-count-as-audio-tracks). Sound tracks that FFmpeg cannot read count as audio tracks
 
 Not a bug: 19, the markers include the frame at the end marker, not as in Avidemux. That is the rule of the Phase 1
 brief. On 24 December 2026 the user decided to change the rule in Phase 4, Part A.

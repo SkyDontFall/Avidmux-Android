@@ -31,6 +31,10 @@ fun decibels(db: Double): String =
 /** Such as 48, 44.1 or -6.5. */
 fun plain(number: Double): String = if (number % 1 == 0.0) number.toInt().toString() else number.toString()
 
+/** Such as "MP4, TS or FLV". */
+fun listOfNames(names: List<String>, last: String): String =
+    if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " $last " + names.last()
+
 /** Such as "44.1 kHz". */
 fun kilohertz(rate: Int): String = "${plain(rate / 1000.0)} kHz"
 
@@ -45,6 +49,11 @@ val SoundFormat.label: String
 fun codecLabel(codec: String): String = when {
     codec.startsWith("pcm_") -> "PCM"
     codec == "eac3" -> "E-AC3"
+    codec == "h264" -> "H.264"
+    codec == "mpeg1video" || codec == "mpeg2video" -> "MPEG-${codec[4]}"
+    codec == "mpeg4" -> "MPEG-4"
+    codec == "mjpeg" -> "Motion JPEG"
+    codec == "prores" -> "ProRes"
     codec == "opus" || codec == "vorbis" -> codec.replaceFirstChar { it.uppercase() }
     else -> codec.uppercase()
 }

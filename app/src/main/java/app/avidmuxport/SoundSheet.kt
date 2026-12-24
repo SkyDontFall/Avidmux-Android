@@ -282,8 +282,8 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
         }
     }
     if (codec != null) {
-        val videos = Container.entries.filter { codec in Exporter.codecsFor(it) }
-        if (videos.size < Container.entries.size) Small("${codec.label} is only offered in ${videos.joinToString { it.label }} and audio files.")
+        val without = Container.entries.filter { !it.isRaw && codec !in Exporter.codecsFor(it) }
+        if (without.isNotEmpty()) Small("${codec.label} is not offered in ${listOfNames(without.map { it.label }, "or")} files.")
         val playable by produceState(true, codec) { value = withContext(Dispatchers.Default) { canPlay(codec) } }
         if (!playable) Text(
             "This phone cannot decode ${codec.label}. Many other phones cannot either, so the result may be silent there.",

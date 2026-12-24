@@ -24,7 +24,7 @@ class ImagesTest {
             val all = source.index.run { 0..lastFrame }
             assertEquals(name, all.toList(), source.codes(all))
             assertEquals("$name: a jump", listOf(17, 3, 29, 28, 0), StillDecoder(source).use { d -> listOf(17, 3, 29, 28, 0).map { d.render(it).barcode() } })
-            for (container in Container.entries) Clips.export(Edit.exactTrim(source, 5..24), container).use { out ->
+            for (container in USUAL) Clips.export(Edit.exactTrim(source, 5..24), container).use { out ->
                 assertEquals(name, (5..24).toList(), out.codes(0..19))
                 assertEquals(name, 760_000L, out.index.startUs(19) - out.index.startUs(0))
                 assertEquals(name, if (name == "png16") 10 else 8, out.info.bitDepth)

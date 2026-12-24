@@ -104,6 +104,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         }
         for (collection in listOf(
             MediaStore.Video.Media.getContentUri(VOLUME), MediaStore.Images.Media.getContentUri(VOLUME), MediaStore.Audio.Media.getContentUri(VOLUME),
+            MediaStore.Downloads.getContentUri(VOLUME),
         )) {
             val ids = context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), pending, null)
                 ?.use { rows -> buildList { while (rows.moveToNext()) add(rows.getLong(0)) } }.orEmpty()
@@ -166,12 +167,15 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
 
     private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
         val type = work.container.mimeType
-        val uri = create(MediaStore.Video.Media.getContentUri(VOLUME), VIDEO_FOLDER, work.title, type)
+        // Android does not take a raw stream for a video.
+        val (collection, folder) = if (work.container.isRaw) MediaStore.Downloads.getContentUri(VOLUME) to RAW_FOLDER
+        else MediaStore.Video.Media.getContentUri(VOLUME) to VIDEO_FOLDER
+        val uri = create(collection, folder, work.title, type)
         created += uri
         val report = context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
             Exporter.export(work.edit, work.container, it, progress)
         }
-        return ExportState.Saved("$VIDEO_FOLDER/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
+        return ExportState.Saved("$folder/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
     }
 
     private fun saveAudio(work: ExportJob.Audio, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
@@ -265,5 +269,6 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/AvidmuxPort"
         val AUDIO_FOLDER = Environment.DIRECTORY_MUSIC + "/AvidmuxPort"
         val PICTURE_FOLDER = Environment.DIRECTORY_PICTURES + "/AvidmuxPort"
+        val RAW_FOLDER = Environment.DIRECTORY_DOWNLOADS + "/AvidmuxPort"
     }
 }

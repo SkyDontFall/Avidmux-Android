@@ -9,8 +9,16 @@
 std::string pictureProblem(const Source& source, Container container) {
     if (source.images()) return "An image sequence has to be encoded to become a video.";
     const AVCodecID codec = source.videoParams()->codec_id;
-    if (canHold(container, codec)) return "";
-    return std::string(label(container)) + " files cannot hold " + displayName(codec) + " video.";
+    const std::string files = std::string(label(container)) + " files ";
+    if (!canHold(container, codec)) return files + "cannot hold " + displayName(codec) + " video.";
+    if (storesLook(container) || isRaw(container)) return "";
+    const std::string instead = " Re-encode it, or choose MP4, MOV or MKV.";
+    if (source.rotation()) return files + "cannot say that this video is turned, so it would lie on its side." + instead;
+    // Only the video itself can still tell players then.
+    const AVRational own = source.videoParams()->sample_aspect_ratio;
+    if (std::abs(av_q2d(pixelAspect(source)) / (own.num > 0 && own.den > 0 ? av_q2d(own) : 1) - 1) > 0.004)
+        return files + "cannot store the shape of this video, so it would look squeezed." + instead;
+    return "";
 }
 
 /** Packet index just past the last one a copy of frames ..last keeps. */
@@ -41,7 +49,8 @@ static void checkCut(const Segment& s, bool follows) {
 }
 
 /** Adds a video track like the source's, with the parameters its packets need. */
-static AVStream* addVideo(AVFormatContext* mux, const Source& like, AVRational timeBase, bool setsInStream) {
+static AVStream* addVideo(Output& out, const Source& like, AVRational timeBase, bool setsInStream) {
+    AVFormatContext* mux = out.mux();
     const AVStream* from = like.video();
     AVStream* to = avformat_new_stream(mux, nullptr);
     if (!to) throw std::bad_alloc();
@@ -52,20 +61,23 @@ static AVStream* addVideo(AVFormatContext* mux, const Source& like, AVRational t
     if (par->codec_tag == MKTAG('a', 'v', 'c', '3')) par->codec_tag = MKTAG('a', 'v', 'c', '1');
     // This tag tells MP4 players to look for parameter sets inside the stream. The one for H.264, avc3, is
     // left out: Android's own reader does not know it and finds no video, while decoders use the sets anyway.
-    if (setsInStream && par->codec_id == AV_CODEC_ID_HEVC && !strcmp(mux->oformat->name, "mp4"))
+    if (setsInStream && par->codec_id == AV_CODEC_ID_HEVC && isMp4(out.container()))
         par->codec_tag = MKTAG('h', 'e', 'v', '1');
     to->time_base = timeBase;
     to->avg_frame_rate = from->avg_frame_rate;
     to->r_frame_rate = from->r_frame_rate;
-    to->sample_aspect_ratio = from->sample_aspect_ratio;
+    // The file and the video may say different things. Players follow the file.
+    to->sample_aspect_ratio = par->sample_aspect_ratio = pixelAspect(like);
     to->disposition = from->disposition;
     av_dict_copy(&to->metadata, from->metadata, 0);
     av_dict_set(&to->metadata, "encoder", nullptr, 0);
+    // What a decoder must know first is in the header of other files, but here in the video.
+    if (!hasHeader(out.container()) && par->codec_id == AV_CODEC_ID_MPEG4 && par->extradata_size) out.filter(to, "dump_extra");
     return to;
 }
 
 int64_t copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-                     Container container, int outFd, const Progress& progress) {
+                     Container container, int outFd, const Progress& progress, const Look& look) {
     if (segments.empty()) throw Error("There is nothing to export.");
     const Source& first = *segments[0].source;
     bool setsInStream = false;
@@ -94,12 +106,14 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
     out.requireSpace(bytes);
     copyMetadata(out.mux(), first.format().ctx.get());
     // Before the sound: some players expect that.
-    AVStream* to = addVideo(out.mux(), first, base, setsInStream);
+    AVStream* to = addVideo(out, first, base, setsInStream);
+    if (!look.isPlain()) applyLook(to, look);
     SoundTracks sound(out, tracks, layout);
     out.start();
 
     const AVCodecID codec = first.videoParams()->codec_id;
     const int framing = nalLengthSize(first.videoParams());
+    const bool needsSets = (codec == AV_CODEC_ID_H264 || codec == AV_CODEC_ID_HEVC) && !hasHeader(container);
     int64_t offset = 0, lastDts = INT64_MIN;
     std::unique_ptr<PacketReader> reader;
     const Source* open = nullptr;
@@ -121,7 +135,7 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
                 av_packet_unref(pkt.get());
                 continue;
             }
-            const bool addSets = setsInStream && p.startable();
+            const bool addSets = (setsInStream || needsSets) && p.startable();
             if (addSets || ownFraming != framing)
                 rewriteNals(codec, pkt.get(), ownFraming, framing, addSets ? from.setsAt(index) : std::vector<std::string>());
             pkt->pts = place(p.pts);
@@ -150,6 +164,13 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
     return sound.clipped();
 }
 
+/** How much of an MPEG-4 packet comes before its first group or frame. Containers may keep that elsewhere. */
+static int mpeg4Header(const AVPacket* p) {
+    for (int i = 0; i + 3 < p->size; i++)
+        if (!p->data[i] && !p->data[i + 1] && p->data[i + 2] == 1 && (p->data[i + 3] == 0xB3 || p->data[i + 3] == 0xB6)) return i;
+    return 0;
+}
+
 std::vector<int64_t> videoPacketHashes(const Source& s, int first, int last) {
     const int start = s.frames()[first], stop = endPacket(s, last);
     const AVCodecID codec = s.videoParams()->codec_id;
@@ -169,6 +190,8 @@ std::vector<int64_t> videoPacketHashes(const Source& s, int first, int last) {
                     const int type = codec == AV_CODEC_ID_H264 ? n[0] & 31 : n[0] >> 1 & 63;
                     if (codec == AV_CODEC_ID_H264 ? type >= 7 && type <= 9 : type >= 32 && type <= 35)
                         return;
+                    // So may the encoder's note about its settings and what HDR10 says about the brightness.
+                    if (codec == AV_CODEC_ID_HEVC && type == 39 && size > 2 && (n[2] == 5 || n[2] == 137 || n[2] == 144)) return;
                     while (size > 1 && n[size - 1] == 0) size--;
                     h = fnv1a(n, size, h);
                 });
@@ -179,7 +202,8 @@ std::vector<int64_t> videoPacketHashes(const Source& s, int first, int last) {
                     return true;
                 });
             } else {
-                h = fnv1a(pkt->data, pkt->size);
+                const int header = codec == AV_CODEC_ID_MPEG4 ? mpeg4Header(pkt.get()) : 0;
+                h = fnv1a(pkt->data + header, pkt->size - header);
             }
             hashes.push_back(static_cast<int64_t>(h));
         }

@@ -40,7 +40,7 @@ class ProjectsTest : ScreenTest() {
         press("Delete marked part")
         mark(100..140)
         model.goTo(120)
-        model.choose(ExportChoices(Container.Mkv, Sound.Aac))
+        model.choose(ExportChoices(Container.Mkv, Sound.Converted))
     }
 
     private val edited = listOf("a 0..19", "a 40..149", "b 0..59")
@@ -49,7 +49,7 @@ class ProjectsTest : ScreenTest() {
         assertEquals(edited, parts())
         assertEquals(100..140, draft.markers.frames)
         assertEquals(120, draft.frame)
-        assertEquals(ExportChoices(Container.Mkv, Sound.Aac), state.export)
+        assertEquals(ExportChoices(Container.Mkv, Sound.Converted), state.export)
         assertEquals("a.mp4", state.main!!.name)
     }
 

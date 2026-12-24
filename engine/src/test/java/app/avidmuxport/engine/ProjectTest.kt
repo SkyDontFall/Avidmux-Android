@@ -15,7 +15,7 @@ class ProjectTest {
         Timeline.of(listOf(Segment(b, 5..9), Segment(a, 20..29), Segment(b, 0..0))), Markers(3, 13), frame = 7,
         named = listOf(NamedMarker(0, "Start"), NamedMarker(15, "Ünïcode \"end\"")),
     )
-    private val project = Project.of(draft, a, ExportChoices(Container.Mkv, Sound.Aac)) {
+    private val project = Project.of(draft, a, ExportChoices(Container.Mkv, Sound.Converted)) {
         ProjectSource("content://$it", "Ünïcode \"$it\".mp4", 5_000_000_000, it.index.count)
     }
 
@@ -27,8 +27,13 @@ class ProjectTest {
         val read = Project.fromJson(project.toJson())
         assertEquals(project, read)
         assertEquals(draft, read.toDraft(listOf(a, b)))
-        assertEquals(ExportChoices(Container.Mkv, Sound.Aac), read.export)
+        assertEquals(ExportChoices(Container.Mkv, Sound.Converted), read.export)
         assertEquals(null, Project.fromJson(project.copy(export = ExportChoices()).toJson()).export.container)
+        for (container in Container.entries) {
+            val export = ExportChoices(container, look = Look(270, 239, 100))
+            assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
+        }
+        assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("look", JSONObject().put("turn", 45).put("wide", 0).put("high", 0)) }))
     }
 
     @Test

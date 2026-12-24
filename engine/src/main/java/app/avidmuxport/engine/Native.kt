@@ -37,8 +37,9 @@ internal object Native {
     external fun needsSetsInStream(first: Long, other: Long): Boolean
     external fun pictureProblem(source: Long, container: Int): String
     external fun soundFileFor(codec: String): Int
-    external fun outputCodec(source: Long): String
-    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray): String
+    external fun encodeProblem(container: Int): String
+    external fun outputCodec(source: Long, container: Int): String
+    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray, container: Int): String
 
     // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
     external fun copyProblems(
@@ -50,12 +51,12 @@ internal object Native {
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, progress: Progress?,
     ): Double
     external fun exportCopy(
-        sources: LongArray, ranges: IntArray, start: Long,
-        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+        sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+        turn: Int, wide: Int, high: Int, container: Int, fd: Int, progress: Progress?,
     ): Long
     external fun exportReencode(
-        main: Long, sources: LongArray, ranges: IntArray, start: Long,
-        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+        main: Long, sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+        turn: Int, wide: Int, high: Int, container: Int, fd: Int, progress: Progress?,
     ): Long
     external fun saveSound(
         sources: LongArray, ranges: IntArray, start: Long,

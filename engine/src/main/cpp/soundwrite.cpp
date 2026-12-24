@@ -449,6 +449,10 @@ std::string gapProblem(const SoundTrack& track, const std::vector<Piece>& pieces
 
 }  // namespace
 
+static bool isOneOf(AVCodecID codec, std::initializer_list<AVCodecID> all) {
+    return std::find(all.begin(), all.end(), codec) != all.end();
+}
+
 bool canHold(Container container, AVCodecID codec) {
     switch (container) {
         case Container::Mp3: return codec == AV_CODEC_ID_MP3;
@@ -457,6 +461,21 @@ bool canHold(Container container, AVCodecID codec) {
         case Container::Flac: return codec == AV_CODEC_ID_FLAC;
         case Container::Ogg: return codec == AV_CODEC_ID_OPUS || codec == AV_CODEC_ID_VORBIS;
         case Container::M4a: return codec == AV_CODEC_ID_AAC;
+        // For these FFmpeg only names its favorites, or would write what no player reads.
+        case Container::Ts:
+            return isOneOf(codec, {AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_MPEG1VIDEO, AV_CODEC_ID_MPEG2VIDEO, AV_CODEC_ID_MPEG4,
+                                   AV_CODEC_ID_AAC, AV_CODEC_ID_AC3, AV_CODEC_ID_EAC3, AV_CODEC_ID_DTS, AV_CODEC_ID_MP2, AV_CODEC_ID_MP3,
+                                   AV_CODEC_ID_OPUS});
+        case Container::Mpg:
+            return isOneOf(codec, {AV_CODEC_ID_MPEG1VIDEO, AV_CODEC_ID_MPEG2VIDEO, AV_CODEC_ID_AC3, AV_CODEC_ID_DTS, AV_CODEC_ID_MP2, AV_CODEC_ID_MP3});
+        case Container::Flv:
+            return isOneOf(codec, {AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_VP9, AV_CODEC_ID_AV1, AV_CODEC_ID_FLV1, AV_CODEC_ID_VP6F,
+                                   AV_CODEC_ID_VP6A, AV_CODEC_ID_AAC, AV_CODEC_ID_MP3, AV_CODEC_ID_OPUS, AV_CODEC_ID_FLAC});
+        case Container::Mov:
+            if (isOneOf(codec, {AV_CODEC_ID_VP8, AV_CODEC_ID_VP9, AV_CODEC_ID_AV1, AV_CODEC_ID_OPUS, AV_CODEC_ID_FLAC, AV_CODEC_ID_MP2})) return false;
+            break;
+        case Container::RawH264: return codec == AV_CODEC_ID_H264;
+        case Container::RawHevc: return codec == AV_CODEC_ID_HEVC;
         default: break;
     }
     // FFmpeg calls this experimental, and hardly any player reads it.
@@ -482,6 +501,9 @@ std::string copyProblem(const SoundTrack& track, const Layout& layout, Container
         const AVStream* st = p.media->soundStream(p.track);
         if (!canHold(container, st->codecpar->codec_id))
             return std::string(label(container)) + " files cannot hold " + displayName(st->codecpar->codec_id) + " sound.";
+        if (const int rate = st->codecpar->sample_rate; container == Container::Flv && st->codecpar->codec_id == AV_CODEC_ID_MP3 &&
+                                                        rate != 44100 && rate != 22050 && rate != 11025)
+            return "FLV files cannot hold MP3 sound with " + std::to_string(rate) + " Hz.";
         const auto* source = dynamic_cast<const Source*>(p.media.get());
         if (exact && own && source != own) return "The parts come from different videos, so their sound has to be converted to match.";
         own = source;

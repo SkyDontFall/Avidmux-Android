@@ -59,7 +59,7 @@ class SoundTracksTest {
             Clips.open("pairs/h264_same.mp4").use { b ->
                 // Re-encoding converts the sound if it comes from several videos, so copied sound needs a run with one.
                 val runs = if (mode == ExportMode.Copy) listOf(b) else listOf(b, a)
-                for (second in runs) for (shift in listOf(0, 300, -450)) for (container in Container.entries) {
+                for (second in runs) for (shift in listOf(0, 300, -450)) for (container in USUAL) {
                     val name = "$mode, ${if (second === a) "one video" else "two videos"}, ${container.label}, $shift ms"
                     val copies = mode == ExportMode.Copy || second === a
                     val segments = many(a, second, mode == ExportMode.Copy, shift != 0)
@@ -112,7 +112,7 @@ class SoundTracksTest {
             val tracks = listOf(
                 SoundTrack(SoundFrom.Videos(2), "fra"), SoundTrack(SoundFrom.Videos(0), "eng", isDefault = true), SoundTrack(SoundFrom.Videos(2), "jpn"),
             )
-            for (mode in ExportMode.entries) for (container in Container.entries) {
+            for (mode in ExportMode.entries) for (container in USUAL + Container.Mov) {
                 val name = "$mode to ${container.label}"
                 val edit = Edit(source, listOf(source.whole()), mode, tracks = tracks)
                 assertEquals(name, listOf(true, true, true), edit.isCopied(container))
@@ -140,9 +140,9 @@ class SoundTracksTest {
     /** Every pair the app offers: complete for FFmpeg, found by Android's reader and played by its decoder if there is one. */
     @Test
     fun everyOfferedKindOfSound() {
-        Clips.open("h264_bf.mp4").use { source ->
+        for (container in Container.entries.filter { !it.isRaw }) Clips.open(if (container == Container.Mpg) "mpeg2.mpg" else "h264_bf.mp4").use { source ->
             val segments = listOf(Segment(source, source.index.snapForCopy(60..110)!!))
-            for (container in Container.entries) for (codec in Exporter.codecsFor(container))
+            for (codec in Exporter.codecsFor(container))
                 for (channels in Channels.COUNTS.filter { it <= codec.maxChannels }) {
                     val name = "${codec.label} in ${container.label}, ${Channels.label(channels)}"
                     val edit = Edit(source, segments, ExportMode.Copy, tracks = listOf(own.copy(channels = Channels.Mix(channels), encoding = Encoding(codec))))
@@ -150,9 +150,12 @@ class SoundTracksTest {
                         assertArrayEquals("$name packets", packets(segments), Native.videoPacketHashes(out.handle, 0, out.index.lastFrame))
                         assertEquals(name, channels, out.info.audio.single().channels)
                         val error = checkBeeps(name, segments, beepsIn(out.sound(0), RATE), 0.005)
-                        val phone = phoneSound(file)
-                        assertEquals(name, mimes[codec], phone.mime)
-                        val heard = phone.samples?.let { checkBeeps("$name, phone's decoder", segments, phone.beeps, 0.05) }
+                        // Android reads no FLV files at all.
+                        val phone = if (container == Container.Flv) null else phoneSound(file)
+                        val planned = Exporter.planSound(edit, container).single()
+                        assertEquals(name, container == Container.Mov && codec == SoundCodec.Pcm && channels > 2, planned.reason != null)
+                        if (phone != null) assertEquals(name, mimes[planned.format!!.codec], phone.mime)
+                        val heard = phone?.samples?.let { checkBeeps("$name, phone's decoder", segments, phone.beepsAfter(phonePictureStart(file)), 0.05) }
                         println("$name: ${ms(error)}, by the phone's decoder ${heard?.let(::ms) ?: "nothing, it has none"}")
                     }
                 }
@@ -164,13 +167,13 @@ class SoundTracksTest {
     fun whatThisPhoneReadsOfTheOthers() {
         Clips.open("h264_bf.mp4").use { source ->
             val edit = Edit(source, listOf(source.whole()), ExportMode.Copy, tracks = listOf(own))
-            for (container in Container.entries) for (codec in SoundCodec.entries - Exporter.codecsFor(container).toSet()) {
+            for (container in Container.entries.filter { !it.isRaw && it != Container.Mpg }) for (codec in SoundCodec.entries - Exporter.codecsFor(container).toSet()) {
                 val track = own.copy(encoding = Encoding(codec))
                 val plan = PlannedTrack(track, source.info.audio[0], track.formatFor(source.info.audio[0]))
                 val file = File.createTempFile("out", "." + container.extension, cache)
                 val result = runCatching {
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { fd ->
-                        edit.flat(listOf(plan)).run { Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, container.ordinal, fd.fd, null) }
+                        edit.flat(listOf(plan)).run { Native.exportCopy(sources, ranges, start, longs, ints, gains, languages, 0, 0, 0, container.ordinal, fd.fd, null) }
                     }
                     val phone = phoneSound(file)
                     "${phone.mime}, " + (phone.samples?.let { "worst error " + ms(checkBeeps(codec.label, edit.segments, phone.beeps, 0.05)) } ?: "no decoder")

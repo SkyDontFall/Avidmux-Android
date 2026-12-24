@@ -86,37 +86,68 @@ Three separate checks, because one can fail without the others:
 2. **Android finds it:** `MediaExtractor` lists the track with the right type. If not, it is not offered, unless the user decides to keep it with a warning.
 3. **The phone plays it:** the phone's own decoder gives the right content. Wrong content: not offered. No decoder: offered with a warning.
 
-A cell shows them in this order. "·" means not checked yet.
+`OutputsTest` asks the test phone for all of these and holds the answers against the table in `Container.kt` from which the app takes its warnings. Until the user
+decides, everything that passes check 1 stays offered, with a warning where Android finds nothing.
+
+| Word in a cell | Meaning |
+|---|---|
+| **plays** | All three checks have passed |
+| **found** | Android finds it, but the test phone has no decoder for it, or one that fails with the original file too |
+| **hidden** | FFmpeg writes and reads it, but Android's own reader does not find it. The app says so before the export |
+| **no** | The file type cannot hold it, or FFmpeg does not write it properly |
 
 ### Video codecs by container
 
-| | MP4 | MKV | MOV | FLV | TS | PS | Raw |
+| | MP4 | MKV | MOV | TS (a) | MPG | FLV | Raw (b) |
 |---|---|---|---|---|---|---|---|
-| H.264, 8 bits | yes yes yes | yes yes yes | plan | plan | plan | plan | plan |
-| H.264, 10 bits, copied | · · · (b) | · · · (b) | plan | no | plan | no | plan |
-| HEVC, 8 bits | yes yes yes | yes yes yes | plan | plan | plan | no | plan |
-| HEVC, 10 bits | yes · · | yes · · | plan | plan | plan | no | plan |
-| MPEG-2, copied | yes · · | yes · · | plan | no | plan | plan | no |
-| MPEG-4 Part 2, copied | yes · · | yes · · | plan | no | plan | no | no |
-| VP9, 8 and 10 bits | yes · · (8 bits) | yes · · (8 bits) | no | plan | no | no | no |
-| AV1, 8 and 10 bits | yes · · (8 bits) | yes · · (8 bits) | no | plan | no: FFmpeg writes it only as private data | no | no |
+| H.264, 8 bits | plays | plays | plays | plays | no (c) | hidden | yes |
+| H.264, 10 bits, copied | found | found | found | found | no (c) | hidden | yes |
+| HEVC, 8 bits | plays | plays | plays | hidden | no | hidden | yes |
+| HEVC, 10 bits, also HDR10 | plays | plays | plays | hidden | no | hidden | yes |
+| MPEG-1, copied | hidden | found | hidden | found | found | no | no |
+| MPEG-2, copied | found | found | hidden | found | found | no | no |
+| MPEG-4 Part 2, copied | found (d) | found (d) | found (d) | found (d) | no | no | no |
+| VP8, copied | no | plays | no | no | no | no | no |
+| VP9, 8 and 10 bits, copied | plays | plays | no | no | no | hidden | no |
+| AV1, 8 and 10 bits, copied | plays | plays | no | no (e) | no | hidden | no |
+| Motion JPEG, copied | hidden | found | hidden | no | no | no | no |
+| ProRes, MS-MPEG4, copied | no | hidden | hidden | no | no | no | no |
+| DNxHD, copied | no | no | hidden | no | no | no | no |
+| WMV 1, 2 and 3, VC-1, copied | no | hidden | no | no | no | no | no |
+| Sorenson H.263, VP6, copied | no | no | no | no | no | hidden | no |
 
-- What the app writes today into MP4 and MKV is offered already, also where checks 2 and 3 are open. Phase 4 closes them, and a result that fails changes the offer.
-- Raw streams need only check 1, on frames and their order. They have no times and no sound, and most Android apps cannot open them.
+(a) Android's reader leaves out the last frame of every TS file, whoever wrote it. The frame is in the file.
+(b) Raw streams need only check 1, on frames and their order. They have no times and no sound, and most Android apps cannot open them. They are saved in `Download/AvidmuxPort`.
+(c) FFmpeg could write it, but its MPG files with H.264 lose the times of videos whose frames last for different times, and Android does not find the picture.
+MPG files are therefore only for copies of MPEG-1 and MPEG-2 video. The app cannot encode these two.
+(d) The test phone's decoder shows videos with B-frames in the wrong order, also the original files. Those without are right.
+(e) FFmpeg writes it only as private data that nothing else reads.
+
+- TS, MPG, FLV and raw streams cannot say that a picture is turned. Copies of such videos are refused there, and re-encoding turns the picture itself.
+- MKV files can say it, but Android's own reader ignores that. The app warns.
+- Colors are kept wherever the video itself describes them, which is the usual case. What only the old file says about them gets lost in TS, MPG, FLV and raw copies.
 
 ### Audio codecs by container
 
-| | MP4 | MKV | MOV | FLV | TS | PS |
+| | MP4 | MKV | MOV | TS | MPG | FLV |
 |---|---|---|---|---|---|---|
-| AAC | yes | yes | plan | plan | plan | no |
-| AC3 | yes | no: Android does not find it (bug 8) | plan | no | plan | plan |
-| MP3 | yes | yes | plan | plan | plan | plan |
-| MP2, copied | · (b) | · (b) | no | no | plan | plan |
-| Opus | yes | yes | no | plan | plan | no |
-| FLAC | yes | yes | no | plan | no | no |
-| PCM | no: Android does not find it (bug 8) | yes | plan | no | no | no |
+| AAC | plays | plays | plays | plays | no | hidden |
+| AC3 | plays | copied: hidden (bug 8) | copied: hidden | plays | copied: hidden | no |
+| E-AC3, copied | plays | hidden | hidden | plays | no | no |
+| MP3 | plays | plays | plays | plays | plays | copied, 11, 22 or 44.1 kHz: hidden |
+| MP2, copied | hidden | found | no | found | found | no |
+| Opus | plays | plays | no | copied: hidden | no | hidden |
+| Vorbis, copied | plays | plays | no | no | no | no |
+| FLAC | plays | plays | no | no | no | hidden |
+| Apple Lossless, copied | found (f) | hidden | found (f) | no | no | no |
+| PCM | copied: hidden (bug 8) | plays | plays, 16 bits, mono and stereo (g) | no | no | no |
+| DTS, copied | hidden | hidden | hidden | hidden | hidden | no |
 
-"Yes" for sound means all three checks, except that many phones have no AC3 decoder, for which the app warns. The details are in [phase-3-checks.md](phase-3-checks.md).
+(f) The test phone's decoder fails with the original files too.
+(g) With more bits or channels Android does not find it. The app writes 16 bits, or AAC for more channels, and says why.
+
+"copied" means that sound which is already like that can stay as it is, but is not offered to convert to. FLV files hold one audio track. Many phones have no AC3
+decoder, for which the app warns. More details are in [phase-3-checks.md](phase-3-checks.md).
 
 ### Pictures and moving pictures
 

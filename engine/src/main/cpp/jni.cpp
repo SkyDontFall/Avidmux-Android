@@ -570,30 +570,38 @@ JNI(jboolean, needsSetsInStream)(JNIEnv* env, jobject, jlong first, jlong other)
     return guard(env, [&] { return jboolean(needsSetsInStream(*sourceAt(first), *sourceAt(other))); });
 }
 
-JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jint container, jint fd, jobject progress) {
+// How players shall show the picture: turned clockwise by this much more, and with this width to this height, or 0 to 0.
+#define LOOK jint turn, jint wide, jint high
+
+JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, jint container, jint fd, jobject progress) {
     return guard(env, [&] {
         return jlong(copySegments(segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages), start,
-                                  static_cast<Container>(container), fd, progressFrom(env, progress)));
+                                  static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}));
     });
 }
 
-JNI(jstring, outputCodec)(JNIEnv* env, jobject, jlong source) {
-    return guard(env, [&] { return env->NewStringUTF(outputCodec(*sourceAt(source))); });
+/** Empty if video can be encoded for this container, else why not. */
+JNI(jstring, encodeProblem)(JNIEnv* env, jobject, jint container) {
+    return guard(env, [&] { return env->NewStringUTF(encodeProblem(static_cast<Container>(container)).c_str()); });
+}
+
+JNI(jstring, outputCodec)(JNIEnv* env, jobject, jlong source, jint container) {
+    return guard(env, [&] { return env->NewStringUTF(outputCodec(*sourceAt(source), static_cast<Container>(container))); });
 }
 
 /** One warning per line. */
-JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges) {
+JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges, jint container) {
     return guard(env, [&] {
         std::string all;
-        for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges))) all += (all.empty() ? "" : "\n") + w;
+        for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges), static_cast<Container>(container))) all += (all.empty() ? "" : "\n") + w;
         return env->NewStringUTF(all.c_str());
     });
 }
 
-JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, jint container, jint fd, jobject progress) {
+JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, jint container, jint fd, jobject progress) {
     return guard(env, [&] {
         return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages),
-                                      start, static_cast<Container>(container), fd, progressFrom(env, progress)));
+                                      start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}));
     });
 }
 

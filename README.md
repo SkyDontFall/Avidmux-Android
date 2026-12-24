@@ -5,14 +5,15 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Edit on a timeline.** Mark a range, then cut, copy, paste, delete or keep it. Append or insert other videos and move parts around. Undo, redo and reset are there, and the preview plays the edit.
 - **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos whose pictures do not fit together are refused with the reason. If only the sound differs, the picture is still copied and the sound converted.
 - **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
-- **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus or FLAC, in MP4 also AC3, and in MKV also PCM. Playing the edit lets you hear all of that.
+- **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus, FLAC, AC3 or PCM, whichever the file type can hold. Playing the edit lets you hear all of that.
 - **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
+- **Turn or reshape the picture** without re-encoding, where the file type can store that (MP4, MOV and MKV).
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
 - **Image sequences.** Pick a folder, and the app lists the numbered PNG, JPEG, WebP, BMP and TIFF pictures in it as series, shows missing numbers and turns one into a video at the frame rate you type.
 - **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
 
-It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video ([docs/formats.md](docs/formats.md) has the list), and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
+It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video and saves MP4, MKV, MOV, TS, MPG, FLV and raw H.264 or HEVC. [docs/formats.md](docs/formats.md) says what fits where. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`, raw streams to `Download/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
@@ -48,7 +49,10 @@ If a version from 0.1 to 0.3 is installed, it becomes the new one and keeps its 
 - Moving a copied track can leave a part without sound at a cut. Players may skip such a hole, so the app converts the track and says so.
 - An added audio file starts with the edited video and is not cut with it. When a lossless export moves its first cut to a keyframe, the file stays in step with the picture.
 - AAC (`.aac`), AC3 and E-AC3 files without a container cannot say how much silence their encoder put in front. Their sound is late by that much: 21 ms for AAC, 5 ms for AC3. A track converted to AC3 starts with a fade of 5 ms.
-- Converting to AC3 is offered only in MP4, and to PCM only in MKV. Android's own reader does not find them in the other one. The same goes for AC3 tracks that are copied into an MKV file.
+- Android's own reader, on which many galleries and players depend, does not find everything in every file type: nothing in FLV files, no HEVC in TS files, no AC3 in MKV files, and more. The app says so before the export. For converted sound, it offers only what Android finds, except in FLV files.
+- Android's own reader leaves out the last frame of every TS file, and it ignores in MKV files that a picture is turned. Other players do not have these problems.
+- MPG files can only be made from MPEG-1 and MPEG-2 video, without re-encoding.
+- FLV files hold one audio track. TS, MPG and FLV files and raw streams cannot say that a picture is turned, so only re-encoding helps there; it turns the picture itself.
 - Android's own reader cannot open AC3 and E-AC3 files (`.ac3`, `.eac3`), so apps that rely on it cannot play them. The app warns before saving one.
 - Many phones cannot decode AC3. The app warns if this one cannot.
 - One track is heard at a time while playing. Tracks cannot be mixed together.
@@ -76,7 +80,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest

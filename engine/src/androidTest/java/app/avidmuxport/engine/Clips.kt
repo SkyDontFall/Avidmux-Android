@@ -22,8 +22,9 @@ object Clips {
     /** The image sequences by name. */
     fun images(): Map<String, List<File>> = File(dir, "images").listFiles()!!.sorted().associate { it.name to it.listFiles()!!.sorted() }
 
-    fun open(name: String): VideoSource = open(File(dir, name))
-    fun openSound(name: String): SoundSource = openSound(File(dir, name))
+    fun file(name: String) = File(dir, name)
+    fun open(name: String): VideoSource = open(file(name))
+    fun openSound(name: String): SoundSource = openSound(file(name))
     fun openSound(file: File): SoundSource =
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { SoundSource.open(it) }
     fun open(file: File): VideoSource =

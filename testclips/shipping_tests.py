@@ -9,7 +9,7 @@ phone_tests.py covers the engine and the app in full, but only as the debug buil
 build, from which R8 removes what it takes for unused code.
 
 The copy has an ID of its own, app.avidmuxport.check, so that the installed app and its edits are never touched. It is removed at the end,
-with every file it made. The phone must be unlocked, in English, and nobody may touch it for about 4 minutes.
+with every file it made. The phone must be unlocked, in English, and nobody may touch it for about 6 minutes.
 Some steps open the app's list of all videos on the phone, or Android's list of folders. What else is in there is neither printed nor kept.
 $ADB can name the adb to use. ffmpeg and ffprobe must be on the PATH.
 """
@@ -36,7 +36,8 @@ CLIP = PROJECT / "testclips/out/h264_bf.mp4"  # 150 frames, 25 for each second, 
 NAME = "avidmux_check"
 VIDEOS = "content://media/external/video/media"
 PICTURES = "/sdcard/Pictures/AvidmuxCheck"
-FOLDERS = {"Movies/AvidmuxPort": "video", "Music/AvidmuxPort": "audio", "Pictures/AvidmuxPort": "images", "Movies/AvidmuxCheck": "video"}
+FOLDERS = {"Movies/AvidmuxPort": "video/media", "Music/AvidmuxPort": "audio/media", "Pictures/AvidmuxPort": "images/media", "Download/AvidmuxPort": "downloads",
+           "Movies/AvidmuxCheck": "video/media"}
 
 
 def adb(*args, binary=False):
@@ -190,9 +191,13 @@ def saved(seconds=20):
     return place
 
 
-def export(button, seconds=60):
+def export(button, seconds=60, type=None, warned=False):
     press("Export…")
+    if type:
+        press(type, 20)
     press(button, 20)
+    if warned:
+        press("Export anyway")
     return saved(seconds)
 
 
@@ -244,8 +249,15 @@ def exports(temp):
     file = pull(export("Re-encode and export", 120), temp)
     check(frame_numbers(file), KEPT, f"frame-exact export, {streams(file)}")
     # The cuts are not at clean places, so the lossless export moves them. Its first frame and its end stay.
-    numbers = frame_numbers(pull(export("Move .* and export|Export without re-encoding"), temp))
+    lossless = "Move .* and export|Export without re-encoding"
+    numbers = frame_numbers(pull(export(lossless), temp))
     check((numbers[0], numbers[-1], numbers == sorted(set(numbers)), set(numbers) >= set(KEPT)), (0, 149, True, True), "lossless export, with the cuts moved")
+    place = export(lossless, type=r"Raw H\.264")
+    check((str(Path(place).parent), Path(place).suffix), (str(Path("Download/AvidmuxPort")), ".h264"), "a raw stream is saved among the downloads")
+    check(frame_numbers(pull(place, temp)), numbers, "it has the same frames")
+    for type, ending in {"MOV": ".mov", "TS": ".ts", "MKV": ".mkv", "MP4": ".mp4"}.items():
+        place = export(lossless, type=type)
+        check((Path(place).suffix, frame_numbers(pull(place, temp))), (ending, numbers), f"the same as {type}")
 
 
 def picture(temp):
@@ -325,7 +337,7 @@ def images(temp):
     press("Open")
     wait(r".*0 of 0–5", 30)
     press("OK")  # it can be played only after the export
-    check(frame_numbers(pull(export("Re-encode and export"), temp)), numbers, "the pictures as a video")
+    check(frame_numbers(pull(export("Re-encode and export", warned=True), temp)), numbers, "the pictures as a video")
 
 
 def picker():
@@ -389,7 +401,7 @@ def clean():
     for number in videos(f"{NAME}_busy.mp4"):
         shell(f"content delete --uri {VIDEOS}/{number}")
     for folder, kind in FOLDERS.items():
-        shell(f"content delete --uri content://media/external/{kind}/media --where \"_display_name LIKE '{NAME}%'\"")
+        shell(f"content delete --uri content://media/external/{kind} --where \"_display_name LIKE '{NAME}%'\"")
         shell(f"rm -f /sdcard/{folder}/{NAME}*")
     shell(f"rm -f /sdcard/Download/{NAME}* /sdcard/Documents/{NAME}*; rmdir /sdcard/Movies/AvidmuxCheck")
     shell(f"rm -f {PICTURES}/{NAME}*; rmdir {PICTURES}")

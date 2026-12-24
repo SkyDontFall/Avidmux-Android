@@ -18,7 +18,9 @@ data class ProjectSound(val uri: String, val name: String, val size: Long, val d
 data class ProjectTrack(val sound: Int?, val settings: SoundTrack)
 
 /** What the user chose for exports. A null [container] or [name] leaves the choice to the main video. */
-data class ExportChoices(val container: Container? = null, val sound: Sound = Sound.Original, val name: String? = null)
+data class ExportChoices(
+    val container: Container? = null, val sound: Sound = Sound.Original, val name: String? = null, val look: Look = Look(),
+)
 
 /**
  * A saved edit. The first source is the main video, as long as the edit uses it. Files hold JSON with a
@@ -67,7 +69,7 @@ data class Project(
         .put("markers", JSONObject().put("start", markStart).put("end", markEnd))
         .put("named", named.toArray { put("frame", it.frame).put("name", it.name) })
         .put("position", position)
-        .put("export", JSONObject().put("container", export.container?.extension).put("sound", export.sound.id).put("name", export.name))
+        .put("export", JSONObject().put("container", export.container?.extension).put("sound", export.sound.id).put("name", export.name).put("look", export.look.takeUnless { it.isPlain }?.toJson()))
         .put("sounds", sounds.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("durationUs", it.durationUs) })
         .put("tracks", tracks?.toArray { write(it) })
         .toString(1)
@@ -123,6 +125,7 @@ data class Project(
                         Container.entries.find { it.extension == export.optString("container") },
                         Sound.entries.find { it.id == export.optString("sound") } ?: Sound.Original,
                         if (export.isNull("name")) null else export.getString("name"),
+                        export.optJSONObject("look")?.run { Look(getInt("turn"), getInt("wide"), getInt("high")) } ?: Look(),
                     ),
                     json.optJSONArray("sounds")?.map { ProjectSound(getString("uri"), getString("name"), getLong("size"), getLong("durationUs")) }.orEmpty(),
                     json.optJSONArray("tracks")?.map { readTrack() },
@@ -179,7 +182,10 @@ data class Project(
             )
         }
 
-        private val Sound.id get() = name.lowercase()
+        private fun Look.toJson() = JSONObject().put("turn", turn).put("wide", wide).put("high", high)
+
+        // Converting once meant AAC only.
+        private val Sound.id get() = if (this == Sound.Converted) "aac" else "original"
 
         private fun <T> List<T>.toArray(write: JSONObject.(T) -> Unit) =
             JSONArray().also { array -> forEach { array.put(JSONObject().apply { write(it) }) } }

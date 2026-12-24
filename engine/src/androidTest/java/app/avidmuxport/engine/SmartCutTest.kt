@@ -25,7 +25,7 @@ class SmartCutTest {
         // The middle starts and ends where a lossless cut can.
         val middle = source.index.snapForCopy(60..70)!!
         val wanted = middle.first - 13..middle.last + 9
-        val sound = if (source.info.audio.isEmpty()) Sound.Aac else Sound.Original
+        val sound = if (source.info.audio.isEmpty()) Sound.Converted else Sound.Original
         val ends = listOf(wanted.first..<middle.first, middle.last + 1..wanted.last).map {
             export(Edit(source, listOf(Segment(source, it)), ExportMode.Reencode, sound), Container.Mkv)
         }
@@ -48,9 +48,9 @@ class SmartCutTest {
         }
     }
 
-    @Test fun withoutBFrames() = Container.entries.forEach { smartCut("h264_nobf.mp4", it) }
-    @Test fun withBFrames() = Container.entries.forEach { smartCut("h264_bf.mp4", it) }
-    @Test fun fromMkv() = Container.entries.forEach { smartCut("h264_bf.mkv", it) }
-    @Test fun withTaggedColors() = Container.entries.forEach { smartCut("fullrange709.mp4", it) }
-    @Test fun withoutSound() = Container.entries.forEach { smartCut("noaudio.mp4", it) }
+    @Test fun withoutBFrames() = USUAL.forEach { smartCut("h264_nobf.mp4", it) }
+    @Test fun withBFrames() = USUAL.forEach { smartCut("h264_bf.mp4", it) }
+    @Test fun fromMkv() = USUAL.forEach { smartCut("h264_bf.mkv", it) }
+    @Test fun withTaggedColors() = USUAL.forEach { smartCut("fullrange709.mp4", it) }
+    @Test fun withoutSound() = USUAL.forEach { smartCut("noaudio.mp4", it) }
 }

@@ -236,6 +236,26 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** After an error, only the message was set.
 - **Test:** `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` (failed before the fix)
 
+### 21. A video whose file states another shape of the pixels than the video itself cannot be copied
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** An export without re-encoding works for every video that the file type can hold (`BUILD_PROMPT.md`, "Copy").
+- **Steps:** Open an MP4 file with a shape of the pixels in its header that is not the one in its H.264 stream. Export without re-encoding.
+- **Expected:** The copy has the same shape as the original.
+- **Actual:** "Starting the output file: Invalid argument".
+- **Cause:** FFmpeg writes no header when the shape of the stream and that of its codec differ, and only one of the two was set.
+- **Test:** `output_test` (its part "look" copies such files again)
+
+### 22. Sound tracks that FFmpeg cannot read count as audio tracks
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** The app lists the audio tracks of a video, and what it cannot read is named, not offered (`BUILD_PROMPT.md`, B1).
+- **Steps:** Open a TS file with DTS sound. Export it.
+- **Expected:** The sound is copied, or the app says that it cannot be read.
+- **Actual:** The file seemed to have a track with 0 channels, and the export failed.
+- **Cause:** TS files do not name such sound. FFmpeg finds it out by trying its readers for DTS and TrueHD, which this build did not have.
+- **Test:** `sound_test` (`empty_track`), `CopyTest.losslessTrimKeepsPacketsAndFrames` with `mpeg2_dts.ts` (P, failed before the fix)
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

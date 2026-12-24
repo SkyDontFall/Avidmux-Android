@@ -241,9 +241,9 @@ class SoundScreenTest : ScreenTest() {
         picture("audio_settings")
         // What Android finds in each kind of file, see SoundTracksTest.
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Pcm)) } }
-        shows("PCM is only offered in MKV and audio files.")
+        shows("PCM is not offered in MP4, TS, MPG or FLV files.")
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Ac3), channels = Channels.Mix(1)) } }
-        shows("AC3 is only offered in MP4 and audio files.")
+        shows("AC3 is not offered in MKV, MOV, MPG or FLV files.")
         screen.waitForIdle()
         screen.activity.onBackPressedDispatcher.onBackPressed()
         val edit = Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound)

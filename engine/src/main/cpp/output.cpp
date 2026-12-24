@@ -2,7 +2,9 @@
 #include "output.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <numeric>
 
 static std::string readable(int64_t bytes) {
@@ -63,10 +65,27 @@ void Output::requireSpace(int64_t bytes) const {
                     readable(free) + " are free.");
 }
 
+void Output::filter(AVStream* stream, const char* name) {
+    const AVBitStreamFilter* filter = av_bsf_get_by_name(name);
+    if (!filter) throw Error(std::string("This build has no ") + name + " filter.");
+    AVBSFContext* bsf = nullptr;
+    check(av_bsf_alloc(filter, &bsf), "Output file");
+    BsfPtr& p = filters_[stream->index];
+    p.reset(bsf);
+    check(avcodec_parameters_copy(bsf->par_in, stream->codecpar), "Output file");
+    bsf->time_base_in = stream->time_base;
+    check(av_bsf_init(bsf), "Output file");
+    check(avcodec_parameters_copy(stream->codecpar, bsf->par_out), "Output file");
+}
+
 void Output::start() { check(avformat_write_header(mux(), nullptr), "Starting the output file"); }
 
 void Output::write(AVPacket* pkt) {
     packets_++;
+    if (auto f = filters_.find(pkt->stream_index); f != filters_.end()) {
+        check(av_bsf_send_packet(f->second.get(), pkt), "Writing the output file");
+        check(av_bsf_receive_packet(f->second.get(), pkt), "Writing the output file");
+    }
     check(av_interleaved_write_frame(mux(), pkt), "Writing the output file");
 }
 
@@ -81,6 +100,41 @@ void Output::finish() {
     avio_flush(mux()->pb);
     check(mux()->pb->error, "Writing the output file");
     ::report(progress_, 1);
+}
+
+AVRational pixelAspect(const Source& s) {
+    const AVRational a = av_guess_sample_aspect_ratio(s.format().ctx.get(), const_cast<AVStream*>(s.video()), nullptr);
+    return a.num > 0 && a.den > 0 ? a : AVRational{1, 1};
+}
+
+void applyLook(AVStream* stream, const Look& look) {
+    AVCodecParameters* par = stream->codecpar;
+    auto* sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+    // Rows of a, b, u; c, d, v; x, y, w, which take a point (p, q) to (a p + c q + x, b p + d q + y).
+    constexpr int32_t ONE = 1 << 16;
+    int32_t now[9] = {ONE, 0, 0, 0, ONE, 0, 0, 0, 1 << 30};
+    if (sd && sd->size >= sizeof now) memcpy(now, sd->data, sizeof now);
+    if (look.shape.num) {
+        const bool side = (std::abs(now[1]) > std::abs(now[0])) != (look.turn % 180 != 0);
+        const AVRational stored = side ? av_inv_q(look.shape) : look.shape;
+        AVRational pixel;
+        av_reduce(&pixel.num, &pixel.den, int64_t(stored.num) * par->height, int64_t(stored.den) * par->width, 65535);
+        stream->sample_aspect_ratio = par->sample_aspect_ratio = pixel;
+    }
+    if (!look.turn) return;
+    for (int row : {0, 3}) {
+        const int32_t a = now[row], b = now[row + 1];
+        if (look.turn == 90) now[row] = -b, now[row + 1] = a;
+        else if (look.turn == 180) now[row] = -a, now[row + 1] = -b;
+        else now[row] = b, now[row + 1] = -a;
+    }
+    // Moves the turned picture back to where it starts at 0, as cameras write it.
+    const AVRational pixel = par->sample_aspect_ratio;
+    const double w = par->width * (pixel.num > 0 ? av_q2d(pixel) : 1), h = par->height;
+    for (int i : {0, 1}) now[6 + i] = int32_t(std::lround(-(std::min(0., now[i] * w) + std::min(0., now[3 + i] * h))));
+    auto* to = av_packet_side_data_new(&par->coded_side_data, &par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX, sizeof now, 0);
+    if (!to) throw std::bad_alloc();
+    memcpy(to->data, now, sizeof now);
 }
 
 void copyMetadata(AVFormatContext* out, const AVFormatContext* in) {

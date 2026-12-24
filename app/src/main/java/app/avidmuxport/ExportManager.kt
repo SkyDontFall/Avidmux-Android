@@ -20,6 +20,7 @@ import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.PhoneDecoderException
 import app.avidmuxport.engine.Progress
 import app.avidmuxport.engine.SIZE_TRIES
 import app.avidmuxport.engine.Segment
@@ -28,6 +29,8 @@ import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.phoneDecoder
+import app.avidmuxport.engine.phoneDecoderDifference
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
@@ -53,7 +56,7 @@ sealed interface ExportJob {
     data class Video(val edit: Edit, val container: Container, val name: String) : ExportJob {
         override val title = "$name.${container.extension}"
         override val summary = "${edit.mode} of ${edit.segments.size} segments from ${edit.segments.distinctBy { it.source }.size} videos to $container" +
-            if (edit.mode == ExportMode.Reencode) " with ${edit.video}" else ""
+            if (edit.mode == ExportMode.Reencode) " with ${edit.video}" + (if (edit.phoneDecoder) ", decoded by the phone" else "") else ""
     }
 
     /** Only the audio track number [track] of the edit. */
@@ -96,7 +99,8 @@ sealed interface ExportState {
     data class Running(val title: String, val progress: Float, val attempt: Int = 1) : ExportState
     /** [note] says anything the user should know about the result. [encoded] is what a video was made from that can be compared with it. */
     data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String, val encoded: ExportJob.Video? = null) : ExportState
-    data class Failed(val message: String) : ExportState
+    /** [software] is the same export without the phone's decoder, if that was what failed. */
+    data class Failed(val message: String, val software: ExportJob.Video? = null) : ExportState
 }
 
 /** Such as "try 2 of 3, ", or nothing in the first one. */
@@ -112,6 +116,8 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     /** The last file that was saved since the app started, also after its message is gone. */
     val lastSaved: StateFlow<ExportState.Saved?> = _lastSaved.asStateFlow()
     @Volatile private var job: Job? = null
+
+    private val decoders = PhoneDecoders(context)
 
     /** Whether the user can see results in the app, so that no notification is needed. */
     var appVisible = false
@@ -176,6 +182,10 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 log.error("Export stopped", e)
                 when (e) {
                     is CancellationException -> stopReason?.let(ExportState::Failed) ?: ExportState.Idle
+                    is PhoneDecoderException -> ExportState.Failed(
+                        "${e.message} Nothing was saved. The app can decode the video in software instead.",
+                        (work as? ExportJob.Video)?.run { copy(edit = edit.copy(phoneDecoder = false)) },
+                    )
                     is EngineException -> ExportState.Failed(e.message!!)
                     is IOException -> ExportState.Failed("The file could not be saved: ${e.message}")
                     else -> throw e
@@ -202,7 +212,19 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (!isRunning) _state.value = ExportState.Idle
     }
 
+    /** Makes sure that the phone's decoder shows the same as software before the whole video depends on it. */
+    private fun checkDecoder(edit: Edit, progress: Progress) {
+        for ((source, parts) in edit.segments.groupBy { it.source }) {
+            val decoder = phoneDecoder(source.info)
+            log.add("Decoding ${source.info.run { "$codec $width×$height, $bitDepth-bit" }} with ${decoder.name}")
+            val difference = phoneDecoderDifference(parts) { progress.onProgress(0.0) } ?: continue
+            decoders.distrust(decoder)
+            throw PhoneDecoderException(difference)
+        }
+    }
+
     private fun saveVideo(work: ExportJob.Video, created: MutableList<Uri>, progress: Progress, onTry: (Int) -> Unit): ExportState.Saved {
+        if (work.edit.phoneDecoder) checkDecoder(work.edit, progress)
         val type = work.container.mimeType
         // Android does not take a raw stream for a video.
         val (collection, folder) = if (work.container.isRaw) MediaStore.Downloads.getContentUri(VOLUME) to RAW_FOLDER

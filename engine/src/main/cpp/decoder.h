@@ -3,12 +3,18 @@
 
 #include <map>
 
-#include "source.h"
+#include "sound.h"
 
-/** Software-decodes frames of a Source by frame number. Not thread-safe. */
+/** The phone's decoder failed or gave something else than the video says. FFmpeg's can still decode it. */
+struct PhoneDecoderError : Error {
+    using Error::Error;
+};
+
+/** Decodes frames of a Source by frame number, in software or with the phone's decoder. Not thread-safe. */
 class FrameDecoder {
 public:
-    explicit FrameDecoder(const Source& source, int64_t cacheBytes = 160 << 20);
+    /** With phones, get() throws PhoneDecoderError where the phone's decoder fails. It never switches to software. */
+    explicit FrameDecoder(const Source& source, int64_t cacheBytes = 160 << 20, bool phones = false);
     /**
      * For small pictures of keyframes: decodes nothing after the frame that is asked for, takes one processor core and
      * leaves out the smoothing of block edges, so the values are not exact.
@@ -20,7 +26,10 @@ public:
     int errors() const { return errors_; }
 
 private:
-    FrameDecoder(const Source& source, int64_t cacheBytes, bool rough);
+    enum class How { Exact, Rough, Phones };
+    FrameDecoder(const Source& source, int64_t cacheBytes, How how);
+    [[noreturn]] void fail(const std::string& what) const;
+    void adopt(FramePtr& frame, int n);
     void start(int packetIndex);
     void sendNext();
     void keep(FramePtr frame, int n, int target);
@@ -35,5 +44,16 @@ private:
     int firstFrame_ = -1;   // frame number of the packet decoding started from
     bool draining_ = false;
     int errors_ = 0;
-    const bool rough_ = false;
+    const How how_;
+    FramePtr model_;  // a frame that FFmpeg decoded, for what the phone's decoder does not say or says differently
 };
+
+/**
+ * Compares both decoders for each video of the segments: 24 frames from the first keyframe that is needed, and 24 from the
+ * keyframe nearest to the middle of what is used. Returns what is different, or nothing. Throws PhoneDecoderError if the
+ * phone's decoder fails.
+ */
+std::string phoneDecoderDifference(const std::vector<Segment>& segments, const Progress& progress);
+
+/** For tests: from now on, the phone's decoder fails at one frame and changes one sample of another. -1 for never. */
+void breakPhoneDecoder(int failAt, int changeAt);

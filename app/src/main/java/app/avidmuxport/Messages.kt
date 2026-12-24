@@ -92,7 +92,15 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
     val context = LocalContext.current
     when (state) {
         ExportState.Idle -> {}
-        is ExportState.Failed -> Notice("Export failed. ${state.message}", model::dismissExport)
+        is ExportState.Failed -> {
+            val again = state.software?.takeIf { editor.isOpen(it.edit) }
+            if (again == null) Notice("Export failed. ${state.message}", model::dismissExport)
+            else Message("Export failed. ${state.message}", MaterialTheme.colorScheme.errorContainer, many = true) {
+                val color = MaterialTheme.colorScheme.onErrorContainer
+                TextButton({ model.save(again) }) { Text("Export with software", color = color) }
+                TextButton(model::dismissExport) { Text("OK", color = color) }
+            }
+        }
         is ExportState.Running -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {

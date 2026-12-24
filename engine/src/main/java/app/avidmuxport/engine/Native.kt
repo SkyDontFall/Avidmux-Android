@@ -45,6 +45,9 @@ internal object Native {
     /** Codec, width and height, with spaces between them. */
     external fun newPicture(main: Long, container: Int, encoding: LongArray): String
     external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray, container: Int, encoding: LongArray): String
+    /** Empty if the phone's decoder shows the same as software. */
+    external fun phoneDecoderDifference(sources: LongArray, ranges: IntArray, progress: Progress?): String
+    external fun breakPhoneDecoder(failAt: Int, changeAt: Int)
 
     // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
     external fun copyProblems(
@@ -105,7 +108,10 @@ object Engine {
 }
 
 /** A problem with a file or an export. The message is written for the user. */
-class EngineException(message: String) : Exception(message)
+open class EngineException(message: String) : Exception(message)
+
+/** The phone's decoder failed or showed something wrong. The app can still decode the video in software. */
+class PhoneDecoderException(message: String) : EngineException(message)
 
 /** Receives 0..1 on the calling thread. Return false to cancel. */
 fun interface Progress {

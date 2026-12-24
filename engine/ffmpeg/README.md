@@ -20,8 +20,9 @@ All FFmpeg libraries together have 24.5 MB.
 
 x264 has no releases, so `build.sh` names a commit of its stable branch.
 
-`patches/` has three changes to FFmpeg: `0001` reads how the phone's encoder wants its pictures laid out, `0002` lets the phone's
-AV1 encoder take 10 bits, and `0003` keeps the distance of keyframes that was asked for.
+`patches/` has four changes to FFmpeg: `0001` reads how the phone's encoder wants its pictures laid out, `0002` lets the phone's
+AV1 encoder take 10 bits, `0003` keeps the distance of keyframes that was asked for, and `0004` lets the phone's decoders
+give 10 bits.
 
 ## Linux or WSL2
 

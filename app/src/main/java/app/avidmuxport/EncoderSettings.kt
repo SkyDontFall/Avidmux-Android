@@ -97,15 +97,23 @@ fun memoryWarning(encoder: VideoEncoder, picture: NewPicture, free: Long): Strin
         "${plain(free / 100_000_000 / 10.0)} GB are free. Android may stop the app. A smaller picture or the phone's encoder needs less."
 }
 
+/** Whether the user wants the phone's decoder, and why it cannot be used for this edit. The app needs a moment to find that out. */
+data class Decoding(val wanted: Boolean, val problem: String?, val isKnown: Boolean) {
+    val byPhone get() = wanted && isKnown && problem == null
+}
+
 /** How the picture is encoded, folded away behind what is chosen now. [usual] is what the app does with every video. */
 @Composable
-fun EncoderSettings(now: VideoSettings, usual: VideoSettings, info: VideoInfo, onChange: (VideoSettings) -> Unit, onUsual: (VideoSettings) -> Unit) =
+fun EncoderSettings(
+    now: VideoSettings, usual: VideoSettings, info: VideoInfo, decoding: Decoding,
+    onChange: (VideoSettings) -> Unit, onUsual: (VideoSettings) -> Unit, onPhoneDecoder: (Boolean) -> Unit,
+) =
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         var open by rememberSaveable { mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Encoder settings", color = MaterialTheme.colorScheme.onSurface)
-                if (!open) Small(now.summary())
+                if (!open) Small(now.summary() + if (decoding.byPhone) ", decoded by the phone" else "")
             }
             TextButton({ open = !open }) { Text(if (open) "Hide" else "Change") }
         }
@@ -156,6 +164,14 @@ fun EncoderSettings(now: VideoSettings, usual: VideoSettings, info: VideoInfo, o
             Picker(seconds(now.keyframes), (KEYFRAMES + now.keyframes).distinct().sorted(), ::seconds) { onChange(now.copy(keyframes = it)) }
         }
         Small("Without re-encoding, a video can only be cut at keyframes. Fewer of them make smaller files.")
+        Text("Decoder", style = MaterialTheme.typography.bodyMedium)
+        Chips(
+            listOf(false, true), decoding.byPhone, { if (it) "The phone's" else "Software" }, isPossible = { !it || decoding.isKnown && decoding.problem == null },
+            onChoose = onPhoneDecoder,
+        )
+        Small("The phone's decoder saves battery, above all with 4K, but it can take longer. The pictures are the same: the app compares some of them before it begins. This choice counts for every video.")
+        // Who wants it is told below.
+        if (!decoding.wanted) decoding.problem?.let { Small("The phone's decoder cannot be used here. $it") }
         if (now != usual) Row {
             TextButton({ onChange(usual) }) { Text("Reset") }
             TextButton({ onUsual(now) }) { Text("Use for every video") }

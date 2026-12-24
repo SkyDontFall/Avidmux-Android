@@ -398,7 +398,7 @@ private:
         int64_t clock = 0;  // end of the last frame, in timeBase_
         for (auto& s : segments_) {
             const Source& src = *s.source;
-            FrameDecoder decoder(src, 1);
+            FrameDecoder decoder(src, 1, encoding_.phoneDecoder);
             const AVRational tb = src.video()->time_base;
             const int64_t start = src.frame(s.first).pts, begin = clock;
             Fitter fitter(canvas_, src, &src == &main_, format);

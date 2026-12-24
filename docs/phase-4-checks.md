@@ -16,11 +16,11 @@ desktop. **Status: in work, started 24 December 2026.**
 
 | Check | Result |
 |---|---|
-| **One app:** the shipping and the debug APK are both `app.reelseam`, with the same name, version and certificate | Pass, with a throwaway key and code that was not committed yet |
-| **Size** | The shipping APK is 14.7 MB, the debug APK 51.4 MB |
+| **One app:** the shipping and the debug APK are both `app.reelseam`, with the same name, version and certificate | Pass, with a throwaway key |
+| **Size** | The shipping APK is 29.8 MB, the debug APK 67.2 MB. Before Part C added the encoders, they were 14.7 and 51.4 MB |
 | **(P) `shipping_tests.py`** on a copy with an ID of its own: install, open a video, mark, delete, undo, redo, export frame-exact and lossless, save a frame and the sound, find the edit again after Android stopped the app, save and reopen a project, and the app's own list of videos (A9). The exports are checked on the desktop | Pass, all 16 checks. The first run found that R8 had removed `Progress.onProgress`, which only C++ calls, so the app crashed when it opened a video. `engine/consumer-rules.pro` keeps it now |
 | **Change of the signing key** | Not needed any more: no earlier version has the ID `app.reelseam`. The proof and `KeyChangeTest` are gone |
-| **`release.py sign`** with a throwaway key: one certificate for both APKs, version, ID, and only the debug APK can be debugged | Not done yet since both have the same ID; needs a commit |
+| **`release.py sign`** with a throwaway key: one certificate for both APKs, version, ID, native libraries, alignment, and only the debug APK can be debugged | Pass, all 7 checks, from commit `6f25c36` |
 | **FFmpeg, built again** with the script that writes checksums | All 6 libraries are the same byte for byte |
 | Signed with the user's key: shipping over debug and back, and a project of 0.3.0 opens | Not done yet; needs the key |
 
@@ -124,3 +124,27 @@ desktop. **Status: in work, started 24 December 2026.**
 | (P) Smaller pictures keep their colors in Android's own decoder, with every encoder | `EncoderTest.colorsThatNoOneNamesStayTheSame` on the phone |
 | **C7** Size of the FFmpeg libraries | 24.5 MB, below the 25 MB of the brief. The four encoders add 13 MB |
 | An encoder that needs more memory than is free is not started without a question | `EncoderTest.anEncoderThatNeedsTooMuchMemoryIsNotStartedWithoutAsking`, `FormatTest.encodersThatNeedMuchMemory` |
+
+## Part D
+
+Measured first, with whole exports through the phone's HEVC encoder, off the charger. Energy is what was used above an idle
+phone; each number is the mean of two runs. The phone's pictures were not brought into software's layout yet.
+
+| Clip | Software | The phone's decoder |
+|---|---|---|
+| H.264, 1080p | 92 frames/s, 0.026 J per frame | 48 frames/s, 0.012 J per frame |
+| H.264, 4K | 31 frames/s, 0.115 J per frame | 21 frames/s, 0.042 J per frame |
+| HEVC, 4K | 31 frames/s, 0.158 J per frame | 30 frames/s, 0.035 J per frame |
+| VP9, 4K | 36 frames/s, 0.109 J per frame | 27 frames/s, 0.039 J per frame |
+
+It is not faster, but needs 54 to 78 % less energy, so it is offered.
+
+| Requirement | Test and result |
+|---|---|
+| The choice is in the export settings, software is the default, and it is remembered | `DecoderTest.theChoiceIsRememberedAndTheResultIsTheSame` |
+| Without a decoder for codec, profile, size and bit depth, the phone's is unavailable, with the reason. Who chose it reads that software is used | `DecoderTest.theReasonIsSaidWhereThePhoneCannotDecode` |
+| A forced failure leaves no file and offers software for this export only | `DecoderTest.aDecoderThatFailsLeavesNoFileAndSoftwareIsOffered` |
+| A forced difference is caught before the export, and the decoder is not used again | `DecoderTest.aDecoderThatShowsSomethingWrongIsNotUsedAgain` |
+| (P) Both choices give the same pictures for each codec and bit depth that the test phone decodes in hardware | `HardwareDecodingTest.everyKindGivesTheSamePictures` on the phone: 65 clips with H.264, HEVC and VP9, the last two also with 10 bits. 48 frames of each are the same in every sample, and so are whole exports with the parts in another order. Without `0004` in [patches](../engine/ffmpeg/patches), 10 bits became 8 |
+| (P) A failure and one wrong sample are noticed on the phone too | `HardwareDecodingTest.whatGoesWrongIsNoticed` |
+| (P) What the test phone does not decode in hardware | AV1, MPEG-2, MPEG-4 and H.264 with 10 bits |

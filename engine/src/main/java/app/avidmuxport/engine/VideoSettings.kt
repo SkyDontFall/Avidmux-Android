@@ -88,9 +88,9 @@ data class VideoSettings(
     fun toJson(): JSONObject = JSONObject().put("encoder", encoder.name.lowercase()).put("kbps", kbps).put("quality", quality.name.lowercase())
         .put("effort", effort.name.lowercase()).put("twoPasses", twoPasses).put("keyframes", keyframes).put("side", side).put("fileSize", fileSize)
 
-    internal fun toNative() = longArrayOf(
+    internal fun toNative(phoneDecoder: Boolean) = longArrayOf(
         encoder.ordinal.toLong(), (kbps ?: 0) * 1000L, quality.ordinal.toLong(), effort.ordinal.toLong(),
-        if (canChoosePasses && twoPasses) 1 else 0, keyframes.toLong(), side.toLong(),
+        if (canChoosePasses && twoPasses) 1 else 0, keyframes.toLong(), side.toLong(), if (phoneDecoder) 1 else 0,
     )
 
     companion object {

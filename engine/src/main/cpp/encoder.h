@@ -21,6 +21,8 @@ struct VideoEncoding {
     double keyframes = 2;
     /** The shorter side of the picture, or 0 for that of the source. It never gets larger. */
     int side = 0;
+    /** Decodes with the phone's decoder instead of FFmpeg's. */
+    bool phoneDecoder = false;
     /** An empty folder for what two passes write down. */
     std::string folder;
 };

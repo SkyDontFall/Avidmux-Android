@@ -6,6 +6,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos whose pictures do not fit together are refused with the reason. If only the sound differs, the picture is still copied and the sound converted.
 - **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
 - **Choose the encoder.** The phone's own encoders are fast. x264, x265, SVT-AV1 and libvpx (VP9) are in the app as well; they are slower and make better pictures from the same number of bits. Set the quality, a bitrate or how large the file may get, the size of the picture, the speed and the distance of keyframes, and keep your settings for every video.
+- **Save battery.** The phone's own decoder can read the video while it is re-encoded. That needs much less energy, above all with 4K, and gives exactly the same pictures: the app compares some of them first, and stops without a file if the decoder fails. Software does it unless you choose this.
 - **Compare.** After such an export, look at the original and the new file at the same frame, with a line to drag between them.
 - **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus, FLAC, AC3 or PCM, whichever the file type can hold. Playing the edit lets you hear all of that.
 - **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
@@ -49,6 +50,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - The phone's encoders accept typically up to 4K, and the automatic bitrate is at most 100 Mbit/s. The encoders in the app take any size, but need much time and memory for 4K.
+- The phone's decoder is used only for H.264, HEVC, VP9, AV1, MPEG-2 and MPEG-4 with 8 or 10 bits and 4:2:0 color, and only where the phone has a chip for it. The app says why it cannot be used.
 - Converted sound has up to 6 channels; more are mixed down to stereo.
 - Copied sound consists of whole packets, so at a cut it can be off by up to one packet, always less than 50 ms. Converted sound is exact.
 - Moving a copied track can leave a part without sound at a cut. Players may skip such a hole, so the app converts the track and says so.
@@ -102,6 +104,7 @@ The app's phone tests use a copy of the app, `app.reelseam.check`, which `-Pchec
     adb shell am instrument -w -e class app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
 
 `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
+`HardwareDecodingTest` compares the phone's decoder with software for each kind of clip that the phone has a chip for, and prints which those are.
 
 These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. For a phase check, follow "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md) as well. `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
 

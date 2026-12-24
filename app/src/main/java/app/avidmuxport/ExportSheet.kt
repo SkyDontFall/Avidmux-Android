@@ -74,14 +74,15 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Exports the marked part, or everything if nothing is marked. [usual] is how videos are encoded that say nothing about it. */
+/** Exports the marked part, or everything if nothing is marked. */
 @Composable
 fun ExportSheet(
     state: EditorState,
     draft: Draft,
-    usual: VideoSettings,
+    settings: Settings,
     onChoose: (ExportChoices) -> Unit,
     onUsual: (VideoSettings) -> Unit,
+    onPhoneDecoder: (Boolean) -> Unit,
     onExport: (Edit, Container) -> Unit,
     onSave: (ExportJob) -> Unit,
     onGoTo: (Int) -> Unit,
@@ -120,7 +121,9 @@ fun ExportSheet(
             state.export.chapters && container.storesChapters, container.storesChapters,
         ) { onChoose(state.export.copy(chapters = it)) }
         SubtitlePlan(draft, segments, container, state.export.leaveOut)
+        val usual = settings.video
         val video = state.export.video ?: usual
+        val decoding = decoding(state, segments, settings.phoneDecoder)
         CopyChoice(state, draft, segments, main, container, look, { edit, plan -> onExport(edit.copy(extras = extras(plan)), container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
@@ -132,9 +135,13 @@ fun ExportSheet(
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
-            onExport = { onExport(it.copy(extras = extras()), container) },
-            settings = { EncoderSettings(video, usual, info, { onChoose(state.export.copy(video = it)) }, onUsual) },
+            isReady = decoding.isKnown || !decoding.wanted,
+            onExport = { onExport(it.copy(extras = extras(), phoneDecoder = decoding.byPhone), container) },
+            settings = { EncoderSettings(video, usual, info, decoding, { onChoose(state.export.copy(video = it)) }, onUsual, onPhoneDecoder) },
         ) {
+            if (decoding.wanted) decoding.problem?.let {
+                Text("Decodes in software, as the phone's decoder cannot be used here. $it", style = MaterialTheme.typography.bodyMedium)
+            }
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
                 val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
@@ -355,9 +362,12 @@ fun TypingDialog(onDismiss: () -> Unit, content: @Composable (tight: Boolean) ->
     }
 
 @Composable
-fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) =
+fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) = Chips(all, chosen, label, { true }, onChoose)
+
+@Composable
+fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, isPossible: (T) -> Boolean, onChoose: (T) -> Unit) =
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        all.forEach { FilterChip(it == chosen, { onChoose(it) }, { Text(label(it)) }) }
+        all.forEach { FilterChip(it == chosen, { onChoose(it) }, { Text(label(it)) }, enabled = isPossible(it)) }
     }
 
 @Composable
@@ -375,13 +385,31 @@ private fun rawLimits(segments: List<Segment>): String {
         " Most Android apps cannot open such files. They are saved in Download/AvidmuxPort."
 }
 
+/** Looks for the phone's decoders for these segments in the background. */
+@Composable
+private fun decoding(state: EditorState, segments: List<Segment>, wanted: Boolean): Decoding {
+    val context = LocalContext.current
+    val sources = segments.map { it.source }.distinct()
+    val found by produceState<Result<String?>?>(null, sources) {
+        val decoders = PhoneDecoders(context)
+        value = withContext(Dispatchers.IO) {
+            Result.success(
+                sources.firstNotNullOfOrNull { source ->
+                    decoders.problem(source.info)?.let { if (sources.size > 1) "${state.videos.getValue(source).name}: $it" else it }
+                },
+            )
+        }
+    }
+    return Decoding(wanted, found?.getOrNull(), found != null)
+}
+
 /** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
 private class Reencoding(val picture: NewPicture, val problem: String?, val warnings: List<String>, val size: SizePlan?)
 
 @Composable
 private fun ReencodeChoice(
     title: String, about: String, draft: Draft, edit: Edit, container: Container, wanted: Sound, onSound: (Sound) -> Unit,
-    onExport: (Edit) -> Unit, settings: @Composable () -> Unit, details: @Composable () -> Unit,
+    isReady: Boolean, onExport: (Edit) -> Unit, settings: @Composable () -> Unit, details: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val plan by produceState<Reencoding?>(null, edit, container, wanted) {
@@ -417,7 +445,7 @@ private fun ReencodeChoice(
             plan?.takeIf { it.problem == null }?.picture?.run { " to ${codecLabel(codec)}, $width×$height" }.orEmpty() +
             ", which takes longer and loses some quality.",
         problem = plan?.problem ?: kept?.exceptionOrNull()?.message,
-        ready = plan != null && kept != null,
+        ready = plan != null && kept != null && isReady,
         button = "Re-encode and export",
         onClick = { if (warnings.isEmpty()) export() else asking = true },
         settings = { if (Exporter.encodeProblem(container) == null) settings() },

@@ -566,9 +566,10 @@ private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, ex
         Button({ model.pause(); sheet = true }, Modifier.weight(1f), idle, contentPadding = Narrow) { Text("Export…") }
     }
     if (sheet) ExportSheet(
-        state, draft, settings.video,
+        state, draft, settings,
         onChoose = model::choose,
         onUsual = { usual -> model.change { it.copy(video = usual) }; model.choose(state.export.copy(video = null)) },
+        onPhoneDecoder = { byPhone -> model.change { it.copy(phoneDecoder = byPhone) } },
         onExport = { edit, container -> sheet = false; model.export(edit, container) },
         onSave = { sheet = false; model.save(it) },
         onGoTo = { frame -> sheet = false; model.goTo(frame) },

@@ -110,7 +110,10 @@ data class EditorState(
     val comparison: Comparison? = null,
 ) {
     /** All that this was made from must still be open. */
-    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.edit?.segments?.all { it.source in videos } == true
+    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let { isOpen(it.edit) } == true
+
+    /** Whether all of its videos are still open. */
+    fun isOpen(edit: Edit): Boolean = edit.segments.all { it.source in videos }
 
     val draft: Draft? get() = history?.present
 

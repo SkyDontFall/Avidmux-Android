@@ -26,6 +26,9 @@ data class VideoInfo(
     val tags: List<Tag> = emptyList(),
     /** In order. Some have no name. */
     val chapters: List<Chapter> = emptyList(),
+    /** FFmpeg's number for the profile, and its name for how the pictures are laid out. */
+    val profile: Int = UNKNOWN_PROFILE,
+    val pixels: String = "yuv420p",
 ) {
     val isHdr: Boolean get() = transfer == "smpte2084" || transfer == "arib-std-b67"
     val isMp4Family: Boolean get() = "mp4" in container
@@ -54,6 +57,7 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
             audioTracks(getJSONArray("audio")), otherTracks(getJSONArray("others")),
             getJSONArray("tags").map { Tag(getString("key"), getString("value"), getInt("track").takeIf { it >= 0 }) },
             getJSONArray("chapters").map { Chapter(getLong("startUs"), getString("name")) }.sortedBy { it.startUs },
+            getInt("profile"), getString("pixels"),
         )
     }
 

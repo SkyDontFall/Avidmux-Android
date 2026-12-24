@@ -50,6 +50,9 @@ void rethrow(JNIEnv* env) {
     } catch (const Cancelled&) {
         type = "java/util/concurrent/CancellationException";
         text = "Cancelled";
+    } catch (const PhoneDecoderError& e) {
+        type = "app/avidmuxport/engine/PhoneDecoderException";
+        text = e.what();
     } catch (const std::bad_alloc&) {
         text = "Not enough memory.";
     } catch (const std::exception& e) {
@@ -600,10 +603,10 @@ JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
 
 /** What VideoSettings.toNative() makes. */
 static VideoEncoding encodingFrom(JNIEnv* env, jlongArray encoding) {
-    jlong v[7];
-    env->GetLongArrayRegion(encoding, 0, 7, v);
+    jlong v[8];
+    env->GetLongArrayRegion(encoding, 0, 8, v);
     if (env->ExceptionCheck()) throw JavaException{};
-    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), {}};
+    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}};
 }
 
 /** Empty if video can be encoded for this container, else why not. */
@@ -634,6 +637,14 @@ JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sour
         return env->NewStringUTF(all.c_str());
     });
 }
+
+/** Empty if the phone's decoder gives the same pictures as FFmpeg's, else what is different. */
+JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, jintArray ranges, jobject progress) {
+    return guard(env, [&] { return env->NewStringUTF(phoneDecoderDifference(segmentsFrom(env, sources, ranges), progressFrom(env, progress)).c_str()); });
+}
+
+/** For tests. */
+JNI(void, breakPhoneDecoder)(JNIEnv*, jobject, jint failAt, jint changeAt) { breakPhoneDecoder(failAt, changeAt); }
 
 JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jstring notes,
                            jint fd, jobject progress) {

@@ -28,16 +28,17 @@ from collections import Counter
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
+# The app is tested as a copy with an ID of its own, so that the installed app keeps its edits and its signature.
 RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 APKS = {
-    "app.avidmuxport.debug": "app/build/outputs/apk/debug/app-debug.apk",
-    "app.avidmuxport.debug.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+    "app.reelseam.check": "app/build/outputs/apk/debug/app-debug.apk",
+    "app.reelseam.check.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
     "app.avidmuxport.engine.test": "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk",
 }
 # Test app, its code, and the class left out as an experiment.
 SUITES = [
     ("app.avidmuxport.engine.test", "engine/src/androidTest", "app.avidmuxport.engine.SmartCutTest"),
-    ("app.avidmuxport.debug.test", "app/src/androidTest", None),
+    ("app.reelseam.check.test", "app/src/androidTest", None),
 ]
 
 # What engine/ffmpeg/build.sh makes. It goes into the apps, but git ignores it. BUILD_INFO.txt is written last.
@@ -46,7 +47,7 @@ FFMPEG += ["engine/ffmpeg/out/BUILD_INFO.txt"]
 
 # Where push.sh puts the clips: all of them for the engine, some for the app.
 CLIPS = "/sdcard/Android/data/app.avidmuxport.engine.test/files/clips"
-APP_CLIPS = "/sdcard/Android/data/app.avidmuxport.debug/files/clips"
+APP_CLIPS = "/sdcard/Android/data/app.reelseam.check/files/clips"
 
 COMMENT_OR_STRING = re.compile(r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|/\*.*?\*/|//[^\n]*', re.S)
 TEST = re.compile(r"@(?:org\.junit\.)?Test\b")
@@ -209,7 +210,7 @@ def build():
     """Makes the APKs from the code as it is now. Gradle compares contents, so it makes again exactly what changed."""
     gradle = PROJECT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     tasks = [":app:assembleDebug", ":app:assembleDebugAndroidTest", ":engine:assembleDebugAndroidTest"]
-    run = subprocess.run([str(gradle), *tasks, "--console=plain"], cwd=PROJECT, capture_output=True)
+    run = subprocess.run([str(gradle), *tasks, "-PcheckId", "--console=plain"], cwd=PROJECT, capture_output=True)
     if run.returncode:
         sys.exit((run.stdout + run.stderr).decode("utf-8", "replace")[-3000:] + "\nThe build failed. No test was run.")
 

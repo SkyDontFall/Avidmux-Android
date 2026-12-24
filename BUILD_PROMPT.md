@@ -52,44 +52,39 @@ Places that will go wrong unless they are changed:
   ASF and MPEG-PS differ in this. A series of images is not one file at all, but the engine takes one file descriptor
   for each source.
 - **Previews share one thread** (`Stills`). Small pictures made there would slow down stepping.
-- **`phone_tests.py`, `push.sh` and the tests name the package `app.avidmuxport`.**
+- **`phone_tests.py`, `push.sh` and `shipping_tests.py` name the package of the test copy, `app.reelseam.check`.** The code
+  packages stay `app.avidmuxport`.
 
 ## Shipping APK
 
 This belongs to the phase as a whole and cannot be moved to a later one. The add-ons of Phases 8 and 9 need the same
 key.
 
-- **Two apps.** The shipping APK is `app.avidmuxport`, the ID of the app that is installed today. The debug APK becomes
-  `app.avidmuxport.debug`, named "AvidmuxPort debug" and with an icon in another color. Both can be on one phone. Each
-  has its own edit, recent files and permissions, and neither removes the other's files. The phone tests use only the
-  debug app, so they no longer touch the user's edit.
+- **One app, with or without the parts for debugging** (decided by the user on 24 December 2026, instead of two apps). The
+  shipping and the debug APK have the same ID, name, version and key. Each can replace the other, and the app keeps its
+  data and its signature.
+- **The ID is `app.reelseam`** (decided by the user on 24 December 2026, after the name chosen for the app). Android takes
+  it for a new app, so it does not update 0.3.0 and does not get its data. To move an edit, save it as a project in 0.3.0
+  and open it in the new app. The README says this. No proof of a change of key is needed, as no earlier version has
+  this ID.
+- **Phone tests use a copy** with the ID `app.reelseam.check`, a name of its own and an icon in another color, so they never
+  touch the installed app, its signature or the user's edit.
 - **The key.** The user makes it with a command that this project gives them, types the passwords themselves, and keeps
   key and passwords with a backup outside the project. No key, password or path of it goes into Git, into a log or into
   a chat.
-- **Keeping the data.** A shipping APK normally cannot replace the debug APK of 0.3.0, as their keys differ. Android 9
-  and newer accept a new key if the APK carries a proof signed by the old one (APK Signature Scheme v3,
-  `apksigner rotate`). So the shipping APK carries a proof from today's debug key, set to apply from Android 10 on
-  (`--rotation-min-sdk-version`), and without the right to go back to the old key. Every later release needs the same
-  proof, so the user keeps it with the key.
-- **The way out if the proof does not work** on some phone: save the edit as a project, uninstall, install, open the
-  project. The README says this, and that uninstalling deletes the current edit and the list of recent files.
-- **The test phone cannot prove this step.** On 24 December 2026 it accepted an update signed with an unrelated key, which
-  Android normally refuses. An emulator does not run on this computer. So ask the code of Android's own package manager,
-  which the test library Robolectric contains, about the real APKs: it accepts the shipping APK over 0.3.0, and refuses the
-  way back and an APK without the proof. On the phone, make a copy of the user's data first.
 - **R8 is used** for the shipping APK, to remove and shrink code: 15 MB instead of 42 MB. Names are not shortened, as the
   code is public and crash reports stay readable. The debug APK stays without R8. Keep what only native code uses.
-- **One script** (`tools/release.py`) builds both APKs from a clean commit, signs the shipping one with `apksigner`, which
-  asks for the password itself, checks certificate, version, ID and that it cannot be debugged, asks Android's code as
-  above, and puts both into `dist/`. It can also sign with a throwaway key, for tests.
+- **One script** (`tools/release.py`) builds both APKs from a clean commit, signs both with `apksigner`, which asks for the
+  password itself, checks that certificate, version and ID are the same and that only the debug APK can be debugged, and
+  puts both into `dist/`. It can also sign with a throwaway key, for tests.
 - **Tests of the shipping APK** (`testclips/shipping_tests.py`) use it on the phone like a person, through the screen:
   start, open a clip, mark, delete, undo, export copied and exact, save the sound and a frame, save and reopen a project,
   and find the edit again after Android stopped the app. The exports are checked on the desktop, frame by frame. They run
   on a copy with an ID of its own, so that the user's edit is not touched, and prove that the signed APK holds the same
   code, byte for byte. Its native libraries are those of the debug APK, which the other phone tests cover.
 
-**Done when** the APK signed with the user's key is on the test phone and has passed these tests, and the change from
-0.3.0 kept the edit.
+**Done when** the APK signed with the user's key is on the test phone and has passed these tests, the debug APK replaces
+it and the other way round without losing the edit, and a project saved in 0.3.0 opens in it.
 
 ## Part A: screen and timeline
 
@@ -303,8 +298,8 @@ cut, scripting, add-ons, accounts, ads, analytics and network access. Burned-in 
 ## Milestones (finish, verify and commit each before the next)
 
 1. Measure the picture of 0.3.0 with a desktop test that stays in the project.
-2. Two apps, R8, the release script with a throwaway key, the tests of the shipping APK, and the proof of the change of
-   key. Ask the user to make the key; nothing else waits for it.
+2. One app with and without the parts for debugging, R8, the release script with a throwaway key, and the tests of the
+   shipping APK. Ask the user to make the key; nothing else waits for it.
 3. A1 and A2: the marker rule, named markers, project version 3.
 4. A3, A4, A5 and A10: rows, "Go to…", messages, name field, Avidemux.
 5. A6: zoom, handle, full screen.

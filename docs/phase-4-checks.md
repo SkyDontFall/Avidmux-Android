@@ -16,14 +16,13 @@ desktop. **Status: in work, started 24 December 2026.**
 
 | Check | Result |
 |---|---|
-| **Two apps:** debug is `app.avidmuxport.debug`, "AvidmuxPort debug", with a red-brown icon; shipping keeps `app.avidmuxport` | Pass |
+| **One app:** the shipping and the debug APK are both `app.reelseam`, with the same name, version and certificate | Pass, with a throwaway key and code that was not committed yet |
 | **Size** | The shipping APK is 14.7 MB, the debug APK 51.4 MB |
 | **(P) `shipping_tests.py`** on a copy with an ID of its own: install, open a video, mark, delete, undo, redo, export frame-exact and lossless, save a frame and the sound, find the edit again after Android stopped the app, save and reopen a project, and the app's own list of videos (A9). The exports are checked on the desktop | Pass, all 16 checks. The first run found that R8 had removed `Progress.onProgress`, which only C++ calls, so the app crashed when it opened a video. `engine/consumer-rules.pro` keeps it now |
-| **Change of the signing key,** asked of the code of Android 15 and 16 (`KeyChangeTest`) with the real APK of 0.3.0 | With the proof the new key is accepted. Without it the update is refused, and so is the way back to the old key |
-| **(P) Change of the signing key on the phone** | Proves nothing: the test phone also accepts an update that is signed with an unrelated key |
-| **`release.py sign`** with a throwaway key: certificate, version, ID, "cannot be debugged", the proof and Android's own code | Pass. It wrote both APKs, 14.8 MB and 51.4 MB |
+| **Change of the signing key** | Not needed any more: no earlier version has the ID `app.reelseam`. The proof and `KeyChangeTest` are gone |
+| **`release.py sign`** with a throwaway key: one certificate for both APKs, version, ID, and only the debug APK can be debugged | Not done yet since both have the same ID; needs a commit |
 | **FFmpeg, built again** with the script that writes checksums | All 6 libraries are the same byte for byte |
-| Signed with the user's key, installed over 0.3.0 | Not done yet; needs the key |
+| Signed with the user's key: shipping over debug and back, and a project of 0.3.0 opens | Not done yet; needs the key |
 
 ## Part A
 

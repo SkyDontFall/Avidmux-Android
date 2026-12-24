@@ -128,13 +128,13 @@ first with a shipping APK. The brief plans all of this before the work starts:
 
 - **The signing key:** the user makes it and keeps it safe, with a backup, outside the project. It never goes into Git. If it
   is lost, no later version can update the installed app. The add-ons of Phases 8 and 9 need the same key.
-- **The data of the installed app:** an APK with another key cannot replace the installed app without deleting its data. The
-  brief decides how the data is kept when a phone changes from today's debug APK, and how the two APKs behave on one phone.
+- **One app:** the shipping and the debug APK have the same ID, `app.reelseam`, and the same key, so each can replace the other. The ID is
+  new in 0.4.0, so 0.3.0 stays beside it until the user removes it; edits move as projects.
 - **Leaving out unused code (R8)** makes the APK much smaller: 14 MB instead of 42 MB, measured in Phase 3. The brief decides whether to use it.
 - **Tests:** the phone tests install only the debug build today. The brief says how the shipping APK itself is tested on the phone.
 
-**Done when:** the signed shipping APK is installed on the test phone and has passed the tests set in the brief, and the change from the
-debug APK went as planned, without losing data unexpectedly.
+**Done when:** the signed shipping APK is installed on the test phone and has passed the tests set in the brief, and the debug APK can
+replace it and the other way round without losing data.
 
 ### Part A: screen and small changes
 

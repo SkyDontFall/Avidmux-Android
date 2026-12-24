@@ -8,8 +8,8 @@
 phone_tests.py covers the engine and the app in full, but only as the debug build. This one shows that nothing is missing in the shipping
 build, from which R8 removes what it takes for unused code.
 
-The copy has an ID of its own, app.avidmuxport.check, so that the installed app and its edits are never touched. It is removed at the end,
-with every file it made. The phone must be unlocked, in English, and nobody may touch it for about 6 minutes.
+The copy has an ID of its own, app.reelseam.check, so that the installed app and its edits are never touched. It is removed at the end,
+with every file it made. phone_tests.py uses the same ID, so its copy and the clips in it go too: run push.sh again before the next phone tests. The phone must be unlocked, in English, and nobody may touch it for about 6 minutes.
 Some steps open the app's list of all videos on the phone, or Android's list of folders. What else is in there is neither printed nor kept.
 $ADB can name the adb to use. ffmpeg and ffprobe must be on the PATH.
 """
@@ -30,7 +30,7 @@ PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT / "tools"))
 import release  # noqa: E402
 
-PACKAGE = "app.avidmuxport.check"
+PACKAGE = "app.reelseam.check"
 ACTIVITY = f"{PACKAGE}/app.avidmuxport.MainActivity"
 CLIP = PROJECT / "testclips/out/h264_bf.mp4"  # 150 frames, 25 for each second, a beep at each full second
 NAME = "avidmux_check"

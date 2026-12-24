@@ -34,6 +34,7 @@ import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.OutputPicture
+import app.avidmuxport.engine.withoutHdr
 import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.SubtitleFile
 import app.avidmuxport.engine.SubtitleTrack
@@ -136,6 +137,9 @@ data class EditorState(
 
     /** The finished pictures of an edit with effects, or null. */
     val output: OutputPicture? get() = draft?.output(main!!.source)
+
+    /** Those for a file of this kind. A JPEG cannot hold HDR. */
+    fun outputFor(format: PictureFormat): OutputPicture? = if (format == PictureFormat.Jpeg) output.withoutHdr(main!!.source) else output
 
     /** The current frame as an export has it before it is encoded. */
     val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output) }
@@ -547,7 +551,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(history = history) }
         val now = history.present
         if (now.timeline != before?.timeline || state.value.heardTrack != heard) playNew()
-        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.frame != before.frame || pictureIsOld) {
+        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
             wantedFrame.trySend(state.value.wantedPicture!!)
         }
@@ -623,6 +627,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How many frames the result has in a second, or null if all frames shall keep their times. */
     fun chooseRate(rate: FrameRate?) = edit { it.copy(rate = rate) }
+
+    /** Whether HDR gets normal colors. */
+    fun chooseSdr(sdr: Boolean) = edit { it.copy(sdr = sdr) }
 
     // Sound
 
@@ -925,7 +932,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun save(job: ExportJob) = exports.start(job)
 
     fun saveCurrentFrame(format: PictureFormat) {
-        state.value.run { save(ExportJob.Pictures(listOf(currentFrame ?: return), draft!!.frame, exportName!!, format)) }
+        state.value.run { draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame, outputFor(format))), frame, exportName!!, format)) } }
     }
 
     /** Shows this export beside its original. */

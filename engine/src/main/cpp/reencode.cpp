@@ -208,7 +208,7 @@ Canvas canvasFor(const Source& main, Container container, const VideoEncoding& e
  */
 Target targetFor(const Source& main, Container container, const VideoEncoding& encoding) {
     const Canvas size = canvasFor(main, container, encoding);
-    const bool isDeep = main.bitDepth() > 8;
+    const bool isDeep = main.bitDepth() > 8 && !encoding.sdr;
     if (encoding.encoder != Encoder::Auto) return {encoding.encoder, isDeep && canEncode(encoding.encoder, size.width, size.height, true)};
     const AVCodecID codec = main.videoParams()->codec_id;
     const bool wanted = container == Container::RawHevc;
@@ -228,6 +228,7 @@ public:
         for (auto& s : segments) {
             if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount())
                 throw Error("The range is not valid.");
+            if (!isStaged() && encoding_.sdr) throw Error("Converting HDR needs a size of the picture.");
             if (!isStaged() && !s.effects.none()) throw Error("Effects need a size of the picture.");
         }
         if (encoding_.twoPasses && !twice_) throw Error("Two passes need a bitrate and one of the encoders x264, x265 and libvpx.");
@@ -298,6 +299,8 @@ private:
         const AVFrame* first = isStaged() ? main_.firstFrame() : decoder.get(s.first);
         const bool usual = main_.images() || first->colorspace == AVCOL_SPC_RGB;
         colors_ = Colors::of(main_, first);
+        const bool toSdr = encoding_.sdr && colors_.isHdr();
+        if (toSdr) colors_ = colors_.converted(Colors::Convert::Video);
         colors_.deep = target_.tenBit;
         const bool hdr = colors_.isHdr();
         std::vector<AVRational> bases;
@@ -315,6 +318,7 @@ private:
             usual && !hdr ? AVCOL_PRI_BT709 : first->color_primaries, usual && !hdr ? AVCOL_TRC_BT709 : first->color_trc,
             first->chroma_location, main_.videoParams(),
         };
+        if (toSdr) format.range = AVCOL_RANGE_MPEG, format.matrix = AVCOL_SPC_BT709, format.primaries = AVCOL_PRI_BT709, format.curve = AVCOL_TRC_BT709, format.light = nullptr;
         if (canvas_.width != first->width || canvas_.height != first->height) nameColors(format);
         return format;
     }
@@ -374,7 +378,7 @@ private:
         for (AVPacketSideDataType type : {AV_PKT_DATA_DISPLAYMATRIX, AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
                                           AV_PKT_DATA_CONTENT_LIGHT_LEVEL}) {
             auto* sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, type);
-            if (!sd || (type == AV_PKT_DATA_DISPLAYMATRIX && (isStaged() || !storesLook(out_.container())))) continue;
+            if (!sd || (type != AV_PKT_DATA_DISPLAYMATRIX && !format_.light) || (type == AV_PKT_DATA_DISPLAYMATRIX && (isStaged() || !storesLook(out_.container())))) continue;
             auto* copy = av_packet_side_data_new(&to->coded_side_data, &to->nb_coded_side_data, type, sd->size, 0);
             if (!copy) throw std::bad_alloc();
             memcpy(copy->data, sd->data, sd->size);
@@ -575,11 +579,11 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
                                           const VideoEncoding& encoding) {
     std::vector<std::string> v;
     const AVCodecParameters* par = main.videoParams();
-    const bool hdr = par->color_trc == AVCOL_TRC_SMPTE2084 || par->color_trc == AVCOL_TRC_ARIB_STD_B67;
+    const bool hdr = isHdr(par->color_trc) && !encoding.sdr;
     const Target target = targetFor(main, container, encoding);
     const bool phones = isPhones(target.encoder);
     const int kept = target.tenBit ? 10 : 8;
-    if (main.bitDepth() > kept)
+    if (main.bitDepth() > kept && !(encoding.sdr && isHdr(par->color_trc)))
         v.push_back("This video is " + std::to_string(main.bitDepth()) + "-bit" + (hdr ? " HDR" : "") + ". " +
                     (encoding.encoder == Encoder::Auto ? "This phone's encoder" : nameOf(target.encoder)) + " can only keep " + std::to_string(kept) +
                     " bits, so smooth areas such as skies may show bands.");
@@ -592,7 +596,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
         const Canvas size = canvasFor(main, container, encoding);
         v.push_back("The output will be " + std::to_string(size.width) + "×" + std::to_string(size.height) + ", because encoders need even sizes.");
     }
-    if (phones && !storesLook(container) && av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_MASTERING_DISPLAY_METADATA))
+    if (phones && hdr && !storesLook(container) && av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_MASTERING_DISPLAY_METADATA))
         v.push_back(std::string(label(container)) + " files cannot store how bright this HDR video may get, so screens may show it darker or brighter.");
     const Segment& s = firstOf(main, segments);
     if (phones && !encoding.bitrate && !main.images() && sourceBitrate(main, s.first, s.last) > 100e6)
@@ -606,10 +610,11 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
     }
     for (auto& s : segments) {
         const AVCodecParameters* o = s.source->videoParams();
-        const bool otherHdr = o->color_trc == AVCOL_TRC_SMPTE2084 || o->color_trc == AVCOL_TRC_ARIB_STD_B67;
-        if (otherHdr != hdr || (hdr && o->color_trc != par->color_trc)) {
-            v.push_back("The two videos use different brightness standards (HDR and normal). The inserted "
-                        "clip's colors will look wrong.");
+        const bool otherHdr = isHdr(o->color_trc);
+        // In a normal video with a size of its own, HDR parts are converted.
+        if (hdr ? o->color_trc != par->color_trc : otherHdr && !encoding.size.width) {
+            v.push_back(std::string("The two videos use different brightness standards (HDR and normal). The inserted "
+                                    "clip's colors will look wrong.") + (hdr ? " Under Effects, you can convert everything to normal colors." : ""));
             break;
         }
     }

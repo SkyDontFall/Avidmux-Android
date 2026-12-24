@@ -42,14 +42,14 @@ OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
 [[ "$1" == pair_test ]] && CLIPS+=/pairs
 [[ "$1" == sample_test ]] && CLIPS+=/samples
 [[ "$1" == images_test ]] && CLIPS+=/images
-if [[ "$1" == sound_test || "$1" == encoder_test ]]; then
+if [[ "$1" == sound_test || "$1" == encoder_test || "$1" == hdr_test ]]; then
   "$OUT/$1"
 elif [[ "$1" == images_test ]]; then
   ls -d $CLIPS/*
 else
   ls $CLIPS/*.*
 fi | tr -d '\r' | grep -- "${2:-}" > "$OUT/$1.expected" || { echo "Nothing to test."; exit 1; }
-[[ "$1" == sound_test || "$1" == encoder_test ]] && AT_ONCE=1 || AT_ONCE=4
+[[ "$1" == sound_test || "$1" == encoder_test || "$1" == hdr_test ]] && AT_ONCE=1 || AT_ONCE=4
 STATUS=0
 xargs -P 6 -n $AT_ONCE "$OUT/$1" < "$OUT/$1.expected" | sort | tee "$OUT/$1.results" || STATUS=1
 # Each clip or test must have said ok or n/a (nothing to test in it) exactly once, or FAIL. One that crashed may have said nothing.

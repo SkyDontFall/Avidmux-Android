@@ -9,6 +9,7 @@
 #include "effects.h"
 #include "render.h"
 #include "resample.h"
+#include "tone.h"
 
 /** Makes frames whose memory is used again, as getting new memory takes longer than most of what is done with it. Not thread-safe. */
 class FramePool {
@@ -34,7 +35,12 @@ struct Colors {
     static Colors of(const Source& main);
     static Colors of(const Source& main, const AVFrame* first);
 
-    bool isHdr() const { return curve == AVCOL_TRC_SMPTE2084 || curve == AVCOL_TRC_ARIB_STD_B67; }
+    /** Normal colors for an HDR main video: those of a video, or those of a picture such as JPEG. */
+    enum class Convert { No, Video, Picture };
+    /** The same after such a conversion. A main video that is not HDR stays as it is. */
+    Colors converted(Convert how) const;
+
+    bool isHdr() const { return ::isHdr(curve); }
     /** The samples that show this RGB color of a normal picture. HDR shows its white as bright as a sheet of paper. */
     std::array<int, 3> samplesOf(uint32_t rgb) const;
 };
@@ -50,7 +56,7 @@ class Deinterlacer;
 
 /**
  * Makes the finished frames of a segment with effects. Everything that shows or stores them gets them from here, so the
- * still picture is what an export holds before it is encoded. The order: deinterlace, turn, change of sides, straighten, crop,
+ * still picture is what an export holds before it is encoded. The order: HDR to normal colors, deinterlace, turn, change of sides, straighten, crop,
  * zoom, fit into the output, fades. Turning, cutting and moving alone keep every sample as it is; the rest is calculated once, not step by step.
  * Not thread-safe.
  */
@@ -83,6 +89,7 @@ private:
     SwsPtr sws_;
     int width_ = 0, height_ = 0, format_ = -1;  // of the frames that sws_ is for
     std::unique_ptr<Deinterlacer> deinterlacer_;
+    std::unique_ptr<ToneMapper> tones_;  // for an HDR video in a normal output
     struct Lines {
         Weights across[2], down[2];  // for brightness and for color
     } picture_, small_, large_;

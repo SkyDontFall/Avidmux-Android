@@ -47,6 +47,8 @@ data class Project(
     val canvas: PictureSize? = null,
     /** Null while all frames keep their times. */
     val rate: FrameRate? = null,
+    /** Whether a main video with HDR gets normal colors. */
+    val sdr: Boolean = false,
 ) {
     init {
         require(segments.isNotEmpty()) { "no segments" }
@@ -69,7 +71,7 @@ data class Project(
         val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last, it.effects) }), Markers(markStart, markEnd), position, named = named,
             subtitles = subtitles?.map { s ->
                 SubtitleTrack(s.file?.let { SubtitlesFrom.Added(it, videos[s.video]) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
-            }, canvas = canvas, rate = rate)
+            }, canvas = canvas, rate = rate, sdr = sdr)
         val part = draft.exportSegments
         return draft.copy(sound = tracks?.map { t ->
             val s = t.settings
@@ -83,11 +85,12 @@ data class Project(
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
         // Older versions of the app can open what they know.
-        .put("version", if (canvas == null && rate == null && segments.all { it.effects.isNone }) BEFORE_EFFECTS else VERSION)
+        .put("version", if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone }) BEFORE_EFFECTS else VERSION)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
         .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last).put("effects", it.effects.takeUnless { e -> e.isNone }?.toJson()) })
         .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
         .put("rate", rate?.toString())
+        .put("sdr", if (sdr) true else null)
         .put("markers", JSONObject().put("start", markStart).put("end", markEnd))
         .put("named", named.toArray { put("frame", it.frame).put("name", it.name) })
         .put("position", position)
@@ -136,6 +139,7 @@ data class Project(
                 },
                 draft.canvas,
                 draft.rate,
+                draft.sdr,
             )
         }
 
@@ -175,6 +179,7 @@ data class Project(
                     },
                     json.optJSONObject("canvas")?.run { PictureSize(getInt("width"), getInt("height")) },
                     if (json.has("rate")) FrameRate.read(json.getString("rate")) ?: throw JSONException("unknown rate") else null,
+                    json.has("sdr") && json.getBoolean("sdr"),
                 )
             } catch (_: JSONException) {
                 throw EngineException("This project file is damaged.")

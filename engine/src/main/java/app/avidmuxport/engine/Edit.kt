@@ -66,7 +66,7 @@ data class Edit(
         require(segments.any { it.source == main })
     }
 
-    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate)
+    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate, output?.conversion == Conversion.Video)
 
     val durationUs: Long get() = segments.sumOf { it.durationUs }
 

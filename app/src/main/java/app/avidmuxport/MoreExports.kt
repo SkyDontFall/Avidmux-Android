@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 
 /** Saves the part as an image that plays by itself. */
 @Composable
-fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPicture?, onSave: (Animation) -> Unit) {
+fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPicture?, isHdr: Boolean, onSave: (Animation) -> Unit) {
     // Folded, as finding out the size takes work.
     var open by rememberSaveable { mutableStateOf(false) }
     val about = "Saves an image file that plays by itself in chats and on web pages, without sound."
@@ -91,7 +91,7 @@ fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPict
         }
         if (length > Animation.SUGGESTED_US) Warning("Up to 10 seconds are usual. Longer ones get large, and many apps show them slowly or not at all. Mark a shorter part, or export a video.")
         if (type == AnimationType.Gif) Small("GIF has only 256 colors. WebP looks better and is smaller, but fewer apps know it.")
-        if (segments.any { it.source.info.isHdr }) Warning("This is an HDR video, and ${type.label} cannot hold that. The result will look flat and pale.")
+        if (isHdr) Warning("This is an HDR video, and ${type.label} cannot hold that. Its colors are converted to normal ones.")
     }
 }
 

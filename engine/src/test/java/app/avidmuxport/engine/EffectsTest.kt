@@ -4,6 +4,7 @@ package app.avidmuxport.engine
 import kotlin.math.abs
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -96,6 +97,25 @@ class EffectsTest {
         assertEquals(PictureSize(100, 200), draft.withEffects(draft.timeline.all) { all }.output(a)!!.size)
         assertEquals(640.0 / 360, draft.timeline.sourceFrame(0).aspect, 0.0)
         assertEquals(0.5, draft.withEffects(draft.timeline.all) { all }.run { timeline.sourceFrame(0, output(a)) }.aspect, 0.0)
+    }
+
+    @Test
+    fun hdrBecomesNormal() {
+        val hdr = FakeFootage("hdr", 100, info = FakeFootage.info().copy(transfer = "smpte2084", bitDepth = 10))
+        val draft = Draft(Timeline.of(listOf(hdr.whole(), a.whole())), frame = 50)
+        assertNull("not without being asked", draft.output(hdr))
+        assertEquals("parts of a normal video always", OutputPicture(a, PictureSize(640, 360)), draft.output(a))
+        val sdr = draft.copy(sdr = true)
+        assertEquals(OutputPicture(hdr, PictureSize(640, 360), Conversion.Video), sdr.output(hdr))
+        assertFalse(sdr.output(hdr)!!.isHdr)
+        assertNull("there is nothing to convert", Draft(Timeline.of(a), sdr = true).output(a))
+        assertTrue("effects alone convert nothing", draft.withEffects(0..9) { Effects(turn = 90) }.output(hdr)!!.isHdr)
+        for (after in listOf(sdr.mark(5..14).deleteMarked()!!, sdr.mark(5..14).keepMarked()!!, sdr.append(listOf(a.whole())), sdr.moveSegment(1)!!, sdr.withEffects(0..9) { Effects(turn = 90) })) assertTrue(after.sdr)
+        assertTrue(History(draft).edit(sdr).canUndo)
+        // A JPEG cannot hold HDR, whatever the user chose for the video.
+        for (d in listOf(draft, sdr)) assertEquals(OutputPicture(hdr, PictureSize(640, 360), Conversion.Picture), d.output(hdr).withoutHdr(hdr))
+        assertNull("frames as they are", Draft(Timeline.of(a)).output(a).withoutHdr(a))
+        assertEquals("13 numbers for the engine", listOf(0L, 1L), listOf(false, true).map { VideoSettings().toNative(false, null, null, it).also { n -> assertEquals(13, n.size) }.last() })
     }
 
     @Test

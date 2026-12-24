@@ -101,7 +101,7 @@ class MoreExportsTest : ScreenTest() {
     }
 
     @Test
-    fun hdrLooksFlat() {
+    fun hdrGetsNormalColors() {
         open("hdr10.mkv")
         openExport()
         screen.onAllNodesWithText("Set up").onFirst().performScrollTo().performClick()

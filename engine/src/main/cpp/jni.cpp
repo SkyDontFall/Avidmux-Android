@@ -401,11 +401,12 @@ JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough, jboo
 JNI(void, closeDecoder)(JNIEnv*, jobject, jlong decoder) {
     delete reinterpret_cast<DecoderHandle*>(decoder);
 }
-JNI(void, finishFrames)(JNIEnv* env, jobject, jlong decoder, jlong main, jstring effects, jint width, jint height) {
+JNI(void, finishFrames)(JNIEnv* env, jobject, jlong decoder, jlong main, jstring effects, jint width, jint height, jint colors) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
         d->stage.reset();
-        if (width) d->stage = std::make_unique<Stage>(*d->source, *d->decoder, Effects::parse(textOf(env, effects)), Size{width, height}, Colors::of(*sourceAt(main)));
+        if (width) d->stage = std::make_unique<Stage>(*d->source, *d->decoder, Effects::parse(textOf(env, effects)), Size{width, height},
+                                                      Colors::of(*sourceAt(main)).converted(static_cast<Colors::Convert>(colors)));
     });
 }
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {
@@ -615,11 +616,11 @@ JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jin
     });
 }
 
-#define ANIMATION jlongArray sources, jintArray ranges, jobjectArray effects, jlong main, jint pictureWidth, jint pictureHeight, jboolean webp, jint width, jint height, \
+#define ANIMATION jlongArray sources, jintArray ranges, jobjectArray effects, jlong main, jint pictureWidth, jint pictureHeight, jboolean sdr, jboolean webp, jint width, jint height, \
     jint rate, jint plays, jint quality
 
 /** main decides about the colors of finished pictures. It is 0 where there are none. */
-#define ANIMATION_FROM {webp != 0, width, height, double(rate), plays, quality, {pictureWidth, pictureHeight}, pictureWidth ? Colors::of(*sourceAt(main)) : Colors{}}
+#define ANIMATION_FROM {webp != 0, width, height, double(rate), plays, quality, {pictureWidth, pictureHeight}, pictureWidth ? Colors::of(*sourceAt(main)).converted(sdr ? Colors::Convert::Picture : Colors::Convert::No) : Colors{}}
 
 JNI(void, writeAnimation)(JNIEnv* env, jobject, ANIMATION, jint fd, jobject progress) {
     guard(env, [&] { writeAnimation(segmentsFrom(env, sources, ranges, effects), ANIMATION_FROM, fd, progressFrom(env, progress)); });
@@ -633,10 +634,10 @@ JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
 
 /** What VideoSettings.toNative() makes. */
 static VideoEncoding encodingFrom(JNIEnv* env, jlongArray encoding) {
-    jlong v[12];
-    env->GetLongArrayRegion(encoding, 0, 12, v);
+    jlong v[13];
+    env->GetLongArrayRegion(encoding, 0, 13, v);
     if (env->ExceptionCheck()) throw JavaException{};
-    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}, {int(v[8]), int(v[9])}, {int(v[10]), int(v[11])}, {}};
+    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}, {int(v[8]), int(v[9])}, {int(v[10]), int(v[11])}, v[12] != 0, {}};
 }
 
 /** Empty if video can be encoded for this container, else why not. */

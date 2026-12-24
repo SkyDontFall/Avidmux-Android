@@ -146,8 +146,8 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
         if (finish == finishing) return
         // Should this fail, the next call has to try again.
         finishing = null
-        if (finish == null) Native.finishFrames(handle, 0, "", 0, 0)
-        else finish.output.run { Native.finishFrames(handle, (main as VideoSource).handle, finish.effects.toNative(), size.width, size.height) }
+        if (finish == null) Native.finishFrames(handle, 0, "", 0, 0, 0)
+        else finish.output.run { Native.finishFrames(handle, (main as VideoSource).handle, finish.effects.toNative(), size.width, size.height, conversion.ordinal) }
         finishing = finish
     }
 
@@ -185,7 +185,7 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
 
     /**
      * Writes this frame to an empty file as JPEG, upright and with square pixels. JPEG holds 8 bits per
-     * channel and no HDR information; the values of deeper video are rounded, not converted.
+     * channel and no HDR information; the values of deeper video are rounded. HDR needs a [finish] that converts it, see [withoutHdr].
      */
     fun saveJpeg(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) {
         val picture = render(frame, finish = finish)

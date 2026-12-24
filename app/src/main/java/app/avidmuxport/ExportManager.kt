@@ -287,7 +287,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         }
         val names = created.mapIndexed { i, uri -> publish(uri, pictureName(work, i)) }
         val note = "HDR picture: it may look flat in apps that ignore its color information."
-            .takeIf { work.frames.any { it.source.info.isHdr } && work.format == PictureFormat.Png }
+            .takeIf { work.frames.any { it.finish?.output?.isHdr ?: it.source.info.isHdr } && work.format == PictureFormat.Png }
         val place = if (count == 1) "$PICTURE_FOLDER/${names[0]}" else "$PICTURE_FOLDER ($count pictures)"
         return ExportState.Saved(place, note, created[0], work.format.mimeType)
     }

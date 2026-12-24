@@ -29,8 +29,8 @@ internal object Native {
 
     external fun openDecoder(source: Long, rough: Boolean, phones: Boolean): Long
     external fun closeDecoder(decoder: Long)
-    /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main]. With no size, the frames as they are. */
-    external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int)
+    /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main] after this [Conversion]. With no size, the frames as they are. */
+    external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int, conversion: Int)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
     external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
@@ -79,12 +79,12 @@ internal object Native {
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
-    /** [ranges] has the first and last frame of each segment in turn. The size of the finished pictures is 0 without effects. */
+    /** [ranges] has the first and last frame of each segment in turn. The size of the finished pictures is 0 without effects. With [sdr], an HDR main video gets normal colors. */
     external fun writeAnimation(
-        sources: LongArray, ranges: IntArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
+        sources: LongArray, ranges: IntArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, sdr: Boolean, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
     )
     external fun animationSize(
-        sources: LongArray, ranges: IntArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
+        sources: LongArray, ranges: IntArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, sdr: Boolean, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
     ): Long
     external fun openStream(
         sources: LongArray, ranges: IntArray, start: Long,

@@ -161,6 +161,11 @@ Colors Colors::of(const Source& main, const AVFrame* first) {
     return c;
 }
 
+Colors Colors::converted(Convert how) const {
+    if (how == Convert::No || !isHdr()) return *this;
+    return {AVCOL_SPC_BT709, how == Convert::Picture ? AVCOL_TRC_IEC61966_2_1 : AVCOL_TRC_BT709, false, false};
+}
+
 std::array<int, 3> Colors::samplesOf(uint32_t rgb) const {
     double c[3] = {(rgb >> 16 & 255) / 255., (rgb >> 8 & 255) / 255., (rgb & 255) / 255.};
     if (isHdr()) {
@@ -242,6 +247,10 @@ Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects
     if (c.width && (c.left < 0 || c.top < 0 || c.width < 2 || c.height < 2 || c.left + c.width > seen_.width || c.top + c.height > seen_.height ||
                     (c.left | c.top | c.width | c.height) % 2))
         throw Error("The part of the picture that shall stay is not valid.");
+    if (const AVFrame* first = source.firstFrame(); !source.images() && ::isHdr(first->color_trc) && !colors.isHdr()) {
+        if (auto problem = toneProblem(source.videoParams()); !problem.empty()) throw Error(problem);
+        tones_ = std::make_unique<ToneMapper>(first->color_trc, peakOf(source.videoParams(), first), colors.curve == AVCOL_TRC_IEC61966_2_1);
+    }
     for (const auto& p : {effects.zoom.start, effects.zoom.end})
         if (!(p.size >= 0.01 && p.left >= 0 && p.top >= 0 && p.left + p.size <= 1.0001 && p.top + p.size <= 1.0001)) throw Error("The zoom is not valid.");
 }
@@ -288,6 +297,8 @@ FramePtr Stage::inColors(const AVFrame* f) {
     // Another layout of the same samples, as the phone's decoder gives them, must not change how they are rounded.
     FramePtr same;
     if (const AVPixelFormat planes = decoder_.planes(); planes != AV_PIX_FMT_NONE && f->format != planes) same = inPlanes(f, planes), f = same.get();
+    FramePtr toned;
+    if (tones_) toned = tones_->convert(f, pool_), toned->colorspace = AVCOL_SPC_BT709, toned->color_range = AVCOL_RANGE_MPEG, f = toned.get();
     const AVPixFmtDescriptor* d = layoutOf(f);
     if (isPlanes(d, colors_.deep ? 10 : 8) && matrixOf(f) == colors_.matrix && isFullRange(f) == colors_.fullRange) return share(f);
     const bool gray = d->nb_components < 3;

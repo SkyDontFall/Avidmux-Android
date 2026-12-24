@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.VideoInfo
 
 /** Room for a row of seven icons. */
@@ -578,7 +579,7 @@ private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, ex
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info
-        SaveFrameButton(info, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
+        SaveFrameButton(info, state.output, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
         Button({ model.pause(); sheet = true }, Modifier.weight(1f), idle, contentPadding = Narrow) { Text("Export…") }
     }
     if (sheet) ExportSheet(
@@ -630,10 +631,10 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
 }
 
 @Composable
-private fun SaveFrameButton(info: VideoInfo, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
+private fun SaveFrameButton(info: VideoInfo, output: OutputPicture?, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    val loss = info.jpegLoss
+    val loss = jpegLoss(info, output)
     Box(modifier) {
         FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), enabled, contentPadding = Narrow) { Text("Save frame") }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {

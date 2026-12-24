@@ -286,8 +286,26 @@ data class Effects(
     }
 }
 
-/** The finished pictures of an edit with effects: the video that decides about their colors, and their size. */
-data class OutputPicture(val main: Footage, val size: PictureSize)
+/** What becomes of the colors of an HDR main video. The engine knows these by their place. */
+enum class Conversion {
+    None,
+    /** Normal colors (SDR), as videos have them. */
+    Video,
+    /** The same for a picture, such as a JPEG. */
+    Picture,
+}
+
+/**
+ * The finished pictures of an edit with effects: the video that decides about their colors, and their size. HDR parts of
+ * a main video without HDR always get normal colors, and [conversion] is for a main video with HDR.
+ */
+data class OutputPicture(val main: Footage, val size: PictureSize, val conversion: Conversion = Conversion.None) {
+    val isHdr: Boolean get() = main.info.isHdr && conversion == Conversion.None
+}
+
+/** The finished pictures for a file that cannot hold HDR, such as a JPEG. Null, for frames as they are, stays null for a [main] video without HDR. */
+fun OutputPicture?.withoutHdr(main: Footage): OutputPicture? =
+    if (main.info.isHdr) (this ?: OutputPicture(main, Effects.NONE.sizeOf(main.info))).copy(conversion = Conversion.Picture) else this
 
 /** How a frame gets its finished picture. */
 data class Finish(val effects: Effects, val output: OutputPicture)

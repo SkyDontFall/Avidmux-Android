@@ -149,6 +149,14 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         Setting("Interlaced video") {
             FilterChip(now.deinterlaced, { change { it.copy(deinterlaced = !now.deinterlaced) } }, { Text("Deinterlace") })
         }
+        if (main.info.isHdr) {
+            Setting("HDR") {
+                FilterChip(draft.sdr, { model.chooseSdr(!draft.sdr) }, { Text("Convert to normal colors (SDR)") })
+            }
+            if (draft.sdr) Small("Of Dolby Vision and HDR10+, the data for single scenes is not used.")
+            else if (draft.timeline.segments.any { it.source.info.transfer != main.info.transfer })
+                Warning("Not all parts have the same kind of HDR, so some would get wrong colors. Convert everything to normal colors.")
+        } else if (draft.timeline.segments.any { it.source.info.isHdr }) Small("HDR parts are converted to the normal colors (SDR) of the main video.")
         if (info.interlaced && !now.deinterlaced) Warning("The file says that this video is interlaced. Deinterlace it if you see fine lines where something moves.")
 
         if (!now.isNone) TextButton({ change { Effects.NONE } }) { Text("Remove these effects") }

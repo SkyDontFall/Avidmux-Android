@@ -59,7 +59,9 @@ import app.avidmuxport.engine.Extras
 import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.MovedCut
 import app.avidmuxport.engine.NewPicture
+import app.avidmuxport.engine.Conversion
 import app.avidmuxport.engine.OutputPicture
+import app.avidmuxport.engine.withoutHdr
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SizePlan
@@ -148,6 +150,7 @@ fun ExportSheet(
                 listOfNotNull(output?.size?.toString(), draft.rate?.let { "${it.label} frames per second" }).joinToString(", ", "The result has ", "."),
                 style = MaterialTheme.typography.bodyMedium,
             )
+            colorText(draft, main, output)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
                 val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
@@ -169,21 +172,23 @@ fun ExportSheet(
             problem = ("There are $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onSave(ExportJob.Pictures(exported.map { draft.timeline.sourceFrame(it, output) }, exported.first, state.exportName!!, format)) },
+            onClick = { onSave(ExportJob.Pictures(exported.map { draft.timeline.sourceFrame(it, state.outputFor(format)) }, exported.first, state.exportName!!, format)) },
         ) {
             Chips(PictureFormat.entries, format, { it.label }) { format = it }
             when {
-                format == PictureFormat.Jpeg -> segments.firstNotNullOfOrNull { it.source.info.jpegLoss }?.let { Warning(it) }
-                segments.any { it.source.info.isHdr } -> Text(
+                format == PictureFormat.Jpeg -> segments.firstNotNullOfOrNull { jpegLoss(it.source.info, output) }?.let { Warning(it) }
+                output?.isHdr ?: segments.any { it.source.info.isHdr } -> Text(
                     "HDR video: the pictures may look flat in apps that ignore their color information.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
-        AnimationChoice(info, segments, output) { onSave(ExportJob.Moving(segments, it, state.exportName!!, output)) }
+        // Neither these files nor the sheet can hold HDR.
+        val normal = output.withoutHdr(state.main!!.source)
+        AnimationChoice(info, segments, normal, output?.isHdr ?: info.isHdr) { onSave(ExportJob.Moving(segments, it, state.exportName!!, normal)) }
         val aspect = output?.size?.aspect ?: info.displayAspect
         ContactSheetChoice(aspect, draft.timeline, exported) { sheet, type ->
-            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, aspect, type, state.exportName!!, output))
+            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, aspect, type, state.exportName!!, normal))
         }
     }
 }
@@ -202,7 +207,8 @@ private fun NameField(now: String, onName: (String) -> Unit) {
 /** Why what this edit exports cannot be a copy, or null if effects do not matter. */
 val Draft.effectsProblem: String?
     get() {
-        val names = exportSegments.flatMap { it.effects.names }.distinct() + listOfNotNull("size".takeIf { canvas != null }, "frame rate".takeIf { rate != null })
+        val names = exportSegments.flatMap { it.effects.names }.distinct() + listOfNotNull("size".takeIf { canvas != null }, "frame rate".takeIf { rate != null },
+            "normal colors".takeIf { sdr && exportSegments.any { it.source.info.isHdr } })
         return if (names.isEmpty()) null
         else "Effects change the picture itself, so it has to be encoded again. This edit uses: ${names.joinToString()}."
     }
@@ -492,17 +498,29 @@ private const val MAX_PICTURES = 300
 
 private fun VideoInfo.pictureSize(format: PictureFormat, output: OutputPicture?): String =
     (output?.size?.toString() ?: if (rotation % 180 == 0) "$width×$height" else "$height×$width") +
-        if (bitDepth > 8 && format == PictureFormat.Png) ", 16 bits per channel" else ", 8 bits per channel"
+        if ((if (output?.conversion == Conversion.Video) 8 else (output?.main?.info ?: this).bitDepth) > 8 && format == PictureFormat.Png) ", 16 bits per channel" else ", 8 bits per channel"
 
-/** What a JPEG of this video cannot hold, or null when nothing is missing. */
-val VideoInfo.jpegLoss: String?
-    get() = when {
-        isHdr -> "JPEG cannot hold this HDR video's $bitDepth-bit brightness range. The picture is reduced to 8 bits " +
-            "without converting its brightness, so it will look flat and pale. PNG keeps everything."
+/** What a JPEG of this video cannot hold, or null when nothing is missing. With an [output], that counts instead. */
+fun jpegLoss(info: VideoInfo, output: OutputPicture?): String? = (output?.main?.info ?: info).run {
+    when {
+        output?.conversion == Conversion.Video -> null
+        isHdr -> "JPEG cannot hold this HDR video's $bitDepth-bit brightness range, so the picture is converted to normal " +
+            "colors (SDR). PNG keeps everything."
         bitDepth > 8 -> "JPEG holds 8 bits per channel and this video has $bitDepth, so smooth areas such as skies may " +
             "show bands. PNG keeps everything."
         else -> null
     }
+}
+
+/** What happens to HDR in this export, or null if there is nothing to say. */
+private fun colorText(draft: Draft, main: OpenVideo, output: OutputPicture?): String? {
+    val hdr = draft.exportSegments.any { it.source.info.isHdr }
+    return when {
+        !hdr || output == null || output.isHdr -> null
+        output.conversion == Conversion.Video -> "HDR is converted to normal colors (SDR)."
+        else -> "HDR parts are converted to normal colors (SDR), like those of ${main.name}."
+    }
+}
 
 @Composable
 fun Choice(

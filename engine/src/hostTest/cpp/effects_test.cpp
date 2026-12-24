@@ -250,6 +250,46 @@ void testRates(const std::shared_ptr<Source>& s, const std::string& tmp) {
     remove(tmp.c_str());
 }
 
+/** An HDR video becomes a normal one: the still pictures are what the export holds, and the file says nothing of HDR any more. */
+void testSdr(const std::shared_ptr<Source>& s, const std::string& folder, const std::string& tmp) {
+    const auto normal = load(folder + "h264_bf.mp4");
+    const int n = s->frameCount();
+    Effects turned;
+    turned.turn = 180;
+    for (const bool mixed : {false, true}) {
+        const std::vector<Segment> segments = mixed ? std::vector<Segment>{{normal, 0, 9}, {s, 5, 14, turned}} : std::vector<Segment>{{s, 0, 9}, {s, n - 10, n - 1, turned}};
+        const Source& main = mixed ? *normal : *s;
+        std::vector<uint64_t> got, wanted;
+        VideoEncoding how;
+        how.encoder = Encoder::X264, how.effort = 0, how.size = {640, 360}, how.sdr = !mixed;
+        how.watch = [&](const AVFrame* f) { got.push_back(hashOf(f)); };
+        const int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
+        reencodeSegments(main, segments, {}, 0, Container::Mp4, out, nullptr, {}, {}, how);
+        const auto r = std::make_shared<Source>(out, nullptr);
+        close(out);
+        const Colors colors = Colors::of(main).converted(mixed ? Colors::Convert::No : Colors::Convert::Video);
+        for (auto& part : segments) {
+            FrameDecoder decoder(*part.source);
+            Stage stage(*part.source, decoder, part.effects, how.size, colors);
+            for (int k = part.first; k <= part.last; k++) wanted.push_back(hashOf(stage.get(k).get()));
+        }
+        const std::string what = mixed ? "an HDR part in a normal video: " : "HDR to normal: ";
+        if (got != wanted) throw Failure(what + "the export has other frames than the still pictures");
+        const AVFrame* first = r->firstFrame();
+        if (r->bitDepth() != 8 || first->format != AV_PIX_FMT_YUV420P) throw Failure(what + "not 8 bits");
+        if (!mixed && (first->color_trc != AVCOL_TRC_BT709 || first->color_primaries != AVCOL_PRI_BT709 || first->colorspace != AVCOL_SPC_BT709 || first->color_range != AVCOL_RANGE_MPEG))
+            throw Failure(what + "the file says something else than BT.709");
+        const AVCodecParameters* par = r->videoParams();
+        static constexpr AVPacketSideDataType OF_FILE[] = {AV_PKT_DATA_MASTERING_DISPLAY_METADATA, AV_PKT_DATA_CONTENT_LIGHT_LEVEL, AV_PKT_DATA_DOVI_CONF};
+        for (const auto type : OF_FILE)
+            if (av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, type)) throw Failure(what + "the file still says how bright its HDR is");
+        static constexpr AVFrameSideDataType OF_FRAMES[] = {AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL, AV_FRAME_DATA_DYNAMIC_HDR_PLUS};
+        for (const auto type : OF_FRAMES)
+            if (av_frame_get_side_data(first, type)) throw Failure(what + "the frames still say how bright their HDR is");
+    }
+    remove(tmp.c_str());
+}
+
 /** Black borders of a known size are found again. */
 void testBorders(const std::shared_ptr<Source>& s, const std::string& tmp) {
     const Size seen = seenSize(*s);
@@ -433,6 +473,7 @@ int main(int argc, char** argv) {
             const auto s = load(path);
             testMore(s);
             testRates(s, tmp);
+            if (isHdr(s->firstFrame()->color_trc)) testSdr(s, path.substr(0, path.rfind('/') + 1), tmp);
             // Its colors reach every side of the picture, and one clip of each depth is enough.
             if (name == "h264_bf.mp4" || name == "hevc_10.mp4") testBorders(s, tmp);
         } catch (const std::exception& e) {

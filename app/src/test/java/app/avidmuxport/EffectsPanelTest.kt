@@ -16,14 +16,23 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.Conversion
 import app.avidmuxport.engine.Crop
+import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Effects
+import app.avidmuxport.engine.Effort
+import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.VideoEncoder
+import app.avidmuxport.engine.VideoSettings
+import app.avidmuxport.engine.VideoSource
 import app.avidmuxport.engine.ZoomPart
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -151,6 +160,33 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals(Effects.NONE, effects[0])
         press("Close")
         waitFor("the frame as it is") { state.adjusting == null && state.pictureFrame == state.currentFrame }
+    }
+
+    @Test
+    fun hdrToNormalColors() {
+        open("hdr10.mp4")
+        waitFor("picture") { state.picture != null }
+        val before = state.picture!!.run { getPixel(width / 2, height / 2) }
+        press("Effects: none")
+        tap("Convert to normal colors (SDR)")
+        assertEquals(true, draft.sdr)
+        assertEquals(Conversion.Video, state.output!!.conversion)
+        waitFor("converted picture") { assertNull(state.pictureProblem); state.pictureFrame == state.wantedPicture && state.picture != null }
+        assertNotEquals("another color", before, state.picture!!.run { getPixel(width / 2, height / 2) })
+        picture("effects_sdr")
+        tap("Convert to normal colors (SDR)")
+        assertNull("the frames as they are", state.output)
+        press("Undo")
+        // A picture for a file without HDR gets the colors of a picture instead.
+        assertEquals(Conversion.Picture, state.outputFor(PictureFormat.Jpeg)!!.conversion)
+        assertEquals(Conversion.Video, state.outputFor(PictureFormat.Png)!!.conversion)
+        model.export(Edit(state.main!!.source, draft.exportSegments, ExportMode.Reencode, output = state.output, video = VideoSettings(VideoEncoder.X264, effort = Effort.Fast)), Container.Mp4)
+        waitFor("saved") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
+        val saved = model.exportState.value as ExportState.Saved
+        screen.activity.contentResolver.openFileDescriptor(saved.uri, "r")!!.use { VideoSource.open(it) }.use {
+            assertEquals("bt709" to 8, it.info.transfer to it.info.bitDepth)
+            assertEquals(false, it.info.isHdr)
+        }
     }
 
     @Test

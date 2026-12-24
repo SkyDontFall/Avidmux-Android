@@ -38,6 +38,8 @@ struct VideoEncoding {
      * the middle of its time, so frames are repeated or left out, but never mixed. That is what FFmpeg's fps filter does.
      */
     AVRational rate = {0, 1};
+    /** Makes a normal video of an HDR one, with 8 bits. Needs a size. */
+    bool sdr = false;
     /** For tests: sees each finished frame before it is encoded. */
     std::function<void(const AVFrame*)> watch = {};
 };

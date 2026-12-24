@@ -9,7 +9,8 @@ phone_tests.py covers the engine and the app in full, but only as the debug buil
 build, from which R8 removes what it takes for unused code.
 
 The copy has an ID of its own, app.avidmuxport.check, so that the installed app and its edits are never touched. It is removed at the end,
-with every file it made. The phone must be unlocked, in English, and nobody may touch it for about 3 minutes.
+with every file it made. The phone must be unlocked, in English, and nobody may touch it for about 4 minutes.
+One step opens the app's list of all videos on the phone. The names and pictures of other videos there are neither printed nor kept.
 $ADB can name the adb to use. ffmpeg and ffprobe must be on the PATH.
 """
 import functools
@@ -33,6 +34,7 @@ PACKAGE = "app.avidmuxport.check"
 ACTIVITY = f"{PACKAGE}/app.avidmuxport.MainActivity"
 CLIP = PROJECT / "testclips/out/h264_bf.mp4"  # 150 frames, 25 for each second, a beep at each full second
 NAME = "avidmux_check"
+VIDEOS = "content://media/external/video/media"
 FOLDERS = {"Movies/AvidmuxPort": "video", "Music/AvidmuxPort": "audio", "Pictures/AvidmuxPort": "images", "Movies/AvidmuxCheck": "video"}
 
 
@@ -52,6 +54,7 @@ class Failed(Exception):
 # --- the screen ---
 
 seen = None  # the last reading, until something is pressed. A new one takes 2 seconds.
+private = False  # whether the screen can show the user's own videos. Then nothing of it is printed.
 
 
 def touch(command):
@@ -85,6 +88,11 @@ def nodes():
     return found
 
 
+def on_screen():
+    texts = [n[:2] for n in nodes()]
+    return f"On the screen: {f'{len(texts)} texts, not printed as they may be private' if private else texts}"
+
+
 def matching(wanted, again=True):
     return [n for n in (nodes() if again or seen is None else seen) if re.fullmatch(wanted, n[0], re.S)]
 
@@ -96,7 +104,7 @@ def wait(wanted, seconds=20):
         if found := matching(wanted):
             return found[0]
         if time.time() > end:
-            raise Failed(f"{wanted!r} did not appear. On the screen: {[n[0] for n in nodes()]}")
+            raise Failed(f"{wanted!r} did not appear. {on_screen()}")
 
 
 @functools.cache
@@ -120,7 +128,7 @@ def press(wanted, seconds=8):
             touch(f"tap {found[0][2]} {found[0][3]}")
             return
         if time.time() > end:
-            raise Failed(f"no button {wanted!r} that can be pressed. On the screen: {[n[:2] for n in nodes()]}")
+            raise Failed(f"no button {wanted!r} that can be pressed. {on_screen()}")
         touch(f"swipe {width // 2} {height * 85 // 100} {width // 2} {height * 65 // 100} 200")
 
 
@@ -131,7 +139,7 @@ def go_to(frame):
     touch(f"text {frame // 25}.{frame % 25 * 4:02d}")
     press("Go")
     press("Close")
-    wait(rf"(Key  |Frame) {frame} of .*")
+    wait(rf"(Key  |Frame) +{frame} of .*")
 
 
 # --- files ---
@@ -189,17 +197,26 @@ def export(button, seconds=60):
 
 # --- the steps ---
 
-def open_clip():
+def videos(name):
+    """The numbers of Android's videos with this name, finished or not."""
+    return re.findall(r"_id=(\d+)", shell(f"content query --uri '{VIDEOS}?includePending=1' --projection _id --where \"_display_name='{name}'\""))
+
+
+def add_clip(name):
+    """Puts the clip on the phone, as another app would, and returns its address."""
     shell("mkdir -p /sdcard/Movies/AvidmuxCheck")
-    adb("push", str(CLIP), f"/sdcard/Movies/AvidmuxCheck/{NAME}.mp4")
-    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/AvidmuxCheck/{NAME}.mp4")
+    adb("push", str(CLIP), f"/sdcard/Movies/AvidmuxCheck/{name}")
+    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/AvidmuxCheck/{name}")
     for _ in range(20):
-        if row := re.search(r"_id=(\d+)", shell(f"content query --uri content://media/external/video/media --projection _id --where \"_display_name='{NAME}.mp4'\"")):
-            break
+        if found := videos(name):
+            return f"{VIDEOS}/{found[0]}"
         time.sleep(0.5)
-    else:
-        raise Failed("Android did not list the clip")
-    said = shell(f"am start -W -n {ACTIVITY} -a android.intent.action.VIEW -d content://media/external/video/media/{row[1]} -t video/mp4 --grant-read-uri-permission")
+    raise Failed("Android did not list the clip")
+
+
+def open_clip():
+    uri = add_clip(f"{NAME}.mp4")
+    said = shell(f"am start -W -n {ACTIVITY} -a android.intent.action.VIEW -d {uri} -t video/mp4 --grant-read-uri-permission")
     wait(r".*0 of 0–149", 30)
     check("Status: ok" in said, True, "the app starts and opens a video that another app hands over")
 
@@ -271,6 +288,8 @@ def killed():
 def project():
     press("Save project")
     press("SAVE|Save", 20)
+    wait(r"Saved as .* only for now.*")  # as another app handed the video over
+    press("OK")
     wait(rf"{NAME}\.avidmux")
     go_to(10)
     press("Set start")
@@ -284,8 +303,66 @@ def project():
     print("  ok: a saved project opens again", flush=True)
 
 
+def picker():
+    """The app's own list of videos, with each kind of access."""
+    global private
+    private = True
+    picked, busy = f"{NAME}_pick.mp4", f"{NAME}_busy.mp4"
+    add_clip(picked)
+    # What another app is still writing. Its name must be hidden, and the app must leave it alone.
+    shell(f"content insert --uri {VIDEOS} --bind _display_name:s:{busy} --bind relative_path:s:Movies/AvidmuxCheck/ --bind is_pending:i:1 --bind mime_type:s:video/mp4")
+    check(len(videos(busy)), 1, "another app is writing a video")
+    listed = rf".*{re.escape(picked)}.*"
+
+    press("Open")
+    press("From this phone's videos")
+    press("Don.t allow", 20)
+    wait("Android does not let this app see.*")
+    check((bool(matching(rf".*{NAME}.*", again=False)), bool(matching(listed, again=False))), (True, False), "without access, the list has only what the app saved")
+
+    press("Allow access")
+    press("Allow all", 20)
+    wait(listed)
+    check(matching(rf".*{re.escape(busy)}.*", again=False), [], "with access, it has the videos of others, but none that is still being written")
+    press(listed)
+    press("Open")
+    wait(r".* of 0–149", 30)
+    go_to(20)
+    press("Set start")
+    press("Delete marked part")
+    wait(r".* of 0–19")
+    stop_and_start()
+    wait("Your last edit was not saved|.* of 0–19")
+    if matching("Continue", again=False):
+        press("Continue")
+        wait(r".* of 0–19", 30)
+    check(len(videos(busy)), 1, "a video from the list can be opened again later, and the unfinished one of the other app is still there")
+
+    # Taking the access away stops the app.
+    touch("keyevent KEYCODE_HOME")
+    for permission in ("READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED"):
+        shell(f"pm revoke {PACKAGE} android.permission.{permission}")
+    shell(f"am start -W -n {ACTIVITY}")
+    wait(f"Your last edit was not saved|Locate {re.escape(picked)}")
+    if matching("Continue", again=False):
+        press("Continue")
+    wait(f"Locate {re.escape(picked)}", 30)
+    press("Do not open")
+    print("  ok: without access again, the app asks for the file", flush=True)
+
+    shell(f"pm grant {PACKAGE} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+    press("Open video or project")
+    press("From this phone's videos")
+    wait("This app sees only the videos that you chose for it.*")
+    check((bool(matching("Allow more videos", again=False)), bool(matching(listed, again=False))), (True, False), "with access to some videos, the user can allow more")
+    press("Close")
+    private = False
+
+
 def clean():
     adb("uninstall", PACKAGE)
+    for number in videos(f"{NAME}_busy.mp4"):
+        shell(f"content delete --uri {VIDEOS}/{number}")
     for folder, kind in FOLDERS.items():
         shell(f"content delete --uri content://media/external/{kind}/media --where \"_display_name LIKE '{NAME}%'\"")
         shell(f"rm -f /sdcard/{folder}/{NAME}*")
@@ -331,10 +408,12 @@ def main():
             sound(temp)
             killed()
             project()
+            picker()
         except Failed as e:
             picture_file = Path(tempfile.gettempdir()) / "shipping_test_failed.png"
-            picture_file.write_bytes(adb("exec-out", "screencap", "-p", binary=True))
-            print(f"FAILED: {e}\nThe screen: {picture_file}\nThe log: {shell('logcat -d -t 400 AndroidRuntime:E *:S')[-1500:]}")
+            if not private:
+                picture_file.write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+            print(f"FAILED: {e}\nThe screen: {'not kept, as it may be private' if private else picture_file}\nThe log: {shell('logcat -d -t 400 AndroidRuntime:E *:S')[-1500:]}")
             return 1
         finally:
             clean()

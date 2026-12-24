@@ -18,7 +18,7 @@ desktop. **Status: in work, started 24 December 2026.**
 |---|---|
 | **Two apps:** debug is `app.avidmuxport.debug`, "AvidmuxPort debug", with a red-brown icon; shipping keeps `app.avidmuxport` | Pass |
 | **Size** | The shipping APK is 14.7 MB, the debug APK 51.4 MB |
-| **(P) `shipping_tests.py`** on a copy with an ID of its own: install, open a video, mark, delete, undo, redo, export frame-exact and lossless, save a frame and the sound, find the edit again after Android stopped the app, save and reopen a project. The exports are checked on the desktop | Pass, all 10 steps. The first run found that R8 had removed `Progress.onProgress`, which only C++ calls, so the app crashed when it opened a video. `engine/consumer-rules.pro` keeps it now |
+| **(P) `shipping_tests.py`** on a copy with an ID of its own: install, open a video, mark, delete, undo, redo, export frame-exact and lossless, save a frame and the sound, find the edit again after Android stopped the app, save and reopen a project, and the app's own list of videos (A9). The exports are checked on the desktop | Pass, all 16 checks. The first run found that R8 had removed `Progress.onProgress`, which only C++ calls, so the app crashed when it opened a video. `engine/consumer-rules.pro` keeps it now |
 | **Change of the signing key,** asked of the code of Android 15 and 16 (`KeyChangeTest`) with the real APK of 0.3.0 | With the proof the new key is accepted. Without it the update is refused, and so is the way back to the old key |
 | **(P) Change of the signing key on the phone** | Proves nothing: the test phone also accepts an update that is signed with an unrelated key |
 | **`release.py sign`** with a throwaway key: certificate, version, ID, "cannot be debugged", the proof and Android's own code | Pass. It wrote both APKs, 14.8 MB and 51.4 MB |
@@ -55,7 +55,7 @@ desktop. **Status: in work, started 24 December 2026.**
 | Access is checked again at each return. If it is taken away, the app asks for the file and the edit stays | `MediaPickerTest.someAllowed`, `.theEditSurvivesWithoutTheAccess` |
 | Only videos that the app can still read later count as lasting; one that another app lends does not | `MediaPickerTest.whatIsOnlyLentIsNotForLater` |
 | With access to all videos, the app still removes only its own unfinished files | `MediaPickerTest.onlyOwnRestsAreRemoved`. It fails without the new condition |
-| (P) The same on the phone, with Android's own questions | Begun: Android asks, and after "Don't allow" the app explains and lists only what it saved itself. The rest is still to do |
+| (P) The same on the phone, with Android's own questions | Pass, in `shipping_tests.py`: refused, all, taken away again, and only some videos. A video that another app is still writing is never listed and stays. The small pictures were looked at with a test clip |
 | **A10** The name of the exported file: filled in, changed, characters replaced in the field, too long | `LayoutTest.theUserChoosesTheName`, `.namesThatAndroidTakes` |
 | "About and licenses" names Avidemux, with a link | `LayoutTest.aboutNamesAvidemux` |
 

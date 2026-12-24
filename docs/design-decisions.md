@@ -49,7 +49,7 @@ The review found 42 decisions: 37 `keep`, 2 `change`, 3 `measure first`, 0 `remo
 | 30 | ExoPlayer plays one item per segment; its sound is a WAV file that does not exist | `EditPlayer.kt`, `PlayedSound.kt` | `keep` |  |  |
 | 31 | Still pictures come from one thread, with at most two decoders and a store of decoded frames | `Stills.kt`, `EditorViewModel.kt` and others | `measure first` |  | Needs a phone. Measure the memory and the time of single steps. |
 | 32 | Exports run apart from the screens, one at a time, with a foreground service | `ExportManager.kt`, `ExportService.kt` and others | `keep` |  |  |
-| 33 | Results are written as hidden files in the shared storage, and left-over ones are deleted at the start | `ExportManager.kt`, `App.kt` | `keep` |  | Phase 6 plans to continue after a restart. It has to order this clean-up after that; it does not have to undo it. |
+| 33 | Results are written as hidden files in the shared storage, and left-over ones are deleted at the start | `ExportManager.kt`, `App.kt` | `keep` |  | Phase 7 plans to continue after a restart. It has to order this clean-up after that; it does not have to undo it. |
 | 34 | The edit is kept in a session file shortly after each change | `ProjectStore.kt`, `EditorViewModel.kt` | `keep` |  |  |
 | 35 | The app takes lasting permission to read chosen files and never gives it back | `Videos.kt`, `ProjectStore.kt` | `keep` |  |  |
 | 36 | The activity handles turning by itself | `AndroidManifest.xml`, `MainActivity.kt` and others | `keep` |  |  |
@@ -455,7 +455,7 @@ With MKV, TS and AVI, a file that ends too early gave the same result as a read 
 - **Strongest alternative:** Give a permission back when nothing refers to the file. Gain: the limit of 512 per app is reached later. Cost: the app cannot know every project the user saved elsewhere.
 - **Verdict:** `keep`
 - **What happened:** Nothing changed.
-- **Evidence:** `ROADMAP.md` plans this for Phase 6, where files are used in larger numbers. Nothing here blocks it.
+- **Evidence:** `ROADMAP.md` plans this for Phase 7, where files are used in larger numbers. Nothing here blocks it.
 
 ### 36. The activity handles turning by itself
 
@@ -529,6 +529,8 @@ With MKV, TS and AVI, a file that ends too early gave the same result as a read 
 2. **Should a later version be a small release build?** This belongs to decision 38. It would be about 14 MB instead of 52 MB. It needs a
    signing key, and the switch can delete the data of the installed app. Proposed: not in Phase 3, whose brief asks for a debug APK.
    - Answer (24 December 2026): later, not in Phase 3. The phase that does it has to plan the signing key and protect the data of the app.
+   - Added by the user on 24 December 2026: this is Phase 4. From then on, each release on GitHub has both the debug and the shipping APK.
+     See `ROADMAP.md`.
 
 The list of tests in `README.md` misses no test of the project. `smart_test` and `SmartCutTest` are named as experiments.
 

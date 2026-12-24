@@ -3,10 +3,9 @@
 The requirements are those of the Phase 3 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the
 others run on the desktop. `sound_test` is the engine's desktop test, with the part of it that applies. Results are at the end.
 
-**Status: built, two bugs open.** On 24 December 2026 one full loop passed on commit `82a2634`: all desktop tests, all phone tests, the
-checks by hand and the landscape list. The tables at the end have the results. During the last checks the user reported bugs 18 and 19
-([BUGS.md](../BUGS.md)), so the phase is not done, and another loop follows after they are fixed. Until then Phase 4 does not start.
-The phase check found bugs 8 to 13, 16 and 17 before, which are fixed ([BUGS_FIXED.md](../BUGS_FIXED.md)).
+**Status: done, 24 December 2026.** One full loop of the [phase check](phase-check.md) passed on commit `1bd4b2f` without a change of the code and
+without a new bug: all desktop tests, all phone tests, the checks by hand and the landscape list, on one phone. The tables at the end have the
+results. The phase check found bugs 8 to 13, 16 and 17, and the user found bug 18. All are fixed ([BUGS_FIXED.md](../BUGS_FIXED.md)).
 
 **The design check is complete.** [design-decisions.md](design-decisions.md) has its results. It came before the phase check.
 The design check changed the engine and the app (`e48829f` and later, 24 December 2026): files that can no longer be read, one rule for the
@@ -85,6 +84,7 @@ file type of copied sound, and optimized C++ code in the APK. All results from b
 |---|---|
 | The player gets the samples of the export | `sound_test preview`, `SoundScreenTest.thePlayerGetsTheSamplesOfTheExport`, `SoundTracksTest.playingAndExportingHaveTheSameSamples` (P) |
 | Changes, shifts and added files are heard; no decoder of the phone is needed | `PlayTest.changedAndAddedSoundPlays`, `everyKindOfSoundPlays` (P) |
+| Also the last half second and very short edits are heard (bug 18) | `PlayTest.veryShortSoundStartsEveryTime` (P), `PlaybackTest.aStopWaitsUntilTheSoundPlays`, by hand (P) |
 | Within 50 ms after seeking and across cuts, by ear and eye | By hand (P) |
 
 ## Landscape (`ROADMAP.md`)
@@ -102,13 +102,13 @@ only adds to it. Use `h264_bf.mp4` unless another clip is named. Write the date 
 | L1 | Start screen | Open the menu of "Open video or project" and use both entries. Open a file under "Recent", then "Clear list". Make an edit, end the app with `adb shell am crash app.avidmuxport`, start it: "Continue"; do it again: "Discard". | "Continue" brings the edit back, "Discard" does not. | Passed. 24 Dec, `58bd0ee`. After "Continue" the edit had its 124 frames in 2 segments again |
 | L2 | Files from other apps | With an unsaved edit open, hand over a video with "Open with": once each "Cancel", "Add to the end" and "Replace". | The edit is unchanged, longer, or replaced, in this order. | Passed. 24 Dec, `58bd0ee`. 50 frames, then 110, then only the new video |
 | L3 | Opening, messages | Open `sounds/surround.mp4` and a file that is not a video. Cancel while a long video is being read. | The progress and "Cancel" are visible. The message names the problem, and "OK" closes it. | Passed. 24 Dec, `58bd0ee`. The progress was seen with a clip of 10 hours. The text file: "This is not an MP4, MOV, MKV, MPEG-TS or AVI file, or it is damaged." |
-| L4 | Picture and playing | Play, pause, and turn the phone while playing. | The whole picture is visible, not stretched. Playing goes on after turning. | Passed. 24 Dec, `58bd0ee` |
+| L4 | Picture and playing | Play, pause, and turn the phone while playing. | The whole picture is visible, not stretched. Playing goes on after turning. | Passed. 24 Dec, `1bd4b2f`. Started in landscape, at frame 33 turned to portrait, at 93 turned back, paused at 158, where it stayed |
 | L5 | Timeline | Tap and drag on it, zoom in and out. Use the frame and keyframe buttons and all eight jumps. | The frame number and the picture follow each step. | Passed. 24 Dec, `58bd0ee` |
 | L6 | Markers and "Go to..." | "Set start", "Set end", every entry of the menu. Type a time with the keyboard. Search for a black frame in the clips of `black/`, and cancel one search. | The time field, "Go" and "Cancel" stay visible above the keyboard. | Passed. 24 Dec, `58bd0ee`. The time field, "Go" and "Cancel" were covered there (bug 16), so that part was done again after the fix, 24 Dec, `876cc1f`: passed |
 | L7 | Editing | Undo, redo, cut, copy, paste, delete, and every entry of "More". | The timeline shows each change, and undo takes it back. | Passed. 24 Dec, `58bd0ee` |
 | L8 | "Add video" | All four entries. For one, turn the phone while the file browser is open (bug 11 b). | The video is added at the chosen place each time. | Passed. 24 Dec, `58bd0ee` |
 | L9 | "Save frame" | PNG and JPEG with `h264_bf.mp4`. JPEG with `pairs/other_depth.mp4`: once "Cancel", once "Save JPEG". | The question appears only for the second clip. The pictures are in `Pictures/AvidmuxPort`. | Passed. 24 Dec, `58bd0ee` |
-| L10 | Audio sheet | Every entry of a track's menu, "Hear this", "Default", "Add video track", "Add audio file", "Back to the video's own tracks". | The list shows each change. | Passed. 24 Dec, `876cc1f`. A file was added while turning the phone |
+| L10 | Audio sheet | Every entry of a track's menu, "Hear this", "Default", "Add video track", "Add audio file", "Back to the video's own tracks". | The list shows each change. | Passed. 24 Dec, `876cc1f`. A file was added while turning the phone. "Hear this" again on `1bd4b2f`, as playing changed with bug 18: the line then said "you hear track 2", and its sound played |
 | L11 | Settings of a track | Set each one: language, "Move by", volume, "Normalize" (also cancel it), channels, "Choose each channel" with 5.1, sample rate, format, bitrate. Normalize, change the marked part, then "Measure again". | The number fields and "Set" stay visible above the keyboard. All six channels can be set. | Failed on `58bd0ee` (bug 16). Passed after the fix, 24 Dec, `876cc1f`. "Normalize" was cancelled with a clip of 3 hours, as 10 minutes take less than half a second |
 | L12 | "Save as audio file" | Save a track as it is, and one converted to AC3. | The warning about AC3 files can be read before saving. Both files are in `Music/AvidmuxPort`. | Passed. 24 Dec, `876cc1f`. `.m4a` with 6.001 s, `.ac3` with 6.016 s, for an edit of 6 s |
 | L13 | Export sheet | Both file types. "Lossless" with a cut that moves, and its "Go to". "Frame-exact" with each choice of sound. With `pairs/other_depth.mp4`, the question before re-encoding: "Cancel", then "Export anyway". "Pictures" with 3 marked frames. | Each warning can be read to its end, and each export is saved. | Passed. 24 Dec, `876cc1f`. 120 frames in both lossless files, as the sheet had said, and 130 in both frame-exact ones |
@@ -168,10 +168,11 @@ name and version beside each result.
 
 | Check | Steps | Passes if | Result |
 |---|---|---|---|
-| Sound and picture together | Make `flash.mp4` and `flash.mp3` with the commands below and open `flash.mp4`. Delete 4.4 s to 6.4 s (frames 110 to 159). Then do this four times: play from the start over the cut; go to three places, one just before the cut, and play from each. 1. Track 1. 2. Track 2, "Move by" -300 ms. 3. Track 3, "Move by" +450 ms. 4. Add `flash.mp3` and choose "Hear this" on it. | All four times, each beep starts together with its white flash, and no difference can be noticed, also after the cut. To know what a difference looks like, play tracks 2 and 3 once without "Move by": there, flash and beep are clearly apart. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Passed. 24 Dec, `82a2634`, the user's answer in all four rounds: always together, over the cut and from three other places. The example without "Move by" was track 2, and the user saw that flash and beep were apart there |
+| Sound and picture together | Make `flash.mp4` and `flash.mp3` with the commands below and open `flash.mp4`. Delete 4.4 s to 6.4 s (frames 110 to 159). Then do this four times: play from the start over the cut; go to three places, one just before the cut, and play from each. 1. Track 1. 2. Track 2, "Move by" -300 ms. 3. Track 3, "Move by" +450 ms. 4. Add `flash.mp3` and choose "Hear this" on it. | All four times, each beep starts together with its white flash, and no difference can be noticed, also after the cut. To know what a difference looks like, play tracks 2 and 3 once without "Move by": there, flash and beep are clearly apart. If in doubt, film it at 120 pictures a second or more: at most 50 ms, which is 6 pictures at 120. | Passed. 24 Dec, again on `1bd4b2f` after bug 18 was fixed, as on `82a2634` before, the user's answer in all four rounds: always together, over the cut and from three other places. The example without "Move by" was track 2, and the user saw that flash and beep were apart there |
+| Very short sound (bug 18) | Open `flash.mp4`. Mark frames 125 to 128 and choose "Keep only the marked part". Play it 10 times, once a second, then 10 times with 6 seconds between. | 10 beeps are heard each time. | Passed. 24 Dec, `1bd4b2f`. The user heard 10 of 10, all clear, in both parts |
 | Language dialog with the keyboard | Audio sheet, "Language". Type `ger`, choose German. Do it in portrait and in landscape. | The search field, "Cancel" and at least one language are visible above the keyboard, the list scrolls to its end, and the track then shows German. | Passed. 24 Dec, portrait on `82a2634`, landscape on `876cc1f`, after which the dialog did not change |
 | Sheets in portrait and landscape | Open `sounds/languages.mkv`. In each direction, open the audio sheet, the language dialog, "Choose each channel", "Save track … as audio file" and the export sheet. Turn the phone while each one is open. | Every control can be reached, by scrolling if needed. No text or button is cut off or covered. Turning closes nothing and loses no setting. | Passed. 24 Dec, `82a2634` |
-| Project with a moved file | Open `h264_bf.mp4`, add `sounds/beep.mp3`, save the project, close the app. Move `beep.mp3` to another folder with a file manager. Open the project. | The app names `beep.mp3` and asks to locate it. After that, the track is back with its settings, and its 3000 Hz beeps can be heard. | Passed. 24 Dec, `82a2634`. The app asked for `beep.mp3`, refused `flash.mp3` with the reason, and took the moved file. The track was mono again, as saved. The user heard the low beeps of the video on track 1 and the high ones of the file on track 2 |
+| Project with a moved file | Open `h264_bf.mp4`, add `sounds/beep.mp3`, save the project, close the app. Move `beep.mp3` to another folder with a file manager. Open the project. | The app names `beep.mp3` and asks to locate it. After that, the track is back with its settings, and its 3000 Hz beeps can be heard. | Passed. 24 Dec, `82a2634`. The app asked for `beep.mp3`, refused `flash.mp3` with the reason, and took the moved file. The track was mono again, as saved. The user heard the low beeps of the video on track 1 and the high ones of the file on track 2. On `1bd4b2f` the app asked for `flash.mp3` in the same way, and the user heard it in "Sound and picture together" |
 | AC3 in another app | Open `flash.mp4` (commands below), remove tracks 2 and 3, set the format of track 1 to AC3, export as MP4. Play the file in an app with an AC3 decoder of its own, such as VLC. | The app shows picture and sound from start to end without an error, and each beep starts together with its white flash. If this phone cannot decode AC3, AvidmuxPort warned before the export. | Passed. 24 Dec, `82a2634`, MX Player Pro 1.93.4. The user: beeps 1 to 19 together with their flashes, no error, but beep 0 was not heard. The file has it, at 0.0 ms and as loud as the others. MX Player leaves out the first beep of the original `flash.mp4` too, so the export is not the cause. This phone can decode AC3, so there was no warning |
 | Turned video with cuts | Open `rot90.mp4`. Delete the frames that show the numbers 40 to 59 and 90 to 99. Export it lossless, moving the cuts if the app asks, and then frame-exact. Open both results in AvidmuxPort and step over each cut. | Both results are turned the same way as the original. In the frame-exact one, 39 is followed by 60 and 89 by 100. In the lossless one, the numbers jump where the export sheet said. | Passed. 24 Dec, `82a2634`. Frame-exact: 39 is followed by 60, 89 by 100. Lossless: 29 by 60, 89 by 90, as the export sheet had said that two cuts move and one of them disappears. Both are turned like the original |
 | Edit kept when Android stops the app (Phase 2) | Open `h264_bf.mp4`, delete frames 40 to 59, press Home. Run `adb shell am kill app.avidmuxport`, and make sure that `adb shell pidof app.avidmuxport` prints nothing. Open the app from the recent apps. | The edit is back without a question, with the same length and frame number. | Passed. 24 Dec, `82a2634`. `pidof` printed nothing after `am kill`. Then again 5.2 s long, at frame 40, without a question |
@@ -208,29 +209,29 @@ check is done again, once:
 
 A row of the landscape list is enough for these, as they do not depend on how the phone is held.
 
-## Final round: open
+## Final round: passed
 
 This table is filled in by one full loop of the [phase check](phase-check.md) without code changes. The phase is done only when no
 row says "Open". Results of earlier runs, such as those on the desktop below, do not count here.
 
 | | |
 |---|---|
-| Date and commit | 24 December 2026, `82a2634` |
+| Date and commit | 24 December 2026, `1bd4b2f`. An earlier loop on `82a2634` that morning passed too, but then the user found bug 18 |
 | Phone, Android version | The test phone, Android 17, over Wi-Fi |
 | Desktop FFmpeg (`libavcodec`) | 63.24.100 (FFmpeg 9.1) |
-| `git status --short` before the loop | ` M ROADMAP.md`, an edit by the user to the plan of Phase 4. No code |
+| `git status --short` before the loop | ` M ROADMAP.md`, ` M docs/design-decisions.md`, a plan by the user for later phases, and ` M docs/phase-3-checks.md`, this report. No code |
 | Clips: `make.py --check`, and those on the phone the same, both from `phone_tests.py` | 103 clips, 0 problems. On the phone 103 for the engine and 9 for the app, 0 not as on this computer |
-| Engine library for the desktop: when built, from which commit | 24 December 2026, 7:48, from `82a2634` |
+| Engine library for the desktop: when built, from which commit | 24 December 2026, by `run.sh library` at 9:38. The engine is the same as in `82a2634`: since then only the player of the app changed |
 | FFmpeg for the phone not older than its build script and patches | Not older, says `phone_tests.py`. FFmpeg 9.1, dav1d 1.5.5, Opus 1.6.1, LAME 4.1, NDK 30.0.16248370. See the limit below |
-| Commit and hashes of the app and test apps that `phone_tests.py` built and found on the phone | `82a263447ee150b66b7ac1b7ddab5ee3c4d2473f`, uncommitted except documents: nothing. The SHA-256 of all three is below this table |
+| Commit and hashes of the app and test apps that `phone_tests.py` built and found on the phone | `1bd4b2f350cb08abcac8f7cc7b3174c141ecd3a6`, uncommitted except documents: nothing. The SHA-256 of all three is below this table |
 
 ```text
-app.avidmuxport:             3e711a24cc0074e1b353bc1bff4408145cad46388a232e61f7ef88f073d221e4 on the phone
-app.avidmuxport.test:        9cd5ebf15bd011ca98bd6338c2a1bdee67a9576b119137173a78a023fe4e6855 on the phone
+app.avidmuxport:             aa4dfa150fd66b8e701618c181fb835de4e7b14a3f2bfdc389931d90d5e36d43 on the phone
+app.avidmuxport.test:        33b2b7773dcdc296ad5ad0bf065db1082325bc50353d5e186fd14fc5c1f7a80f on the phone
 app.avidmuxport.engine.test: bb3073c67743dbf2474832b8abb19f7eb89abaeb38d43dc92e4515b245fe4a03 on the phone
 ```
 
-"Expected" is the number of tests in the code on 24 December 2026, commit `82a2634`. Count again if tests were added.
+"Expected" is the number of tests in the code on 24 December 2026, commit `1bd4b2f`. Count again if tests were added.
 
 | Suite, with the command in [README.md](../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
 |---|---|---|---|---|---|
@@ -243,22 +244,22 @@ app.avidmuxport.engine.test: bb3073c67743dbf2474832b8abb19f7eb89abaeb38d43dc92e4
 | `run.sh black_test` | 3 clips | 3 | 0 | 0 | 0 |
 | `run.sh sound_test` | 14 tests | 14 | 0 | 0 | 0 |
 | `:engine:testDebugUnitTest` | 52 | 52 | 0 | 0 | 0 |
-| `:app:testDebugUnitTest` | 59 | 59 | 0 | 0 | 0 |
+| `:app:testDebugUnitTest` | 60 | 60 | 0 | 0 | 0 |
 | Engine on the phone, without `SmartCutTest`: `BlackFramesTest` 1, `CopyTest` 3, `GrabTest` 4, `IndexTest` 4, `JoinTest` 7, `ManyCutsTest` 5, `ReencodeTest` 7, `SoundTracksTest` 14, `VersionTest` 1 | 46 | 46 | 0 | 0 | 0 |
-| App on the phone: `ExportTest` 10, `PlayTest` 4, `ReceiveTest` 3, `ReopenTest` 2 | 19 | 19 | 0 | 0 | 0 |
+| App on the phone: `ExportTest` 10, `PlayTest` 5, `ReceiveTest` 3, `ReopenTest` 2 | 20 | 20 | 0 | 0 | 0 |
 
 | Other results | Result |
 |---|---|
-| `phone_tests.py` ends with `ALL PASSED` and exit code 0 | Yes, 24 December 2026, 7:57 to 8:10 |
+| `phone_tests.py` ends with `ALL PASSED` and exit code 0 | Yes, 24 December 2026, 9:41 to 9:57 |
 | Engine tests in the code, found by the runner, expected to run, ran: 51, 51, 46, 46 | 51, 51, 46, 46, and 46 passed. 0 problems |
-| App tests in the code, found by the runner, expected to run, ran: 19, 19, 19, 19 | 19, 19, 19, 19, and 19 passed. 0 problems |
-| First run of `phone_tests.py` on a real phone. Until now it has only had simulated output | Done on 24 December 2026. It first stopped at the clips of the app, as `push.sh` leaves out their folder. After `58bd0ee` it ended with `ALL PASSED`, also at the final run |
-| Checks by hand, the table above: 9 | 9 passed |
+| App tests in the code, found by the runner, expected to run, ran: 20, 20, 20, 20 | 20, 20, 20, 20, and 20 passed. 0 problems |
+| First run of `phone_tests.py` on a real phone. Until now it has only had simulated output | Done on 24 December 2026. It first stopped at the clips of the app, as `push.sh` leaves out their folder. After `58bd0ee` it ended with `ALL PASSED`, also at both full loops |
+| Checks by hand, the table above: 10 | 10 passed. The two that play the edit were done with the app of `1bd4b2f`, the same SHA-256. What the others depend on has not changed since `82a2634` |
 | The APK: no `INTERNET` permission, only `arm64-v8a`, every library aligned to 16 KB | Passed. `versionName` 0.3.0, 8 libraries, each with `LOAD` segments aligned to 0x4000, and `zipalign -c -P 16 4` finds all of them in the right place. `ACCESS_NETWORK_STATE` comes from Media3 and gives no access to the network |
-| Landscape list: 16 rows | 16 passed. L1 to L5 and L7 to L9 are from `58bd0ee`: since then only the dialogs for typing, the handle of the sheets above a keyboard and the text of the sample rate changed |
+| Landscape list: 16 rows | 16 passed. L4 and "Hear this" of L10 are from `1bd4b2f`. L1 to L3, L5 and L7 to L9 are from `58bd0ee`: since then only the dialogs for typing, the handle of the sheets above a keyboard, the text of the sample rate and the start of the sound changed |
 | Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Not run in this loop: `withoutBFrames`, `withBFrames`, `fromMkv`, `withTaggedColors`, `withoutSound`, and `smart_test`. [smart-cut.md](smart-cut.md) has the earlier results |
-| Conflicts between documents | **Open,** since the user reported bug 19 on 24 December 2026, after this loop: the Phase 1 brief includes the frame at the end marker, the user expects it as in Avidemux, which leaves it out. The user has to decide |
-| Bugs reported after this loop | **Open:** 18 and 19 in [BUGS.md](../BUGS.md). So this loop is not the final one |
+| Conflicts between documents | None open. The Phase 1 brief includes the frame at the end marker, and the user expected it as in Avidemux, which leaves it out (19 in [BUGS.md](../BUGS.md)). The user decided on 24 December 2026: today's rule stays in this version, and Phase 4, Part A changes it |
+| Open bugs | None |
 
 ### What is known about the phone's FFmpeg
 
@@ -290,9 +291,9 @@ This holds only for these files:
 
 ## Fixed bugs
 
-[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Three bugs also
-need a check by hand: 11 b, turning while a file is chosen (row L8), 12, the keyboard over the language dialog (table "By hand"), and 16, the
-keyboard in landscape (rows L6 and L11).
+[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Four bugs also
+need a check by hand: 11 b, turning while a file is chosen (row L8), 12, the keyboard over the language dialog (table "By hand"), 16, the
+keyboard in landscape (rows L6 and L11), and 18, very short sound (table "By hand").
 
 ## The first run on the phone (23 December 2026)
 

@@ -16,6 +16,12 @@ namespace {
 
 /** Cuts are off by up to half a packet, and may be off by less than 50 ms. */
 constexpr int64_t LONGEST_PACKET = 99000000;
+
+/** Most packets of these say only what has changed since the last complete one, up to 0.1 s before. */
+bool startsOnlyAtKeys(AVCodecID codec) {
+    return codec == AV_CODEC_ID_TRUEHD || codec == AV_CODEC_ID_MLP;
+}
+
 /** Copied sound may be missing for this long without anybody noticing. */
 constexpr int64_t SHORT_GAP = 50000000;
 
@@ -71,6 +77,9 @@ public:
         const AVOutputFormat* format = out.mux()->oformat;
         if (!format->codec_tag || av_codec_get_id(format->codec_tag, from->codecpar->codec_tag) != from->codecpar->codec_id)
             to_->codecpar->codec_tag = 0;
+        // MXF and some AVI files give a number of channels only. MP4 wants their places too, which are certain for one or two.
+        AVChannelLayout& places = to_->codecpar->ch_layout;
+        if (places.order == AV_CHANNEL_ORDER_UNSPEC && places.nb_channels <= 2) av_channel_layout_default(&places, places.nb_channels);
         to_->time_base = from->time_base;
         if (out.container() == Container::Flac) {
             flac_ = std::make_unique<FlacCopy>(from->codecpar);
@@ -179,6 +188,7 @@ private:
         reached_ = std::max(reached_, at);
         const bool isFirst = at_ == 0, isLast = at_ + 1 == pieces_.size();
         if (!started_) {
+            if (startsOnlyAtKeys(stream_->codecpar->codec_id) && !(pkt->flags & AV_PKT_FLAG_KEY)) return;
             if (isFirst) {
                 // MP4 can start a track part-way into a packet, so the one that spans the cut stays.
                 // MKV cannot; there sound starts with the first whole packet. Files without times start with the
@@ -224,9 +234,10 @@ private:
         if (const int header = stripAdts_ ? adtsHeader(pkt) : 0) pkt->data += header, pkt->size -= header;
         if (flac_) flac_->renumber(pkt);
         pkt->pts = av_rescale_q(place, NANO, to_->time_base);
-        if (lastDts_ != INT64_MIN) pkt->pts = std::max(pkt->pts, lastDts_ + 1);
+        // MKV counts in milliseconds, and TrueHD has packets shorter than that.
+        if (lastDts_ != INT64_MIN) pkt->pts = std::max(pkt->pts, lastDts_ + (out_.mux()->oformat->flags & AVFMT_TS_NONSTRICT ? 0 : 1));
         pkt->dts = lastDts_ = pkt->pts;
-        pkt->duration = av_rescale_q(pkt->duration, stream_->time_base, to_->time_base);
+        pkt->duration = pkt->duration > 0 ? av_rescale_q(pkt->duration, stream_->time_base, to_->time_base) : av_rescale_q(length, NANO, to_->time_base);
         pkt->stream_index = to_->index;
         pkt->pos = -1;
         out_.write(pkt);
@@ -448,6 +459,8 @@ bool canHold(Container container, AVCodecID codec) {
         case Container::M4a: return codec == AV_CODEC_ID_AAC;
         default: break;
     }
+    // FFmpeg calls this experimental, and hardly any player reads it.
+    if (isMp4(container) && codec == AV_CODEC_ID_TRUEHD) return false;
     const AVOutputFormat* format = av_guess_format(muxerName(container), nullptr, nullptr);
     return format && avformat_query_codec(format, codec, FF_COMPLIANCE_NORMAL) == 1;
 }
@@ -474,6 +487,8 @@ std::string copyProblem(const SoundTrack& track, const Layout& layout, Container
         own = source;
         if (auto difference = soundDifference(first->codecpar, st->codecpar); !difference.empty())
             return "The parts have different sound: " + difference + ".";
+        if (pieces.size() > 1 && startsOnlyAtKeys(st->codecpar->codec_id))
+            return displayName(st->codecpar->codec_id) + " sound can only start at certain places, so it could not be joined without a gap.";
     }
     if (pieces.size() > 1 || exact || track.file || track.shift) {
         std::vector<std::pair<const Media*, int>> seen;

@@ -3,12 +3,6 @@
 
 #include <cstdlib>
 
-static const AVCodec* softwareDecoder(AVCodecID id) {
-    // FFmpeg's own AV1 decoder needs hardware support, so dav1d does the decoding.
-    if (id == AV_CODEC_ID_AV1) return avcodec_find_decoder_by_name("libdav1d");
-    return avcodec_find_decoder(id);
-}
-
 FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes) : FrameDecoder(source, cacheBytes, false) {}
 
 std::unique_ptr<FrameDecoder> FrameDecoder::rough(const Source& source) {
@@ -19,8 +13,6 @@ FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes, bool rough)
     : source_(source), reader_(source, false), cacheBytes_(cacheBytes), rough_(rough) {
     const AVCodecParameters* par = source.videoParams();
     const AVCodec* codec = softwareDecoder(par->codec_id);
-    if (!codec || (codec->capabilities & AV_CODEC_CAP_HARDWARE))
-        throw Error(std::string("There is no software decoder for ") + avcodec_get_name(par->codec_id));
     codec_.reset(avcodec_alloc_context3(codec));
     if (!codec_) throw std::bad_alloc();
     check(avcodec_parameters_to_context(codec_.get(), par), "Decoder setup");

@@ -11,7 +11,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
 - **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
 
-It opens MP4, MOV, MKV, MPEG-TS and AVI files with H.264, HEVC, MPEG-2, MPEG-4 Part 2, VP9 or AV1 video, and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
+It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video ([docs/formats.md](docs/formats.md) has the list), and saves MP4 or MKV. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
@@ -74,7 +74,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest

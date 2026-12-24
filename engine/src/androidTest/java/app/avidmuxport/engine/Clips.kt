@@ -16,6 +16,9 @@ object Clips {
         assertTrue("No clips in $dir. Run testclips/make.py and testclips/push.sh", it.size >= 55)
     }
 
+    /** Those without a barcode, from FFmpeg's public test files. */
+    fun samples(): List<File> = File(dir, "samples").listFiles()!!.sortedBy { it.name }
+
     fun open(name: String): VideoSource = open(File(dir, name))
     fun openSound(name: String): SoundSource = openSound(File(dir, name))
     fun openSound(file: File): SoundSource =

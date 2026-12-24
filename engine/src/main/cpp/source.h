@@ -111,14 +111,18 @@ public:
     /** Whether they are not the same for the whole video, or differ from those in the file header. */
     bool setsChange() const { return sets_.size() > 1; }
     bool unpackBFrames() const { return unpackBFrames_; }
+    /** Whether packets are found by their place in the file, as such files have no index. */
     bool byteSeek() const { return byteSeek_; }
-    const std::unordered_map<int64_t, int>& packetAt() const { return packetAt_; }
+    /** Which of packets() starts at this place in the file and has this size, or -1 if that is not certain. */
+    int packetAt(int64_t pos, int size) const;
 
 private:
     void noteSets(const AVPacket* pkt, int lengthSize);
     void readPackets(const Progress& progress);
     void orderFrames(const std::vector<int64_t>& order);
     void findCutPoints();
+    /** Finds out how long the sound packets are where neither the file nor the codec says so, as in FLV. */
+    void measureSound();
 
     mutable std::mutex extentsLock_;
     mutable std::unordered_map<int, Extent> extents_;
@@ -127,7 +131,7 @@ private:
     std::vector<PacketEntry> packets_;
     std::vector<int> frames_, copyStarts_, joinStarts_, copyEnds_;
     std::vector<std::pair<int, std::vector<std::string>>> sets_;  // from which packet on they apply
-    std::unordered_map<int64_t, int> packetAt_;  // file position -> packet index
+    std::unordered_map<int64_t, int> packetAt_;  // file position -> first packet index
 };
 
 /** Reads packets of a Source from any point, keeping track of which indexed packet each one is. */
@@ -157,11 +161,15 @@ private:
     int onlySound_;
     Format format_;
     BsfPtr unpack_;
+    bool skipping_ = false;
     int nextIndex_ = 0;
     PacketPtr pending_;
 };
 
 BsfPtr openUnpacker(const AVStream* st);
+
+/** The decoder that this app uses for a codec, or null. It never needs the phone's hardware. */
+const AVCodec* softwareDecoder(AVCodecID id);
 
 /** A packet far enough before the target that audio stored earlier in the file is not missed. */
 int readFrom(const Source& source, int targetPacket);

@@ -226,6 +226,16 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Test:** `PlayTest.veryShortSoundStartsEveryTime` (P, failed before the fix): Android itself says whether its output started, 40 times.
   `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/phase-3-checks.md`
 
+### 20. When a frame cannot be decoded, the picture of another frame stays
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** The preview says which frame cannot be decoded, and never shows another one instead (`BUILD_PROMPT.md`, B1).
+- **Steps:** Open a video with damage in the middle, for example a Motion JPEG file with zeros in place of frame 50. Go to frame 50.
+- **Expected:** The preview says that frame 50 cannot be decoded.
+- **Actual:** A message said so, but the picture of the frame before stayed, next to the number 50.
+- **Cause:** After an error, only the message was set.
+- **Test:** `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` (failed before the fix)
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

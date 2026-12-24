@@ -21,44 +21,52 @@ well is only a note, because the app opens files with its own engine.
 
 | | MP4 | MOV | MKV | TS | AVI | FLV | ASF | PS | MXF |
 |---|---|---|---|---|---|---|---|---|---|
-| H.264, 8 bits | yes | yes | yes | yes | yes | plan | no (a) | plan | plan |
-| H.264, 10 bits | plan (b) | plan (b) | plan (b) | plan (b) | no (a) | no (a) | no (a) | no (a) | plan |
-| HEVC, 8 bits | yes | yes | yes | yes | yes | plan (c) | no (a) | no (a) | no (a) |
-| HEVC, 10 bits | yes | plan (b) | yes | plan (b) | no (a) | plan (c) | no (a) | no (a) | no (a) |
-| MPEG-1 | plan (b) | no (a) | plan (b) | plan (b) | plan (b) | no | no | plan | no (a) |
-| MPEG-2 | plan (b) | plan (b) | yes | yes | plan (b) | no | no | plan | plan |
-| MPEG-4 Part 2 | plan (b) | plan (b) | plan (b) | no (a) | yes | no | plan | no (a) | no (a) |
-| MS-MPEG4 v2, v3 | no | no (a) | plan (b) | no | plan (b) | no | plan | no | no |
-| VP9, 8 bits | yes | no (a) | yes | no | no (a) | plan (c) | no | no | no |
-| VP9, 10 bits | plan (b) | no (a) | plan (b) | no | no | plan (c) | no | no | no |
-| AV1, 8 bits | yes | no (a) | yes | no (a) | no | plan (c) | no | no | no |
-| AV1, 10 bits | plan (b) | no (a) | plan (b) | no (a) | no | plan (c) | no | no | no |
-| Sorenson H.263 (FLV1), VP6 | no | no | no | no | no | plan | no | no | no |
-| WMV 1, 2, 3 and VC-1 | no | no | plan | no | no (a) | no | plan | no | no |
-| Motion JPEG | no (a) | plan | plan | no | plan | no | no (a) | no | no (a) |
-| ProRes, DNxHD | no | plan | plan | no | no | no | no | no | plan |
+| H.264, 8 bits | yes | yes | yes | yes | yes | yes | (a) | yes | yes |
+| H.264, 10 bits | yes | yes | yes | yes | (a) | (a) | (a) | (a) | yes |
+| HEVC, 8 bits | yes | yes | yes | yes | yes | yes (b) | (a) | (a) | (a) |
+| HEVC, 10 bits | yes | yes | yes | yes | (a) | yes (b) | (a) | (a) | (a) |
+| MPEG-1 | yes | (a) | yes | yes | yes | no | no | yes | (a) |
+| MPEG-2 | yes | yes | yes | yes | yes | no | no | yes | yes |
+| MPEG-4 Part 2 | yes | yes | yes | (a) | yes | no | yes | (a) | (a) |
+| MS-MPEG4 v2, v3 | no | (a) | yes (v3) | no | yes | no | yes | no | no |
+| VP8 | no | no | yes | no | (a) | no | no | no | no |
+| VP9, 8 and 10 bits | yes | (a) | yes | no | (a) | yes (b) | no | no | no |
+| AV1, 8 and 10 bits | yes | (a) | yes | (a) | no | yes (b) | no | no | no |
+| Sorenson H.263 (FLV1) | no | no | no | no | no | yes | no | no | no |
+| VP6, also with transparency | no | no | no | no | no | yes (c) | no | no | no |
+| WMV 1 | no | no | (a) | no | (a) | no | yes | no | no |
+| WMV 2 | no | no | yes | no | (a) | no | yes | no | no |
+| WMV 3 (Windows Media 9) and VC-1 | no | no | yes (c) | (a) | (a) | no | yes (c) | no | no |
+| Motion JPEG | (a) | yes | yes | no | yes | no | (a) | no | (a) |
+| ProRes, DNxHD | no | yes | yes | no | no | no | no | no | yes |
 
-(a) The pair is not part of the format, or so rare that Phase 4 makes no test clip for it. If FFmpeg reads such a file, the app does not
-refuse it.
-(b) The app of today opens it, because container and codec are in the FFmpeg build. There is no test clip for this pair yet.
-(c) With the enhanced FLV that newer programs write.
+(a) So rare that Phase 4 makes no test clip for it, or not part of the format. The app does not refuse such a file if FFmpeg reads it.
+(b) With the enhanced FLV that newer programs write.
+(c) No program for this computer writes these, so the clips come from [FFmpeg's public test files](https://fate-suite.ffmpeg.org).
+`testclips/make.py` downloads them and checks what it got. They have no barcode: `sample_test` compares each frame with what plain FFmpeg
+decodes from start to end. The transparency of VP6 is not kept.
+
+What each check found is in [phase-4-checks.md](phase-4-checks.md).
 
 ### Audio codecs by container
 
 | | MP4, MOV | MKV | TS | AVI | FLV | ASF | PS | MXF |
 |---|---|---|---|---|---|---|---|---|
-| AAC | yes | yes | yes | yes | plan | plan | plan | no |
-| AC3 | yes | yes | plan (b) | plan (b) | no | no | plan | no |
-| E-AC3 | plan (b) | plan (b) | plan (b) | no | no | no | no | no |
-| MP3 | plan (b) | plan (b) | plan (b) | yes | plan | plan | plan | no |
-| MP2 | plan (b) | plan (b) | yes | plan (b) | no | no | plan | no |
-| Opus | yes | yes | plan (b) | no | plan (c) | no | no | no |
-| Vorbis | no | plan (b) | no | no | no | no | no | no |
-| FLAC | plan (b) | plan (b) | no | no | plan (c) | no | no | no |
-| PCM | plan (b) | plan (b) | plan (Blu-ray) | plan (b) | plan | plan | plan (DVD) | plan |
-| DTS, TrueHD | plan (b) | plan (b) | plan (b) | no | no | no | plan (DTS) | no |
-| WMA 1, 2, Pro | no | no | no | no | no | plan | no | no |
-| Speex, Nellymoser | no | no | no | no | plan | no | no | no |
+| AAC | yes | yes | yes | yes | yes | yes | (a) | no |
+| AC3 | yes | yes | yes | yes | no | no | yes | no |
+| E-AC3 | yes | yes | yes | no | no | no | no | no |
+| MP3 | yes | yes | yes | yes | yes | yes | yes | no |
+| MP2 | yes | yes | yes | yes | no | no | yes | no |
+| Opus | yes | yes | yes | no | yes (b) | no | no | no |
+| Vorbis | no | yes | no | no | no | no | no | no |
+| FLAC | yes | yes | no | no | yes (b) | no | no | no |
+| Apple Lossless | yes | (a) | no | no | no | no | no | no |
+| PCM | yes (MOV) | yes | yes (Blu-ray) | yes | yes | yes | yes (DVD) | yes |
+| DTS | yes | yes | yes | (a) | no | no | yes | no |
+| TrueHD | (a) | yes | (a) | no | no | no | no | no |
+| WMA 1, 2 | no | (a) | no | (a) | no | yes | no | no |
+| WMA Pro | no | yes (c) | no | no | no | yes (c) | no | no |
+| Speex, Nellymoser, Flash ADPCM | no | no | no | no | yes | no | no | no |
 
 Audio files without a video: MP3, AAC, M4A, FLAC, WAV, OGG with Opus or Vorbis, AC3, E-AC3 and MKA, all **yes** ([Phase 3](phase-3-checks.md)).
 

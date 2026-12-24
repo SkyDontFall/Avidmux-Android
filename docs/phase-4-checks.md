@@ -58,3 +58,16 @@ desktop. **Status: in work, started 24 December 2026.**
 | (P) The same on the phone, with Android's own questions | Begun: Android asks, and after "Don't allow" the app explains and lists only what it saved itself. The rest is still to do |
 | **A10** The name of the exported file: filled in, changed, characters replaced in the field, too long | `LayoutTest.theUserChoosesTheName`, `.namesThatAndroidTakes` |
 | "About and licenses" names Avidemux, with a link | `LayoutTest.aboutNamesAvidemux` |
+
+## Part B
+
+| Requirement | Test and result |
+|---|---|
+| **B1** Each pair of container and codec in the first two tables of [formats.md](formats.md) is read completely: every frame has the right number and time, in order and at random, and its sound is where the picture says | `index_test`, 120 of 120 clips. The check of the sound is new. It found that H.264 in MPG was 0.08 s off, and MPEG-4 in ASF 0.04 s |
+| Frames are grabbed right, copies are the same packets, exports are exact to the frame | `grab_test` 120, `copy_test` 120, `reencode_test` 120 of 120. `join_test` 112, and 8 not applicable |
+| VC-1, Windows Media 9 (WMV 3), WMA Pro and VP6, which no program here can write | `sample_test`, 7 of 7 public files: each frame is the same picture as plain FFmpeg decodes, in the same order. The first run found B-frames in the wrong order |
+| Sound whose packets have no stated length (Opus, FLAC, Speex in FLV) is cut without a gap | `join_test`. Before the fix, 24 cuts lost 0.38 s |
+| If only some frames cannot be decoded, the preview says which, and the rest can be edited. No other frame is shown instead | `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` ([bug 20](../BUGS_FIXED.md)) |
+| Without a decoder, the file is refused when it is opened, with the codec's name | (P) `IndexTest.withoutADecoderTheFileIsRefusedByName`, with an FFV1 file. Not done yet |
+| (P) The same clips on the test phone | Not done yet |
+| (P) FFmpeg, built with the new parts, and its checksums | `phone_tests.py` compares them. Not done yet |

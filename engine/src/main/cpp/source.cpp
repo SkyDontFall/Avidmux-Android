@@ -2,13 +2,16 @@
 #include "source.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <numeric>
 #include <unistd.h>
 
+/** Whether other frames wait for the next one of their kind before they are shown, and B-frames never do. */
 static bool isMpegFamily(AVCodecID id) {
-    return id == AV_CODEC_ID_MPEG4 || id == AV_CODEC_ID_MPEG1VIDEO || id == AV_CODEC_ID_MPEG2VIDEO;
+    return id == AV_CODEC_ID_MPEG4 || id == AV_CODEC_ID_MPEG1VIDEO || id == AV_CODEC_ID_MPEG2VIDEO || id == AV_CODEC_ID_VC1 || id == AV_CODEC_ID_WMV3;
 }
 
 BsfPtr openUnpacker(const AVStream* st) {
@@ -64,12 +67,13 @@ Source::Source(int fd, const Progress& progress) : Media(fd) {
     const AVStream* st = video();
     const char* name = format_.ctx->iformat->name;
     unpackBFrames_ = st->codecpar->codec_id == AV_CODEC_ID_MPEG4 && !strcmp(name, "avi");
-    byteSeek_ = !strcmp(name, "mpegts");
+    byteSeek_ = !strcmp(name, "mpegts") || !strcmp(name, "mpeg") || !strcmp(name, "flv");
     videoParams_.reset(avcodec_parameters_alloc());
     BsfPtr unpacker = unpackBFrames_ ? openUnpacker(st) : nullptr;
     check(avcodec_parameters_copy(videoParams_.get(), unpacker ? unpacker->par_out : st->codecpar), "Codec parameters");
     readPackets(progress);
     findCutPoints();
+    measureSound();
 }
 
 Format Source::open() const {
@@ -83,7 +87,7 @@ Format Source::open() const {
     if (err >= 0) f.ctx.reset(ctx);
     f.io->requireReadable();
     if (err == AVERROR_INVALIDDATA)
-        throw Error("This is not an MP4, MOV, MKV, MPEG-TS or AVI file, or it is damaged.");
+        throw Error("This is not a video file that this app can read, or it is damaged.");
     check(err, "Opening the file");
     err = avformat_find_stream_info(ctx, nullptr);
     f.io->requireReadable();
@@ -93,7 +97,58 @@ Format Source::open() const {
         throw Error("This file has no video that this app can decode.");
     if (f.videoStream()->codecpar->width <= 0)
         throw Error("The video's size could not be read. The file may be damaged.");
+    AVCodecParameters* par = f.videoStream()->codecpar;
+    // FFmpeg reads FLV files that do not name a color matrix as if they held RGB.
+    const AVPixFmtDescriptor* pixels = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(par->format));
+    if (par->color_space == AVCOL_SPC_RGB && pixels && !(pixels->flags & AV_PIX_FMT_FLAG_RGB)) par->color_space = AVCOL_SPC_UNSPECIFIED;
+    if (!softwareDecoder(par->codec_id)) {
+        char tag[AV_FOURCC_MAX_STRING_SIZE];
+        const std::string codec = par->codec_id ? displayName(par->codec_id) : av_fourcc_make_string(tag, par->codec_tag);
+        throw Error("This app cannot decode " + codec + " video.");
+    }
     return f;
+}
+
+const AVCodec* softwareDecoder(AVCodecID id) {
+    // FFmpeg's own AV1 decoder needs hardware support, so dav1d does the decoding.
+    const AVCodec* codec = id == AV_CODEC_ID_AV1 ? avcodec_find_decoder_by_name("libdav1d") : avcodec_find_decoder(id);
+    return codec && codec->capabilities & AV_CODEC_CAP_HARDWARE ? nullptr : codec;
+}
+
+void Source::measureSound() {
+    std::map<int, std::vector<int64_t>> times;  // of the packets of each stream in question
+    for (int t = 0; const AVStream* st = soundStream(t); t++)
+        if (st->codecpar->frame_size <= 1 && st->codecpar->sample_rate > 0 &&
+            av_get_audio_frame_duration2(st->codecpar, 1000) <= 0) times[st->index];
+    if (times.empty()) return;
+    Format f = open();
+    PacketPtr pkt = newPacket();
+    size_t measured = 0;
+    for (int n = 0; n < 2000 && measured < times.size() && f.read(pkt.get()) >= 0; n++, av_packet_unref(pkt.get())) {
+        const auto it = times.find(pkt->stream_index);
+        if (it == times.end()) continue;
+        if (pkt->duration > 0) times.erase(it);  // the file says it
+        else if (pkt->pts != AV_NOPTS_VALUE && it->second.size() < 33 && (it->second.push_back(pkt->pts), it->second.size() == 33)) measured++;
+    }
+    for (auto& [index, at] : times) {
+        if (at.size() < 2) continue;
+        const AVStream* st = format_.ctx->streams[index];
+        const int64_t samples = av_rescale_q(at.back() - at.front(), st->time_base, {1, st->codecpar->sample_rate});
+        st->codecpar->frame_size = static_cast<int>(std::clamp<int64_t>(samples / (int64_t(at.size()) - 1), 0, INT_MAX));
+    }
+}
+
+int Source::packetAt(int64_t pos, int size) const {
+    auto it = packetAt_.find(pos);
+    if (it == packetAt_.end()) return -1;
+    int found = -1;
+    // Program streams put several small frames into one piece of the file.
+    for (int i = it->second; i < int(packets_.size()) && packets_[i].pos == pos; i++)
+        if (unpackBFrames_ || packets_[i].size == size) {
+            if (found >= 0) return -1;
+            found = i;
+        }
+    return found;
 }
 
 int Source::rotation() const {
@@ -253,9 +308,12 @@ void Source::orderFrames(const std::vector<int64_t>& order) {
         last = p.dts;
     }
 
-    const bool missing = std::any_of(packets_.begin(), packets_.end(), [](const PacketEntry& p) {
+    bool missing = std::any_of(packets_.begin(), packets_.end(), [](const PacketEntry& p) {
         return p.pts == AV_NOPTS_VALUE && !(p.flags & (PacketEntry::Hidden | PacketEntry::SecondField));
     });
+    // Some programs, FFmpeg too, write H.264 to MXF as if every frame were shown as soon as it is decoded.
+    if (!strcmp(format_.ctx->iformat->name, "mxf") && !std::is_sorted(order.begin(), order.end()))
+        missing |= std::is_sorted(packets_.begin(), packets_.end(), [](const PacketEntry& a, const PacketEntry& b) { return a.pts < b.pts; });
 
     std::vector<int> shown;
     for (int i = 0; i < n; i++)
@@ -281,11 +339,19 @@ void Source::orderFrames(const std::vector<int64_t>& order) {
             std::stable_sort(display.begin(), display.end(),
                              [&](int a, int b) { return order[a] < order[b]; });
         }
-        std::vector<int64_t> times;
+        std::vector<int64_t> times, late;
         for (int i : shown) times.push_back(packets_[i].dts);
-        for (size_t i = 0; i < display.size(); i++) packets_[display[i]].pts = times[i];
+        // These state most times, and those say how much later than decoded a frame is shown.
+        const std::string format = format_.ctx->iformat->name;
+        if (format == "mpeg" || format == "mpegts" || format == "asf")
+            for (size_t i = 0; i < display.size(); i++)
+                if (const int64_t pts = packets_[display[i]].pts; pts != AV_NOPTS_VALUE) late.push_back(pts - times[i]);
+        const auto middle = late.begin() + late.size() / 2;
+        std::nth_element(late.begin(), middle, late.end());
+        const int64_t delay = late.empty() ? 0 : *middle;
+        for (size_t i = 0; i < display.size(); i++) packets_[display[i]].pts = times[i] + delay;
         for (auto& p : packets_)
-            if (p.flags & PacketEntry::Hidden) p.pts = p.dts;
+            if (p.flags & PacketEntry::Hidden) p.pts = p.dts + delay;
         shown = std::move(display);
     } else {
         std::stable_sort(shown.begin(), shown.end(),
@@ -401,6 +467,7 @@ void PacketReader::skipVideo() {
     if (strncmp(format_.ctx->iformat->name, "mov", 3)) return;
     pending_.reset();
     format_.videoStream()->discard = AVDISCARD_ALL;
+    skipping_ = true;
 }
 
 int readFrom(const Source& s, int target) {
@@ -413,18 +480,18 @@ int readFrom(const Source& s, int target) {
 
 void PacketReader::seek(int target) {
     format_.videoStream()->discard = AVDISCARD_DEFAULT;
+    skipping_ = false;
     const auto& packets = source_.packets();
-    const auto& known = source_.packetAt();
-    // Land on a packet whose file position identifies it.
-    while (target > 0) {
-        auto it = known.find(packets[target].pos);
-        if (packets[target].startable() && it != known.end() && it->second == target) break;
-        target--;
-    }
+    // Land on a packet whose place in the file and size identify it.
+    while (target > 0 && !(packets[target].startable() && source_.packetAt(packets[target].pos, packets[target].size) == target)) target--;
     if (target > 0) {
         const PacketEntry& t = packets[target];
+        // Frames of a program stream may start in the middle of a piece of the file. Starting a piece earlier, the parser finds them whole.
+        int from = target;
+        if (!strcmp(format_.ctx->iformat->name, "mpeg"))
+            while (from > 0 && packets[from].pos == t.pos) from--;
         int err = source_.byteSeek()
-                      ? av_seek_frame(format_.ctx.get(), -1, t.pos, AVSEEK_FLAG_BYTE)
+                      ? av_seek_frame(format_.ctx.get(), -1, packets[from].pos, AVSEEK_FLAG_BYTE)
                       : av_seek_frame(format_.ctx.get(), format_.video, t.seekTime,
                                       AVSEEK_FLAG_BACKWARD);
         if (err >= 0) {
@@ -432,15 +499,21 @@ void PacketReader::seek(int target) {
             // The first video packet read tells where the demuxer really landed. Other streams'
             // packets before it are dropped; callers seek early enough not to need them.
             PacketPtr pkt = newPacket();
-            while (readRaw(pkt.get())) {
+            int unknown = 0;
+            while (unknown < 100 && readRaw(pkt.get())) {
                 if (pkt->stream_index != format_.video) {
                     av_packet_unref(pkt.get());
                     continue;
                 }
-                auto it = known.find(pkt->pos);
-                if (it == known.end() || it->second > target || !packets[it->second].startable())
-                    break;
-                nextIndex_ = it->second;
+                const int index = source_.packetAt(pkt->pos, pkt->size);
+                // After a seek, the first one may lack its beginning.
+                unknown += index < 0;
+                if (index < 0 || (index < target && !packets[index].startable())) {
+                    av_packet_unref(pkt.get());
+                    continue;
+                }
+                if (index > target) break;
+                nextIndex_ = index;
                 pending_ = std::move(pkt);
                 return;
             }
@@ -453,8 +526,12 @@ bool PacketReader::next(AVPacket* pkt, int& index) {
     if (pending_) {
         av_packet_move_ref(pkt, pending_.get());
         pending_.reset();
-    } else if (!readRaw(pkt)) {
-        return false;
+    } else {
+        // FFmpeg may still hold a frame that it read before it was told to skip the video.
+        do {
+            av_packet_unref(pkt);
+            if (!readRaw(pkt)) return false;
+        } while (skipping_ && pkt->stream_index == format_.video);
     }
     index = -1;
     if (pkt->stream_index != format_.video) return true;
@@ -464,7 +541,9 @@ bool PacketReader::next(AVPacket* pkt, int& index) {
     }
     index = nextIndex_++;
     const PacketEntry& e = source_.packets()[index];
-    if (pkt->pos >= 0 && e.pos >= 0 && pkt->pos != e.pos)
+    // In a program stream, FFmpeg's parser can be one piece of the file off, depending on where it started.
+    const bool sameSize = !strcmp(format_.ctx->iformat->name, "mpeg") && pkt->size == e.size;
+    if (pkt->pos >= 0 && e.pos >= 0 && pkt->pos != e.pos && !sameSize)
         throw Error("The file changed or could not be read the same way twice.");
     if (unpack_) unpack(unpack_.get(), pkt);
     pkt->flags &= ~AV_PKT_FLAG_DISCARD;

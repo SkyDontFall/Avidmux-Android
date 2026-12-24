@@ -40,6 +40,7 @@ OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
 (( OLD == 0 )) || echo "WARNING: $OLD clips are older than testclips/make.py. Make them again."
 [[ "$1" == black_test ]] && CLIPS+=/black
 [[ "$1" == pair_test ]] && CLIPS+=/pairs
+[[ "$1" == sample_test ]] && CLIPS+=/samples
 if [[ "$1" == sound_test ]]; then
   "$OUT/$1"
 else

@@ -172,7 +172,7 @@ def check_ffmpeg():
     wrong = [n for n in sorted({*noted, *here}) if n not in here or hashlib.sha256(here[n].read_bytes()).hexdigest() != noted.get(n)]
     if wrong:
         sys.exit(f"FFmpeg was not built from this script, or was changed since: {', '.join(wrong)}. Run engine/ffmpeg/build.sh. No test was run.")
-    print("FFmpeg was built from this script and these patches:", *info.splitlines()[:5], sep="\n  ")
+    print("FFmpeg was built from this script and these patches:", *info.split("sources:")[0].splitlines(), sep="\n  ")
 
 
 def check_clips():

@@ -171,6 +171,12 @@ std::vector<int64_t> videoPacketHashes(const Source& s, int first, int last) {
                     while (size > 1 && n[size - 1] == 0) size--;
                     h = fnv1a(n, size, h);
                 });
+            } else if (codec == AV_CODEC_ID_AV1) {
+                // MP4 and MKV leave out the marks between frames, which other containers keep.
+                forEachObu(pkt->data, pkt->size, [&](int type, const uint8_t* start, int, const uint8_t* end) {
+                    if (type != 2 && type != 15) h = fnv1a(start, int(end - start), h);
+                    return true;
+                });
             } else {
                 h = fnv1a(pkt->data, pkt->size);
             }

@@ -69,6 +69,10 @@ private val components = listOf(
         "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz", "Opus-license",
     ),
     Component(
+        "libwebp 1.6.0", "Encodes WebP pictures. BSD 3-clause license, with a patent grant.",
+        "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz", "libwebp-license",
+    ),
+    Component(
         "LAME 4.1",
         "Encodes MP3 sound. Used under the GNU Library General Public License, version 2 or later. " +
             "Home page: https://lame.sourceforge.io",

@@ -40,7 +40,12 @@ inline std::vector<double> beepTimes(const Source& s, int track, double gap = 0.
         for (int i = 0; i < fr->nb_samples; i++) {
             double v = 0;
             if (fr->format == AV_SAMPLE_FMT_FLTP) v = reinterpret_cast<float*>(fr->data[0])[i];
+            else if (fr->format == AV_SAMPLE_FMT_FLT) v = reinterpret_cast<float*>(fr->data[0])[i * fr->ch_layout.nb_channels];
             else if (fr->format == AV_SAMPLE_FMT_S16P) v = reinterpret_cast<int16_t*>(fr->data[0])[i] / 32768.;
+            else if (fr->format == AV_SAMPLE_FMT_S16) v = reinterpret_cast<int16_t*>(fr->data[0])[i * fr->ch_layout.nb_channels] / 32768.;
+            else if (fr->format == AV_SAMPLE_FMT_S32P) v = reinterpret_cast<int32_t*>(fr->data[0])[i] / 2147483648.;
+            else if (fr->format == AV_SAMPLE_FMT_S32) v = reinterpret_cast<int32_t*>(fr->data[0])[i * fr->ch_layout.nb_channels] / 2147483648.;
+            else throw Error(std::string("The test cannot read ") + av_get_sample_fmt_name(static_cast<AVSampleFormat>(fr->format)));
             const double t = t0 + double(i) / fr->sample_rate;
             if (std::abs(v) > 0.1) {
                 if (t - lastLoud > gap) beeps.push_back(t);

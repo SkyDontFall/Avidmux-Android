@@ -9,6 +9,7 @@
 
 #include "barcode.h"
 #include "decoder.h"
+#include "sync.h"
 #ifndef O_BINARY
 #define O_BINARY 0
 #endif
@@ -60,6 +61,14 @@ static bool test(const char* path) {
             const int got = readBarcode(rough->get(n));
             if (got != codes[n] && problem.empty())
                 problem = "the small picture of keyframe " + std::to_string(n) + " shows " + std::to_string(got) + " instead of " + std::to_string(codes[n]);
+        }
+        // The beeps of the clip itself must be where its picture says.
+        const bool made = strstr(name, "insert") || strstr(name, "xvid");
+        for (int t = 0; !made && s.soundStream(t); t++) {
+            int beeps = 0;
+            const double e = worstSyncError(s, t, 0, codes[0], &beeps);
+            if ((beeps < s.frameCount() / 25 - 1 || std::abs(e) > 0.045) && problem.empty())
+                problem = "sound " + std::to_string(t) + " has " + std::to_string(beeps) + " beeps, up to " + std::to_string(e) + " s off";
         }
         const int errors = d.errors() + r.errors() + rough->errors();
         if (errors && problem.empty()) problem = std::to_string(errors) + " decoder errors";

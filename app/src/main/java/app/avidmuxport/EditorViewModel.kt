@@ -76,6 +76,8 @@ data class EditorState(
     val picture: Bitmap? = null,
     /** What [picture] shows; it trails the current frame while decoding. */
     val pictureFrame: SourceFrame? = null,
+    /** Why there is no [picture] of [pictureFrame], or null. */
+    val pictureProblem: String? = null,
     val playing: Boolean = false,
     /** Videos this phone cannot play. */
     val unplayable: Set<Footage> = emptySet(),
@@ -223,7 +225,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         _state.update {
             it.copy(
-                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, picture = null, pictureFrame = null,
+                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, picture = null, pictureFrame = null, pictureProblem = null,
             )
         }
         show(History(draft))
@@ -449,7 +451,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Keeps the edit in a file, in case the app crashes or Android stops it. */
     private suspend fun keepSession() = state
-        .map { s -> if (s.lastSession != null || s.opening != null) null else s.copy(picture = null, pictureFrame = null, message = null, done = null) }
+        .map { s -> if (s.lastSession != null || s.opening != null) null else s.copy(picture = null, pictureFrame = null, pictureProblem = null, message = null, done = null) }
         .distinctUntilChanged()
         .collectLatest { s ->
             if (s?.draft == null) return@collectLatest
@@ -717,10 +719,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (frame.source !in state.value.videos) return
         try {
             val picture = stills.render(frame, detail)
-            _state.update { it.copy(picture = picture, pictureFrame = frame) }
+            _state.update { it.copy(picture = picture, pictureFrame = frame, pictureProblem = null) }
         } catch (e: EngineException) {
             log.error("Showing a frame", e)
-            _state.update { it.copy(message = e.message) }
+            // Another frame in its place would be mistaken for it.
+            _state.update { it.copy(picture = null, pictureFrame = frame, pictureProblem = e.message) }
         }
     }
 

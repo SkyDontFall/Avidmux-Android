@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -33,6 +34,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
@@ -88,6 +90,12 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             if (!state.playing && picture != null) Image(
                 picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
             )
+        }
+        // Black, as the player's view may still hold the last frame it played.
+        if (!state.playing) state.pictureProblem?.let {
+            Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+                Text(it, Modifier.padding(16.dp), Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            }
         }
         if (zoom.isZoomed) FilledTonalButton(
             { zoom = PictureZoom() }, Modifier.align(Alignment.TopStart).padding(8.dp).semantics { contentDescription = "Show the whole picture" },

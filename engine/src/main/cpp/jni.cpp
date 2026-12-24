@@ -175,9 +175,9 @@ std::string describe(const Source& s) {
     const double seconds =
         (s.frameEnd(s.frameCount() - 1) - s.frame(0).pts) * av_q2d(st->time_base);
 
-    // Where frame 0 sits on ExoPlayer's clock: it starts TS at its first timestamp, others at 0.
+    // Where frame 0 sits on ExoPlayer's clock: it starts transport and program streams at their first timestamp, others at 0.
     int64_t offset = av_rescale_q(s.frame(0).pts, st->time_base, AV_TIME_BASE_Q);
-    if (s.byteSeek() && ctx->start_time != AV_NOPTS_VALUE) offset -= ctx->start_time;
+    if (!strncmp(ctx->iformat->name, "mpeg", 4) && ctx->start_time != AV_NOPTS_VALUE) offset -= ctx->start_time;
 
     const int others = int(ctx->nb_streams) - 1 - s.soundTracks();
     const char* transfer = av_color_transfer_name(par->color_trc);

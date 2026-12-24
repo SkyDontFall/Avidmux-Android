@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class EditingTest : ScreenTest() {
     @Test
@@ -54,6 +55,32 @@ class EditingTest : ScreenTest() {
         assertEquals(listOf("h264_bf 0..149"), parts())
         press("Undo")
         assertEquals("reset can be undone", 2, parts().size)
+    }
+
+    @Test
+    fun aDamagedFrameIsNamedAndNotReplacedByAnother() {
+        val file = File(host.documents, "damaged.mov")
+        val bytes = File(clips, "mjpeg.mov").readBytes()
+        // Each frame of this clip is a JPEG picture, which starts with FF D8 FF.
+        val starts = (0..bytes.size - 3).filter { bytes[it] == 0xFF.toByte() && bytes[it + 1] == 0xD8.toByte() && bytes[it + 2] == 0xFF.toByte() }
+        assertEquals(150, starts.size)
+        bytes.fill(0, starts[50], starts[51])
+        file.writeBytes(bytes)
+        model.open(listOf(host.document("damaged.mov")))
+        waitFor("opened") { state.opening == null && state.draft != null }
+        waitFor("still") { state.picture != null }
+        model.goTo(50)
+        waitFor("the problem") { state.pictureProblem != null }
+        assertNull("no other frame is shown", state.picture)
+        screen.onNodeWithText("Frame 50 could not be decoded.", substring = true).assertIsDisplayed()
+        picture("damaged frame")
+        model.goTo(51)
+        waitFor("the next frame") { state.picture != null }
+        assertEquals(51, state.pictureFrame?.frame)
+        assertNull(state.pictureProblem)
+        mark(50..50)
+        press("Delete marked part")
+        assertEquals("without it the video is whole again", listOf("damaged 0..49", "damaged 51..149"), parts())
     }
 
     @Test

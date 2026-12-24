@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.app.ActivityManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -45,6 +46,13 @@ abstract class ScreenTest {
 
     @Before
     fun failSoon() = IdlingPolicies.setMasterPolicyTimeout(10, TimeUnit.SECONDS)
+
+    /** Robolectric's phone has none. */
+    @Before
+    fun hasMuchMemory() = freeMemoryIs(8_000_000_000)
+
+    protected fun freeMemoryIs(bytes: Long) =
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(ActivityManager::class.java)).setMemoryInfo(ActivityManager.MemoryInfo().apply { availMem = bytes })
 
     protected val model get() = ViewModelProvider(screen.activity)[EditorViewModel::class.java]
     protected val state get() = model.state.value

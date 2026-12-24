@@ -1,0 +1,59 @@
+mediacodecenc: start the encoder again instead of flushing it
+
+To learn the parameter sets, FFmpeg 9.1 encodes one picture when the encoder is opened, and then flushes it.
+After a flush, one phone's H.264 and HEVC encoders made no more IDR frames: a video of any length had a single place
+where a decoder can start. Stopping and configuring the encoder again keeps the interval of keyframes.
+
+Changes FFmpeg files under their own license, LGPL-2.1-or-later.
+
+--- a/libavcodec/mediacodecenc.c
++++ b/libavcodec/mediacodecenc.c
+@@ -394,7 +394,8 @@ static void mediacodec_uninit_async_state(AVCodecContext *avctx)
+     s->async_mode = 0;
+ }
+ 
+-static int mediacodec_generate_extradata(AVCodecContext *avctx);
++static int mediacodec_generate_extradata(AVCodecContext *avctx,
++                                         const FFAMediaFormat *format);
+ 
+ static void mediacodec_set_qp_range(AVCodecContext *avctx,
+                                     FFAMediaFormat *format)
+@@ -654,7 +655,7 @@ static av_cold int mediacodec_init(AVCodecContext *avctx)
+         goto bailout;
+     }
+ 
+-    ret = mediacodec_generate_extradata(avctx);
++    ret = mediacodec_generate_extradata(avctx, format);
+ 
+ bailout:
+     if (format)
+@@ -977,7 +978,8 @@ static int mediacodec_receive_dummy_pkt(AVCodecContext *avctx, AVPacket *pkt)
+     return ret;
+ }
+ 
+-static int mediacodec_generate_extradata(AVCodecContext *avctx)
++static int mediacodec_generate_extradata(AVCodecContext *avctx,
++                                         const FFAMediaFormat *format)
+ {
+     MediaCodecEncContext *s = avctx->priv_data;
+     AVPacket *pkt = NULL;
+@@ -1021,8 +1023,18 @@ static int mediacodec_generate_extradata(AVCodecContext *avctx)
+ 
+ bailout:
+     if (s->eof_sent) {
++        // Some encoders make no IDR frames any more after a flush.
++        int status = ff_AMediaCodec_stop(s->codec);
+         s->eof_sent = 0;
+-        ff_AMediaCodec_flush(s->codec);
++        if (!status)
++            status = ff_AMediaCodec_configure(s->codec, format, s->window, NULL,
++                                              ff_AMediaCodec_getConfigureFlagEncode(s->codec));
++        if (!status)
++            status = ff_AMediaCodec_start(s->codec);
++        if (status && ret >= 0) {
++            av_log(avctx, AV_LOG_ERROR, "MediaCodec failed to start again, %d\n", status);
++            ret = AVERROR_EXTERNAL;
++        }
+     }
+     av_bsf_flush(s->bsf);
+     av_packet_free(&pkt);

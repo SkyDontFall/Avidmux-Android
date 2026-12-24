@@ -32,7 +32,7 @@ p.add_argument("--check", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "images", "pairs", "refused", "samples", "sounds", "texts"):
+for folder in ("black", "encoders", "images", "pairs", "refused", "samples", "sounds", "texts"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -97,6 +97,9 @@ for c in ("mp4", "mkv"):
         "hdr10=1:max-cll=1000,400", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
         "-colorspace", "bt2020nc", pix="yuv420p10le") + AAC
 clips["noaudio.mp4"] = VIDEO + x264(2)
+# Like a camera that moves: a new picture each time, with much detail and some noise. Encoders have to work for it.
+clips["encoders/moving.mp4"] = (lavfi(f"mandelbrot=s=1920x1080:rate=30:start_scale=2:end_scale=0.02:end_pts=360,trim=duration=12,noise=alls=5:allf=t,{marks(1920, 1080)}")
+                                + beep(1000, seconds=12) + x264(2) + AAC)
 ASP = ["-q:v", "4", "-g", "30", "-bf", "2", "-c:a", "libmp3lame"]
 # Noise, because libxvid otherwise skips blocks that did change, which garbles the barcode.
 clips["xvid.avi"] = AV + ["-vf", "noise=alls=30:allf=t", "-c:v", "libxvid"] + ASP

@@ -16,6 +16,7 @@ import app.avidmuxport.engine.Animation
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
@@ -26,6 +27,7 @@ import app.avidmuxport.engine.SourceFrame
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
+import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -49,7 +51,8 @@ sealed interface ExportJob {
 
     data class Video(val edit: Edit, val container: Container, val name: String) : ExportJob {
         override val title = "$name.${container.extension}"
-        override val summary = "${edit.mode} of ${edit.segments.size} segments from ${edit.segments.distinctBy { it.source }.size} videos to $container"
+        override val summary = "${edit.mode} of ${edit.segments.size} segments from ${edit.segments.distinctBy { it.source }.size} videos to $container" +
+            if (edit.mode == ExportMode.Reencode) " with ${edit.video}" else ""
     }
 
     /** Only the audio track number [track] of the edit. */
@@ -111,8 +114,12 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     /** Why the export was stopped, when it was not the user. */
     @Volatile private var stopReason: String? = null
 
+    /** What encoders write down in the first of two passes, in a folder of its own for each export. */
+    private val notes = File(context.cacheDir, "passes")
+
     /** Files left hidden when Android killed the app during an export. They would take up space for a week. */
     private val cleanUp = scope.launch {
+        notes.deleteRecursively()
         // Android 10 would ignore the filter and list finished files too, which must never be deleted here.
         if (Build.VERSION.SDK_INT < 30) return@launch
         val pending = Bundle().apply {
@@ -193,8 +200,12 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         else MediaStore.Video.Media.getContentUri(VOLUME) to VIDEO_FOLDER
         val uri = create(collection, folder, work.title, type)
         created += uri
-        val report = context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
-            Exporter.export(work.edit, work.container, it, progress)
+        val passes = File(notes, System.nanoTime().toString())
+        val report = try {
+            if (!passes.mkdirs()) throw IOException("There is no room for temporary files.")
+            context.contentResolver.openFileDescriptor(uri, "rw")!!.use { Exporter.export(work.edit, work.container, it, progress, passes) }
+        } finally {
+            passes.deleteRecursively()
         }
         return ExportState.Saved("$folder/${publish(uri, work.title) ?: work.title}", report.note(), uri, type)
     }

@@ -35,6 +35,11 @@ class ProjectTest {
         }
         for (export in listOf(ExportChoices(leaveOut = emptySet()), ExportChoices(leaveOut = Fact.entries.toSet(), chapters = false)))
             assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
+        for (video in VideoEncoder.entries.map { VideoSettings(it) } + VideoSettings(VideoEncoder.X264, 2500, Quality.Small, Effort.Slow, true, 10, 720))
+            assertEquals(video, Project.fromJson(project.copy(export = ExportChoices(video = video)).toJson()).export.video)
+        assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("video", VideoSettings().toJson().put("side", -1)) }))
+        assertEquals("an encoder of a newer version", VideoSettings(side = 720), Project.fromJson(
+            changed { getJSONObject("export").put("video", VideoSettings(side = 720).toJson().put("encoder", "x266")) }).export.video)
         val old = changed { getJSONObject("export").apply { remove("leaveOut"); remove("chapters") } }
         assertEquals("older projects do not tell the place either", Extras.PRIVATE, Project.fromJson(old).export.leaveOut)
         assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("look", JSONObject().put("turn", 45).put("wide", 0).put("high", 0)) }))

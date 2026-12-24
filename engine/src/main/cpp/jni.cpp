@@ -589,28 +589,50 @@ JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
     });
 }
 
+/** What VideoSettings.toNative() makes. */
+static VideoEncoding encodingFrom(JNIEnv* env, jlongArray encoding) {
+    jlong v[7];
+    env->GetLongArrayRegion(encoding, 0, 7, v);
+    if (env->ExceptionCheck()) throw JavaException{};
+    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), {}};
+}
+
 /** Empty if video can be encoded for this container, else why not. */
-JNI(jstring, encodeProblem)(JNIEnv* env, jobject, jint container) {
+JNI(jstring, containerProblem)(JNIEnv* env, jobject, jint container) {
     return guard(env, [&] { return env->NewStringUTF(encodeProblem(static_cast<Container>(container)).c_str()); });
 }
 
-JNI(jstring, outputCodec)(JNIEnv* env, jobject, jlong source, jint container) {
-    return guard(env, [&] { return env->NewStringUTF(outputCodec(*sourceAt(source), static_cast<Container>(container))); });
+JNI(jstring, encodeProblem)(JNIEnv* env, jobject, jlong main, jint container, jlongArray encoding) {
+    return guard(env, [&] { return env->NewStringUTF(encodeProblem(*sourceAt(main), static_cast<Container>(container), encodingFrom(env, encoding)).c_str()); });
+}
+
+JNI(jstring, newPicture)(JNIEnv* env, jobject, jlong main, jint container, jlongArray encoding) {
+    return guard(env, [&] {
+        const auto source = sourceAt(main);
+        const auto type = static_cast<Container>(container);
+        const VideoEncoding how = encodingFrom(env, encoding);
+        const auto [width, height] = outputSize(*source, type, how);
+        return env->NewStringUTF((outputCodec(*source, type, how) + (" " + std::to_string(width)) + " " + std::to_string(height)).c_str());
+    });
 }
 
 /** One warning per line. */
-JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges, jint container) {
+JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges, jint container, jlongArray encoding) {
     return guard(env, [&] {
         std::string all;
-        for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges), static_cast<Container>(container))) all += (all.empty() ? "" : "\n") + w;
+        for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges), static_cast<Container>(container), encodingFrom(env, encoding)))
+            all += (all.empty() ? "" : "\n") + w;
         return env->NewStringUTF(all.c_str());
     });
 }
 
-JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jint fd, jobject progress) {
+JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jstring notes,
+                           jint fd, jobject progress) {
     return guard(env, [&] {
+        VideoEncoding how = encodingFrom(env, encoding);
+        how.folder = textOf(env, notes);
         return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages),
-                                      start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS));
+                                      start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS, how));
     });
 }
 

@@ -40,7 +40,7 @@ class AnimationTest {
                     assertEquals(what, if (plays == 0) AnimatedImageDrawable.REPEAT_INFINITE else plays - 1, again)
                     val first = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
                     assertEquals(what, width to height, first.width to first.height)
-                    assertEquals(what, 7, first.barcode())
+                    assertEquals(what, source.codes(7..7).single(), first.barcode())
                     val expected = animation.expectedBytes(segments)
                     println("$what: ${file.length()} bytes, expected $expected")
                     assertTrue("$what: expected $expected bytes instead of ${file.length()}", abs(expected.toDouble() / file.length() - 1) < 0.6)

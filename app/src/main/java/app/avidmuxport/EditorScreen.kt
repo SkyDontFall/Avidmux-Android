@@ -300,7 +300,7 @@ private fun Controls(
                 Editing(state, draft, settings, zoom, model, onPlayProblem, onGoTo, onAudio)
                 EditButtons(state, draft, settings, zoom, model)
                 if (settings.showAll) OutlinedButton(onAudio, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text(state.soundText) }
-                FileButtons(state, draft, export, model)
+                FileButtons(state, draft, settings, export, model)
             }
         }
     }
@@ -554,7 +554,7 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
 }
 
 @Composable
-private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
+private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, export: ExportState, model: EditorViewModel) {
     var sheet by remember { mutableStateOf(false) }
     val idle = export !is ExportState.Running
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
@@ -564,8 +564,9 @@ private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, m
         Button({ model.pause(); sheet = true }, Modifier.weight(1f), idle, contentPadding = Narrow) { Text("Export…") }
     }
     if (sheet) ExportSheet(
-        state, draft,
+        state, draft, settings.video,
         onChoose = model::choose,
+        onUsual = { usual -> model.change { it.copy(video = usual) }; model.choose(state.export.copy(video = null)) },
         onExport = { edit, container -> sheet = false; model.export(edit, container) },
         onSave = { sheet = false; model.save(it) },
         onGoTo = { frame -> sheet = false; model.goTo(frame) },

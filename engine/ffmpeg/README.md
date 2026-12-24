@@ -1,25 +1,45 @@
 # Building FFmpeg
 
-`build.sh` downloads FFmpeg 9.1, dav1d 1.5.5, Opus 1.6.1, LAME 4.1 and libwebp 1.6.0 from their official sites, checks the pinned SHA-256
+`build.sh` downloads FFmpeg 9.1, dav1d 1.5.5, Opus 1.6.1, LAME 4.1, libwebp 1.6.0, x264, x265 4.2, SVT-AV1 4.3.0 and libvpx 1.17.0
+from their official sites, checks the pinned SHA-256
 sums (and FFmpeg's release signature when `gpg` is available), cross-compiles for arm64-v8a, checks
 that every requested component is present and that the libraries are aligned for 16 KB pages.
 
 dav1d is needed because FFmpeg's own AV1 decoder only drives hardware, while exact frame grabs need
-software decoding. Opus and LAME encode sound, libwebp encodes animated WebP. All four are static libraries inside libavcodec.
+software decoding. Opus and LAME encode sound, libwebp encodes animated WebP, and x264, x265, SVT-AV1 and libvpx encode video.
+All of them are static libraries inside libavcodec.
+
+| Library | Its size in libavcodec, about |
+|---|---|
+| x264, 8 bits | 0.6 MB |
+| x265, 8 and 10 bits | 6.6 MB |
+| SVT-AV1, 8 and 10 bits | 3.4 MB |
+| libvpx, only the VP9 encoder, 8 and 10 bits | 1.8 MB |
+
+All FFmpeg libraries together have 24.5 MB.
+
+x264 has no releases, so `build.sh` names a commit of its stable branch.
+
+`patches/` has three changes to FFmpeg: `0001` reads how the phone's encoder wants its pictures laid out, `0002` lets the phone's
+AV1 encoder take 10 bits, and `0003` keeps the distance of keyframes that was asked for.
 
 ## Linux or WSL2
 
-    sudo apt install build-essential patch meson ninja-build pkg-config curl xz-utils gnupg
+    sudo apt install build-essential patch perl meson ninja-build pkg-config curl xz-utils gnupg
     ANDROID_NDK=/path/to/linux/ndk engine/ffmpeg/build.sh
 
 ## Windows with MSYS2 (the setup used so far)
 
 In an "MSYS" shell:
 
-    pacman -S make diffutils patch pkgconf gcc meson ninja
+    pacman -S make diffutils patch perl pkgconf gcc meson ninja
     ANDROID_NDK="/c/path/to/ndk" engine/ffmpeg/build.sh
 
-The patches need `patch`, or `git` on the PATH of that shell.
+The patches need `patch`, or `git` on the PATH of that shell. `perl` must be the one of MSYS2: that of Git for Windows does not know
+its folders.
+
+On both, x265 and SVT-AV1 need CMake with ninja next to it. The script takes the newest one in the Android SDK that the NDK belongs to;
+set `CMAKE` to use another one.
 
 The Linux path of the script has not been run yet.
 

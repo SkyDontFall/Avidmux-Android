@@ -471,6 +471,14 @@ void Source::orderFrames(const std::vector<int64_t>& order) {
     PacketEntry& end = packets_[frames_.back()];
     if (end.duration <= 0)
         end.duration = frameCount() > 1 ? end.pts - frame(frameCount() - 2).pts : nominal;
+    // In MP4 and MOV files, FFmpeg takes these codecs apart and loses the lengths that the file states. It guesses them
+    // from the frame rate instead. The length of the whole video is right.
+    const AVCodecID codec = st->codecpar->codec_id;
+    if (!strncmp(format_.ctx->iformat->name, "mov", 3) && st->duration > 0 &&
+        (codec == AV_CODEC_ID_VP8 || codec == AV_CODEC_ID_VP9 || codec == AV_CODEC_ID_MPEG1VIDEO || codec == AV_CODEC_ID_VC1)) {
+        const int64_t rest = frame(0).pts + st->duration - end.pts;
+        if (rest > 0 && av_q2d(st->time_base) * double(rest) < 10) end.duration = rest;
+    }
 }
 
 int Source::decodeStart(int n) const {

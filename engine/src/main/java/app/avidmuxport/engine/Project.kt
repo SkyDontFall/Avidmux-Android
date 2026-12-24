@@ -23,10 +23,11 @@ data class ProjectSubtitles(val track: Int, val file: SubtitleFile?, val video: 
 /**
  * What the user chose for exports. A null [container] or [name] leaves the choice to the main video. [leaveOut] are the
  * facts from the main video that new files do not repeat, and [chapters] says whether named markers become chapters.
+ * Without a [video], re-encoding goes by what the app does for every video.
  */
 data class ExportChoices(
     val container: Container? = null, val sound: Sound = Sound.Original, val name: String? = null, val look: Look = Look(),
-    val leaveOut: Set<Fact> = Extras.PRIVATE, val chapters: Boolean = true,
+    val leaveOut: Set<Fact> = Extras.PRIVATE, val chapters: Boolean = true, val video: VideoSettings? = null,
 )
 
 /**
@@ -152,6 +153,7 @@ data class Project(
                         export.optJSONObject("look")?.run { Look(getInt("turn"), getInt("wide"), getInt("high")) } ?: Look(),
                         export.optJSONArray("leaveOut")?.let { list -> Fact.entries.filterTo(mutableSetOf()) { f -> (0..<list.length()).any { list.getString(it) == f.id } } } ?: Extras.PRIVATE,
                         export.optBoolean("chapters", true),
+                        export.optJSONObject("video")?.let(VideoSettings::fromJson),
                     ),
                     json.optJSONArray("sounds")?.map { ProjectSound(getString("uri"), getString("name"), getLong("size"), getLong("durationUs")) }.orEmpty(),
                     json.optJSONArray("tracks")?.map { readTrack() },
@@ -214,6 +216,7 @@ data class Project(
 
         private fun ExportChoices.toJson() = JSONObject().put("container", container?.extension).put("sound", sound.id).put("name", name)
             .put("look", look.takeUnless { it.isPlain }?.toJson()).put("leaveOut", JSONArray(leaveOut.sorted().map { it.id })).put("chapters", chapters)
+            .put("video", video?.toJson())
 
         private val Fact.id get() = name.lowercase()
 

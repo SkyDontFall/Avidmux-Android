@@ -116,7 +116,8 @@ decides, everything that passes check 1 stays offered, with a warning where Andr
 | WMV 1, 2 and 3, VC-1, copied | no | hidden | no | no | no | no | no |
 | Sorenson H.263, VP6, copied | no | no | no | no | no | hidden | no |
 
-(a) Android's reader leaves out the last frame of every TS file, whoever wrote it. The frame is in the file.
+(a) Android's reader leaves out the last packet of every TS file, whoever wrote it. That is the last frame, or with B-frames one shortly before
+it. The frame is in the file.
 (b) Raw streams need only check 1, on frames and their order. They have no times and no sound, and most Android apps cannot open them. They are saved in `Download/AvidmuxPort`.
 (c) FFmpeg could write it, but its MPG files with H.264 lose the times of videos whose frames last for different times, and Android does not find the picture.
 MPG files are therefore only for copies of MPEG-1 and MPEG-2 video. The app cannot encode these two.
@@ -185,14 +186,37 @@ decoder, for which the app warns. More details are in [phase-3-checks.md](phase-
 
 ## Encoders
 
-Filled in with Part C: one row for each encoder, with bit depths, containers, its size in the app and how close it gets to the chosen bitrate.
+Each one offered has passed the three checks of the outputs in its file types, with its codec, its keyframes and a smaller picture. HDR keeps its
+colors where 10 bits are kept. If an encoder keeps only 8 bits of a deep video, the app says so before the export.
 
-| Encoder | Bits | State |
-|---|---|---|
-| H.264, the phone's | 8 | yes |
-| HEVC, the phone's | 8 and 10, if the phone reports it | yes |
-| AV1, VP9, the phone's | 8 and 10, if the phone reports it | plan |
-| x264 | 8 | plan |
-| x265 | 8 and 10 | plan |
-| SVT-AV1 | 8 and 10 | plan |
-| libvpx VP9 | 8 and 10 | plan |
+| Encoder | State | Bits | File types | Size in the app |
+|---|---|---|---|---|
+| H.264, the phone's | yes | 8 | MP4, MKV, MOV, TS, FLV, raw | |
+| HEVC, the phone's | yes | 8, and 10 if it can | MP4, MKV, MOV, TS, FLV, raw | |
+| AV1, the phone's | untested (a) | 8, and 10 if it can | MP4, MKV, FLV | |
+| VP9, the phone's | untested (a) | 8, and 10 if it can | MP4, MKV, FLV | |
+| x264 (H.264) | yes | 8 | MP4, MKV, MOV, TS, FLV, raw | 0.6 MB |
+| x265 (HEVC) | yes | 8 and 10 | MP4, MKV, MOV, TS, FLV, raw | 6.6 MB |
+| SVT-AV1 (AV1) | yes | 8 and 10 | MP4, MKV, FLV | 3.4 MB |
+| libvpx (VP9) | yes | 8 and 10 | MP4, MKV, FLV | 1.8 MB |
+
+(a) The app offers these two only on phones that have a chip for them. The test phone has none.
+
+**How close they get to the chosen bitrate, and how fast they are.** Measured on the test phone with moving pictures of 12 seconds at 30 frames per
+second. For the app's own encoders, the speed is "Fast", "Medium" and "Slow", with a quality instead of a bitrate.
+
+| Encoder | Off the bitrate | Frames per second, 1080p | 4K, "Fast" | More memory, 1080p | 4K |
+|---|---|---|---|---|---|
+| H.264, the phone's | 1.1 % or less (b) | 80 to 100 | 35 | 0.1 GB | 0.3 GB |
+| HEVC, the phone's | 1.1 % or less | 80 to 100 | 35 | 0.1 GB | 0.3 GB |
+| x264 | 2.3 % | 35, 16, 12 | 12 | 0.4 to 0.6 GB | 1.6 GB |
+| x265 | 0.3 % | 21, 8, 4 | 9 | 0.4 to 0.6 GB | 1.5 GB |
+| SVT-AV1 | 6.2 % | 45, 23, 11 | 12 | 0.7 to 1 GB | 2.5 GB |
+| libvpx | 0.2 % | 9, 9, 5 | 3 | 0.4 GB | 1.3 GB |
+
+(b) At 4 and 12 Mbit/s. The test phone's H.264 encoder does not get below about 0.035 bits for each pixel, which is 2 Mbit/s at 1080p, whatever it is
+asked for. The app warns before the export. Its HEVC encoder has no such limit.
+
+- H.264 stays 8-bit, as few devices play more.
+- With a bitrate, x265 and libvpx always look at the whole video first, and x264 does if the user wants that.
+- If an encoder needs more memory for a picture than the phone has free, the app says so before the export.

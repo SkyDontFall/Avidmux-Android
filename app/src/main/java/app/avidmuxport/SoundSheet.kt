@@ -333,7 +333,7 @@ fun Setting(name: String, content: @Composable () -> Unit) =
 
 /** A number that counts once the user confirms it, so that typing makes one undo step only. */
 @Composable
-private fun <T : Any> NumberSetting(name: String, unit: String, now: String, hint: String, read: (String) -> T?, onSet: (T) -> Unit) {
+fun <T : Any> NumberSetting(name: String, unit: String, now: String, hint: String, read: (String) -> T?, onSet: (T) -> Unit) {
     var text by remember(now) { mutableStateOf(now) }
     val value = read(text.trim().replace(',', '.').replace('−', '-'))
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

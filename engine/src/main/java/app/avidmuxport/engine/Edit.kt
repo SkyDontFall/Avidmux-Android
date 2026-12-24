@@ -2,6 +2,7 @@
 package app.avidmuxport.engine
 
 import android.os.ParcelFileDescriptor
+import java.io.File
 import kotlin.math.log10
 import kotlin.math.pow
 
@@ -51,12 +52,12 @@ data class Segment(val source: Footage, val frames: IntRange) {
  * What to export: segments played one after the other. [main] sets the format of the picture. [tracks] are the audio
  * tracks; null means the user has not changed them, so they are the main video's. Only then does [sound] count, and
  * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first
- * segment begins, for added audio files. Only some file types take a [look].
+ * segment begins, for added audio files. Only some file types take a [look]. [video] counts only when re-encoding.
  */
 data class Edit(
     val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Converted,
     val tracks: List<SoundTrack>? = null, val startUs: Long = 0, val look: Look = Look(),
-    val extras: Extras = Extras(),
+    val extras: Extras = Extras(), val video: VideoSettings = VideoSettings(),
 ) {
     init {
         require(segments.any { it.source == main })
@@ -246,9 +247,10 @@ object Exporter {
 
     /**
      * Writes the edit to an empty file opened for reading and writing, with the sound as [planSound] says. Blocks until
-     * finished; throws [EngineException] on failure and CancellationException when [progress] returns false.
+     * finished; throws [EngineException] on failure and CancellationException when [progress] returns false. Encoding in
+     * two passes needs an empty folder for [notes], which the caller deletes in the end.
      */
-    fun export(edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null): ExportReport =
+    fun export(edit: Edit, container: Container, output: ParcelFileDescriptor, progress: Progress? = null, notes: File? = null): ExportReport =
         write(edit, planSound(edit, container), progress) { flat, rest ->
             val tags = edit.main.info.tagsFor(container, edit.extras.leaveOut).flatMap { listOf(it.key, it.value) }.toTypedArray()
             val names = Fact.Title !in edit.extras.leaveOut
@@ -269,7 +271,7 @@ object Exporter {
                     ExportMode.Reencode -> Native.exportReencode(
                         edit.main.handle, sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
                         tags, names, starts, titles, videos, numbers, words,
-                        container.ordinal, output.fd, rest,
+                        container.ordinal, edit.video.toNative(), notes?.path.orEmpty(), output.fd, rest,
                     )
                 }
             }
@@ -304,14 +306,21 @@ object Exporter {
         }).distinct()
 
     /** Why no video can be encoded for this container, or null if it can. */
-    fun encodeProblem(container: Container): String? = Native.encodeProblem(container.ordinal).ifEmpty { null }
+    fun encodeProblem(container: Container): String? = Native.containerProblem(container.ordinal).ifEmpty { null }
 
-    /** The video codec re-encoding uses, h264 or hevc. May try out the phone's encoder, so not for the main thread. */
-    fun reencodedAs(main: VideoSource, container: Container): String = Native.outputCodec(main.handle, container.ordinal)
+    /** Why this edit cannot be re-encoded as it says, or null if it can. May try out the phone's encoder, so not for the main thread. */
+    fun encodeProblem(edit: Edit, container: Container): String? =
+        Native.encodeProblem(edit.main.handle, container.ordinal, edit.video.toNative()).ifEmpty { null }
+
+    /** What re-encoding makes. Not for the main thread either. */
+    fun newPicture(edit: Edit, container: Container): NewPicture =
+        Native.newPicture(edit.main.handle, container.ordinal, edit.video.toNative()).split(' ').let { (codec, width, height) -> NewPicture(codec, width.toInt(), height.toInt()) }
 
     /** What re-encoding this edit loses, written for the user. Ask before exporting unless empty. */
     fun reencodeWarnings(edit: Edit, container: Container): List<String> {
-        return edit.flat(emptyList()).run { Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal).lines().filter { it.isNotEmpty() } }
+        return edit.flat(emptyList()).run {
+            Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal, edit.video.toNative()).lines().filter { it.isNotEmpty() }
+        }
     }
 
     /** How much of the progress bar measuring every track may take. */

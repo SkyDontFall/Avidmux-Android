@@ -39,9 +39,12 @@ internal object Native {
     external fun needsSetsInStream(first: Long, other: Long): Boolean
     external fun pictureProblem(source: Long, container: Int): String
     external fun soundFileFor(codec: String): Int
-    external fun encodeProblem(container: Int): String
-    external fun outputCodec(source: Long, container: Int): String
-    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray, container: Int): String
+    external fun containerProblem(container: Int): String
+    // The array called encoding comes from VideoSettings.
+    external fun encodeProblem(main: Long, container: Int, encoding: LongArray): String
+    /** Codec, width and height, with spaces between them. */
+    external fun newPicture(main: Long, container: Int, encoding: LongArray): String
+    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray, container: Int, encoding: LongArray): String
 
     // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
     external fun copyProblems(
@@ -57,10 +60,11 @@ internal object Native {
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
         subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
+    /** [notes] is an empty folder that two passes may write to. */
     external fun exportReencode(
         main: Long, sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
-        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, notes: String, fd: Int, progress: Progress?,
     ): Long
     external fun saveSound(
         sources: LongArray, ranges: IntArray, start: Long,

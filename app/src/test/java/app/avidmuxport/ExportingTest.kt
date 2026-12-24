@@ -168,7 +168,7 @@ class ExportingTest : ScreenTest() {
         openSheet()
         choose("MOV")
         shows("Rotation and shape")
-        choose("Change")
+        screen.onAllNodesWithText("Change").onFirst().performClick()  // the other one is for the encoder
         choose("90° left")
         choose("Other…")
         screen.onNodeWithText("Width to height").performTextReplacement("4:")
@@ -257,7 +257,7 @@ class ExportingTest : ScreenTest() {
         open("rot90.mp4")
         openSheet()
         says(0, "Android itself")
-        choose("MKV")
+        shows("MKV").performClick()
         says(1, "Android itself ignores that in MKV files")
         picture("turned_mkv")
     }

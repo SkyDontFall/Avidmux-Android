@@ -3,9 +3,12 @@ package app.avidmuxport
 
 import android.content.Context
 import androidx.core.content.edit
+import app.avidmuxport.engine.VideoSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONException
+import org.json.JSONObject
 
 /** What the user chose for the app itself. What belongs to an edit is in its draft instead. */
 data class Settings(
@@ -23,6 +26,8 @@ data class Settings(
     val waveform: Boolean = true,
     /** Markers and segments that are dragged snap to what they come near. */
     val snap: Boolean = true,
+    /** How the picture is re-encoded unless the user chooses something else for an edit. */
+    val video: VideoSettings = VideoSettings(),
 )
 
 /** Keeps the [Settings] when the app ends. */
@@ -33,6 +38,7 @@ class SettingsStore(context: Context) {
             file.getBoolean("showAll", showAll), file.getFloat("pictureHeight", pictureHeight), file.getFloat("pictureWidth", pictureWidth),
             file.getFloat("barX", barX), file.getFloat("barY", barY),
             file.getBoolean("smallPictures", smallPictures), file.getBoolean("waveform", waveform), file.getBoolean("snap", snap),
+            file.getString("video", null)?.let(::readVideo) ?: video,
         )
     })
     val settings: StateFlow<Settings> = _settings.asStateFlow()
@@ -44,6 +50,15 @@ class SettingsStore(context: Context) {
             putBoolean("showAll", new.showAll).putFloat("pictureHeight", new.pictureHeight).putFloat("pictureWidth", new.pictureWidth)
                 .putFloat("barX", new.barX).putFloat("barY", new.barY)
                 .putBoolean("smallPictures", new.smallPictures).putBoolean("waveform", new.waveform).putBoolean("snap", new.snap)
+                .putString("video", new.video.toJson().toString())
         }
+    }
+
+    private fun readVideo(text: String): VideoSettings? = try {
+        VideoSettings.fromJson(JSONObject(text))
+    } catch (_: JSONException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 }

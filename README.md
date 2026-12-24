@@ -5,6 +5,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Edit on a timeline.** Mark a range, then cut, copy, paste, delete or keep it. Append or insert other videos and move parts around. Undo, redo and reset are there, and the preview plays the edit.
 - **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos whose pictures do not fit together are refused with the reason. If only the sound differs, the picture is still copied and the sound converted.
 - **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
+- **Choose the encoder.** The phone's own encoders are fast. x264, x265, SVT-AV1 and libvpx (VP9) are in the app as well; they are slower and make better pictures from the same number of bits. Set the quality or a bitrate, the size of the picture, the speed and the distance of keyframes, and keep your settings for every video.
 - **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus, FLAC, AC3 or PCM, whichever the file type can hold. Playing the edit lets you hear all of that.
 - **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
 - **Subtitles and chapters.** Text subtitles of the video, and SRT and ASS files that you add, follow the cuts and become tracks that viewers can turn off. Chapters are named markers in the edit and can be saved as chapters again.
@@ -43,17 +44,17 @@ If a version from 0.1 to 0.3 is installed, it becomes the new one and keeps its 
 - Videos that other apps share can often be read only for a while. The app says so when you save a project; you may have to locate them when you open it again.
 - A project holds references to videos, not the videos themselves. If one was moved or changed, the app asks you to locate the original.
 - Exact cuts that re-encode only a few frames ("smart cut") are not included; see [docs/smart-cut.md](docs/smart-cut.md).
-- 10-bit and HDR video stays 10-bit only if the phone's HEVC encoder supports it. If not, the app says so and asks first. 10-bit H.264 always becomes 8-bit, 12-bit becomes 10-bit, and 4:2:2 or 4:4:4 color becomes 4:2:0. The app warns about each of these.
+- 10-bit and HDR video stays 10-bit with x265, SVT-AV1 and libvpx, and with those of the phone's encoders that support it. If the chosen one does not, the app says so and asks first. The automatic choice makes 8-bit video from 10-bit H.264. 12-bit becomes 10-bit, and 4:2:2 or 4:4:4 color becomes 4:2:0. The app warns about each of these.
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
-- Re-encoding is limited to what the phone's encoder accepts, typically up to 4K and at most 100 Mbit/s.
+- The phone's encoders accept typically up to 4K, and the automatic bitrate is at most 100 Mbit/s. The encoders in the app take any size, but need much time and memory for 4K.
 - Converted sound has up to 6 channels; more are mixed down to stereo.
 - Copied sound consists of whole packets, so at a cut it can be off by up to one packet, always less than 50 ms. Converted sound is exact.
 - Moving a copied track can leave a part without sound at a cut. Players may skip such a hole, so the app converts the track and says so.
 - An added audio file starts with the edited video and is not cut with it. When a lossless export moves its first cut to a keyframe, the file stays in step with the picture.
 - AAC (`.aac`), AC3 and E-AC3 files without a container cannot say how much silence their encoder put in front. Their sound is late by that much: 21 ms for AAC, 5 ms for AC3. A track converted to AC3 starts with a fade of 5 ms.
 - Android's own reader, on which many galleries and players depend, does not find everything in every file type: nothing in FLV files, no HEVC in TS files, no AC3 in MKV files, and more. The app says so before the export. For converted sound, it offers only what Android finds, except in FLV files.
-- Android's own reader leaves out the last frame of every TS file, and it ignores in MKV files that a picture is turned. Other players do not have these problems.
+- Android's own reader leaves out the last frame of every TS file, or one shortly before it, and it ignores in MKV files that a picture is turned. Other players do not have these problems.
 - MPG files can only be made from MPEG-1 and MPEG-2 video, without re-encoding.
 - FLV files hold one audio track. TS, MPG and FLV files and raw streams cannot say that a picture is turned, so only re-encoding helps there; it turns the picture itself.
 - Android's own reader cannot open AC3 and E-AC3 files (`.ac3`, `.eac3`), so apps that rely on it cannot play them. The app warns before saving one.
@@ -85,7 +86,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest

@@ -98,9 +98,24 @@ desktop. **Status: in work, started 24 December 2026.**
 | **B7** The place is left out by default, the rest is kept, and each fact can be left out. The switch for the place is always in sight | `PrivateDataTest.thePlaceIsLeftOutUnlessTheUserWantsIt`, `.eachFactCanBeLeftOut`, `.whatAFileTypeCannotStoreIsSaid`, `.aVideoThatTellsNothingShowsNoSwitches` |
 | Nothing else leaks: with everything left out, no word of the original's facts is anywhere in the bytes of the new file, also not from tracks, data tracks or attached files | `extras_test` with `described.mp4`, `.mov` and `.mkv`, in every file type, copied and re-encoded |
 | Subtitles that tell the place, as drones and dashboard cameras write them, count as a place | `SubtitleTest.thePlaceInSubtitlesIsPrivateToo`, `SubtitlesTest.aPlaceInTheTextIsLeftOutWithThePlace`, `extras_test` with five ways to write it |
-| (P) Android plays such files and finds the place only if the user kept it | `OutputsTest.whatFilesSayAboutThemselves`. Not done yet |
+| (P) Android plays such files and finds the place only if the user kept it | `OutputsTest.whatFilesSayAboutThemselves`: pass, in MP4, MOV and MKV |
 | **B8** GIF and animated WebP show the right frame at every moment of the part, with the chosen size, frame rate and number of repeats, also from videos with changing frame lengths | `animation_test`, 124 of 124 clips. FFmpeg reads each file again and compares the numbers in the pictures |
 | The expected size is close to the real one | `animation_test`: 0.96 to 1.03 times the real size |
 | The settings, the hint for parts over 10 seconds, the warning for HDR, and the file in Pictures | `MoreExportsTest`, 5 tests |
 | A contact sheet has exact frames in a grid, spread over the whole part, with their times | `MoreExportsTest`, which reads the numbers in the pictures |
-| (P) Android plays both and repeats them as often as chosen | `AnimationTest.androidPlaysThem`. Not done yet |
+| (P) Android plays both and repeats them as often as chosen | `AnimationTest.androidPlaysThem`: pass. A part of 2 seconds takes about 1 second |
+
+## Part C
+
+| Requirement | Test and result |
+|---|---|
+| **C1** The file is as the settings say: encoder, quality or bitrate, speed, size and keyframes | `encoder_test`, 34 parts with x264, x265, SVT-AV1 and libvpx; `EncoderTest.theFileIsAsTheSettingsSay` in the app |
+| Settings can be kept for every video, belong to the edit otherwise, and are saved in projects | `EncoderTest.settingsCanBeKeptForEveryVideo`, `.aProjectKeepsItsSettings`, `ProjectTest` |
+| What does not go together is said, and can be changed at the same place | `EncoderTest.whatDoesNotGoTogetherIsSaidAndCanBeChanged` |
+| **C2** (P) Each encoder in each file type that can hold its codec, also with a smaller picture: codec, size, every frame, and keyframes at least as often as chosen. The phone's own decoder shows the same frames | `EncoderTest.everyEncoderInEveryFileType` on the phone. The first run found that the phone's encoders made only one keyframe ([bug 24](../BUGS_FIXED.md)) |
+| (P) 10 bits and HDR are kept, or the app says before that they are not | `EncoderTest.deepColors` on the phone, with HDR10 and with 10-bit HEVC |
+| Only encoders that the phone has are offered. AV1 and VP9 of a phone count only with a chip for them | `EncoderTest.onlyEncodersThatThePhoneHasAreOffered`. The test phone has none, so they are "untested" in [formats.md](formats.md) |
+| **C3** (P) The bitrate over 12 seconds is within 10 % in software and 15 % with the phone's encoders | `EncoderTest.theBitrateIsMet` on the phone: 6.2 % or less in software, 1.1 % or less with the phone's. Its H.264 encoder makes no less than 2 Mbit/s at 1080p, and the app says so before |
+| **C4** Two passes; their notes are gone after success, failure and cancelling, and when the app starts again | `encoder_test`, `EncoderTest.theFileIsAsTheSettingsSay`, `.notesFromAnExportThatWasKilledAreDeleted` |
+| **C7** Size of the FFmpeg libraries | 24.5 MB, below the 25 MB of the brief. The four encoders add 13 MB |
+| An encoder that needs more memory than is free is not started without a question | `EncoderTest.anEncoderThatNeedsTooMuchMemoryIsNotStartedWithoutAsking`, `FormatTest.encodersThatNeedMuchMemory` |

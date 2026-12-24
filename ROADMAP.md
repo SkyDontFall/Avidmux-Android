@@ -658,6 +658,11 @@ and the main app works and says what is wrong without the add-on, with an old ve
 **Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
 [release on GitHub](#after-the-phase-check-the-release-on-github), for the main app and the add-on.
 
+## Idea: a small version for very basic use (not decided)
+
+The user wants to be able to make a stripped-down app later. [docs/basic-version.md](docs/basic-version.md) lists what each library does, its size,
+what is lost without it, and where to start in the code. Update it when a phase adds a library.
+
 ## Not planned
 
 Not possible or not allowed on Android:

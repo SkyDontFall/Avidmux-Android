@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -57,23 +58,27 @@ import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Extras
 import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.MovedCut
+import app.avidmuxport.engine.NewPicture
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Sound
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
+import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.storesChapters
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Exports the marked part, or everything if nothing is marked. */
+/** Exports the marked part, or everything if nothing is marked. [usual] is how videos are encoded that say nothing about it. */
 @Composable
 fun ExportSheet(
     state: EditorState,
     draft: Draft,
+    usual: VideoSettings,
     onChoose: (ExportChoices) -> Unit,
+    onUsual: (VideoSettings) -> Unit,
     onExport: (Edit, Container) -> Unit,
     onSave: (ExportJob) -> Unit,
     onGoTo: (Int) -> Unit,
@@ -112,18 +117,20 @@ fun ExportSheet(
             state.export.chapters && container.storesChapters, container.storesChapters,
         ) { onChoose(state.export.copy(chapters = it)) }
         SubtitlePlan(draft, segments, container, state.export.leaveOut)
+        val video = state.export.video ?: usual
         CopyChoice(state, draft, segments, main, container, look, { edit, plan -> onExport(edit.copy(extras = extras(plan)), container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
             draft = draft,
-            edit = remember(draft, look) {
-                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look)
+            edit = remember(draft, look, video) {
+                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video)
             },
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
             onExport = { onExport(it.copy(extras = extras()), container) },
+            settings = { EncoderSettings(video, usual, info, { onChoose(state.export.copy(video = it)) }, onUsual) },
         ) {
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
@@ -366,16 +373,21 @@ private fun rawLimits(segments: List<Segment>): String {
 }
 
 /** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
-private class Reencoding(val codec: String, val problem: String?, val warnings: List<String>)
+private class Reencoding(val picture: NewPicture, val problem: String?, val warnings: List<String>)
 
 @Composable
 private fun ReencodeChoice(
     title: String, about: String, draft: Draft, edit: Edit, container: Container, wanted: Sound, onSound: (Sound) -> Unit,
-    onExport: (Edit) -> Unit, details: @Composable () -> Unit,
+    onExport: (Edit) -> Unit, settings: @Composable () -> Unit, details: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
     val plan by produceState<Reencoding?>(null, edit, container) {
         value = withContext(Dispatchers.Default) {
-            Reencoding(Exporter.reencodedAs(edit.main, container), Exporter.encodeProblem(container), Exporter.reencodeWarnings(edit, container))
+            val picture = Exporter.newPicture(edit, container)
+            Reencoding(
+                picture, Exporter.encodeProblem(edit, container),
+                Exporter.reencodeWarnings(edit, container) + listOfNotNull(memoryWarning(edit.video.encoder, picture, freeMemory(context))),
+            )
         }
     }
     /** What happens to the sound if as much as possible is kept, or why it cannot be read. */
@@ -395,12 +407,14 @@ private fun ReencodeChoice(
     val export = { onExport(edit.copy(sound = wanted)) }
     Choice(
         title = title,
-        description = "$about Re-encodes the picture" + plan?.takeIf { it.problem == null }?.let { " to ${codecLabel(it.codec)}" }.orEmpty() +
-            ", which takes longer and loses a little quality.",
+        description = "$about Re-encodes the picture" +
+            plan?.takeIf { it.problem == null }?.picture?.run { " to ${codecLabel(codec)}, $width×$height" }.orEmpty() +
+            ", which takes longer and loses some quality.",
         problem = plan?.problem ?: kept?.exceptionOrNull()?.message,
         ready = plan != null && kept != null,
         button = "Re-encode and export",
         onClick = { if (warnings.isEmpty()) export() else asking = true },
+        settings = { if (Exporter.encodeProblem(container) == null) settings() },
     ) {
         details()
         kept?.getOrNull()?.let { sound ->
@@ -415,7 +429,7 @@ private fun ReencodeChoice(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        plan?.let { AndroidWarning(container, it.codec, if (untouched && wanted == Sound.Converted) emptyList() else kept?.getOrNull().orEmpty()) }
+        plan?.let { AndroidWarning(container, it.picture.codec, if (untouched && wanted == Sound.Converted) emptyList() else kept?.getOrNull().orEmpty()) }
         warnings.forEach { Warning(it) }
     }
     if (asking) Question(
@@ -442,12 +456,14 @@ val VideoInfo.jpegLoss: String?
 @Composable
 fun Choice(
     title: String, description: String, problem: String?, button: String, onClick: () -> Unit,
-    ready: Boolean = true, exports: Boolean = true, details: @Composable () -> Unit,
+    ready: Boolean = true, exports: Boolean = true, settings: @Composable () -> Unit = {}, details: @Composable () -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = MaterialTheme.typography.bodyMedium)
+            // They may be what solves the problem.
+            settings()
             if (problem == null) details()
             else Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             val colors = if (exports) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()

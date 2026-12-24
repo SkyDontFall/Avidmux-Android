@@ -57,7 +57,7 @@ private val components = listOf(
     Component(
         "FFmpeg 9.1",
         "Reads, decodes and writes the files. Used under the GNU General Public License, version 3 or later, with " +
-            "two small changes. Those and the build script are in this app's source, under engine/ffmpeg.",
+            "a few small changes. Those and the build script are in this app's source, under engine/ffmpeg.",
         "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "FFmpeg-notice", "GPL-3.0",
     ),
     Component(
@@ -71,6 +71,22 @@ private val components = listOf(
     Component(
         "libwebp 1.6.0", "Encodes WebP pictures. BSD 3-clause license, with a patent grant.",
         "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz", "libwebp-license",
+    ),
+    Component(
+        "x264", "Encodes H.264 video. Copyright © 2003–2025 x264 project. Used under the GNU General Public License, version 3 or later.",
+        "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.gz", "GPL-3.0",
+    ),
+    Component(
+        "x265 4.2", "Encodes HEVC video. Copyright © 2013–2025 MulticoreWare, Inc. Used under the GNU General Public License, version 3 or later.",
+        "https://bitbucket.org/multicoreware/x265_git/downloads/x265_4.2.tar.gz", "GPL-3.0",
+    ),
+    Component(
+        "SVT-AV1 4.3.0", "Encodes AV1 video. BSD 3-clause Clear license, with the patent license of the Alliance for Open Media.",
+        "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.gz", "SVT-AV1-license",
+    ),
+    Component(
+        "libvpx 1.17.0", "Encodes VP9 video. BSD 3-clause license, with a patent grant.",
+        "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz", "libvpx-license",
     ),
     Component(
         "LAME 4.1",

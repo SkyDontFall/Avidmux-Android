@@ -256,6 +256,28 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** TS files do not name such sound. FFmpeg finds it out by trying its readers for DTS and TrueHD, which this build did not have.
 - **Test:** `sound_test` (`empty_track`), `CopyTest.losslessTrimKeepsPacketsAndFrames` with `mpeg2_dts.ts` (P, failed before the fix)
 
+### 23. The last frame of a VP9 video in MP4 can get a wrong length
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** Every frame has the time and the length that the file states (`BUILD_PROMPT.md`, B1).
+- **Steps:** Open an MP4 file with VP9 video whose last frame is shown longer or shorter than the others.
+- **Expected:** The last frame is as long as the file says.
+- **Actual:** It was as long as a usual frame, so the video could end too early or too late.
+- **Cause:** FFmpeg reads the packets of VP8, VP9, MPEG-1 and VC-1 with a parser that throws away the lengths, and guesses them again.
+  The length of the last frame now comes from the length of the track.
+- **Test:** `encoder_test` (`vpx_frames` failed before the fix)
+
+### 24. A re-encoded video can be cut without re-encoding only at its start
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** The file has a keyframe at least as often as chosen (`BUILD_PROMPT.md`, C1), every 2 seconds if nothing is chosen.
+- **Steps:** Export a video of 10 seconds frame-exact on a phone. Open the result and look for places for a cut without re-encoding.
+- **Expected:** There is one every 2 seconds.
+- **Actual:** On the test phone, only the start was one. Players could also only jump there, and had to decode everything after it.
+- **Cause:** FFmpeg encodes a trial picture when it opens the phone's encoder, and flushes the encoder after it. After a flush, the test phone's
+  encoders make no more keyframes where a decoder can start. The encoder is now stopped and started again instead (`0003-mediacodecenc-keep-keyframes.patch`).
+- **Test:** `EncoderTest.everyEncoderInEveryFileType` (P, failed before the fix)
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

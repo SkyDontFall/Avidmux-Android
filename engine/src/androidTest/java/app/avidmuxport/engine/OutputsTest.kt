@@ -108,7 +108,7 @@ class OutputsTest {
                         StillDecoder(this).use { d -> frames.map { d.render(it, 640).turnedBack(rotation).barcode() } }
                     val want = source.codesUpright(range)
                     if (c.isRaw) return@attempt raw(edit, c) { file ->
-                        val codec = Exporter.reencodedAs(source, c)
+                        val codec = Exporter.newPicture(edit, c).codec
                         assertEquals("frames", want, phoneDecodesRaw(file, codec, rotation))
                         codec
                     }
@@ -119,7 +119,7 @@ class OutputsTest {
                         sync = checkBeeps(name, segments, beepsIn(out.sound(0), RATE), 0.005)
                         assertEquals("found", c.androidFinds(out.info.codec), mime(out.info.codec) in phoneTracks(file))
                     }
-                    "${Exporter.reencodedAs(source, c)}, sound off by %.1f ms".format(sync * 1000)
+                    "${Exporter.newPicture(edit, c).codec}, sound off by %.1f ms".format(sync * 1000)
                 }
             }
         }
@@ -161,12 +161,14 @@ class OutputsTest {
                     assertEquals("the phone's decoder", want, phoneCodes(file))
                     assertEquals("subtitles", source.info.subtitles.size, out.info.subtitles.size)
                     assertEquals("chapters", listOf("One", "Two"), out.info.chapters.map { it.name })
-                    assertEquals("place", if (told) 1 else 0, out.info.tagsOf(Fact.Place).size)
+                    // Only MKV files hold all that others say about it.
+                    assertEquals("place", if (!told) 0 else if (c == Container.Mkv) source.info.tagsOf(Fact.Place).size else 1, out.info.tagsOf(Fact.Place).size)
                     MediaMetadataRetriever().use {
                         it.setDataSource(file.path)
                         // Android looks for a place in MP4 and MOV files only.
                         val place = it.extractMetadata(METADATA_KEY_LOCATION)
-                        assertEquals("place as Android sees it", if (told && c != Container.Mkv) "+12.9716+077.5946/" else null, place)
+                        // MP4 files need a text of a certain length, so there can be zeros at its end.
+                        assertEquals("place as Android sees it", if (told && c != Container.Mkv) "+12.9716+077.5946/" else null, place?.replace(Regex("0*/$"), "/"))
                     }
                 }
                 "right"

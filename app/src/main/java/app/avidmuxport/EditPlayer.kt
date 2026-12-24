@@ -11,8 +11,15 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.audio.AudioOutput
+import androidx.media3.exoplayer.audio.AudioOutputProvider
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioOutput
+import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.FilteringMediaSource
 import androidx.media3.exoplayer.source.MediaSource
@@ -43,7 +50,7 @@ class EditPlayer(context: Context, private val listener: Listener) {
     private var sound: PlayedSound? = null
     private val pictures = DefaultMediaSourceFactory(context)
 
-    val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
+    val player: ExoPlayer = ExoPlayer.Builder(context, WithShortSounds(context)).build().apply {
         setSeekParameters(SeekParameters.EXACT)
         addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -145,4 +152,41 @@ class EditPlayer(context: Context, private val listener: Listener) {
     }
 
     fun release() = player.release()
+}
+
+/** ExoPlayer's usual parts, with [StopAfterPlay] around the sound output. */
+@OptIn(UnstableApi::class)
+private class WithShortSounds(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+            .setAudioOutputProvider(object : ForwardingAudioOutputProvider(AudioTrackAudioOutputProvider.Builder(context).build()) {
+                override fun getAudioOutput(config: AudioOutputProvider.OutputConfig) = StopAfterPlay(super.getAudioOutput(config))
+            })
+            .build()
+}
+
+/**
+ * Before it starts, ExoPlayer fills the buffer of the sound output, which holds half a second. If that is all there is, it calls [stop],
+ * "play the rest and stop", before [play]. Media3 1.11.2 then never starts the output, and nothing is heard. So this stop waits for the start.
+ */
+@OptIn(UnstableApi::class)
+class StopAfterPlay(output: AudioOutput) : ForwardingAudioOutput(output) {
+    private var playing = false
+    private var stopWaits = false
+
+    override fun play() {
+        super.play()
+        playing = true
+        if (stopWaits) super.stop()
+        stopWaits = false
+    }
+
+    override fun pause() {
+        super.pause()
+        playing = false
+    }
+
+    override fun stop() = if (playing) super.stop() else stopWaits = true
 }

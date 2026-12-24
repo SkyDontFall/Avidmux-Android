@@ -127,17 +127,24 @@ desktop. **Status: in work, started 24 December 2026.**
 
 ## Part D
 
-Measured first, with whole exports through the phone's HEVC encoder, off the charger. Energy is what was used above an idle
-phone; each number is the mean of two runs. The phone's pictures were not brought into software's layout yet.
+Measured with whole exports through the phone's HEVC encoder at 12 Mbit/s, off the charger and with the screen off, on the test phone and on a
+newer, faster one, both with Android 17. The videos have the bit rates of a phone's camera. Each number is the mean of two runs, in the order
+software, phone, phone, software. Energy is all that the phone used, per frame.
 
-| Clip | Software | The phone's decoder |
+| Video | The test phone: software → the phone's decoder | The newer phone |
 |---|---|---|
-| H.264, 1080p | 92 frames/s, 0.026 J per frame | 48 frames/s, 0.012 J per frame |
-| H.264, 4K | 31 frames/s, 0.115 J per frame | 21 frames/s, 0.042 J per frame |
-| HEVC, 4K | 31 frames/s, 0.158 J per frame | 30 frames/s, 0.035 J per frame |
-| VP9, 4K | 36 frames/s, 0.109 J per frame | 27 frames/s, 0.039 J per frame |
+| H.264, 1080p, 17 Mbit/s | 0.026 → 0.013 J (50 % less); 102 → 67 frames/s | 0.025 → 0.013 J (48 % less); 115 → 115 frames/s |
+| H.264, 4K, 48 Mbit/s | 0.111 → 0.039 J (65 % less); 42 → 35 frames/s | 0.096 → 0.042 J (56 % less); 45 → 48 frames/s |
+| HEVC, 4K, 40 Mbit/s | 0.166 → 0.038 J (77 % less); 30 → 37 frames/s | 0.140 → 0.054 J (61 % less); 37 → 50 frames/s |
+| HEVC 10-bit, 4K, 40 Mbit/s | 0.233 → 0.051 J (78 % less); 21 → 31 frames/s | 0.229 → 0.106 J (54 % less); 19 → 29 frames/s |
+| VP9, 4K, 37 Mbit/s | 0.112 → 0.043 J (61 % less); 35 → 32 frames/s | 0.110 → 0.054 J (51 % less); 38 → 42 frames/s |
+| AV1, 4K, 19 Mbit/s | has no chip for it | 0.062 → 0.035 J (44 % less); 54 → 68 frames/s |
 
-It is not faster, but needs 54 to 78 % less energy, so it is offered.
+The phone's decoder needs 44 to 78 % less. On the test phone it is slower than software for H.264 and VP9, everywhere else as fast or faster. So it is offered.
+
+- **The first version saved much less.** It brought every picture into the layout of software and then back into that of the phone's encoder. On the test phone, HEVC in 4K
+  needed 0.065 J per frame instead of 0.038, HEVC with 10 bits 0.137 instead of 0.051. Now a picture that keeps its size, bits and colors goes to the encoder without a copy.
+- **It saves less with much higher bit rates.** With H.264 of 137 Mbit/s in 4K it needs 39 % less on the test phone and 36 % less on the newer one, and is about a quarter slower than software on both.
 
 | Requirement | Test and result |
 |---|---|
@@ -145,6 +152,8 @@ It is not faster, but needs 54 to 78 % less energy, so it is offered.
 | Without a decoder for codec, profile, size and bit depth, the phone's is unavailable, with the reason. Who chose it reads that software is used | `DecoderTest.theReasonIsSaidWhereThePhoneCannotDecode` |
 | A forced failure leaves no file and offers software for this export only | `DecoderTest.aDecoderThatFailsLeavesNoFileAndSoftwareIsOffered` |
 | A forced difference is caught before the export, and the decoder is not used again | `DecoderTest.aDecoderThatShowsSomethingWrongIsNotUsedAgain` |
-| (P) Both choices give the same pictures for each codec and bit depth that the test phone decodes in hardware | `HardwareDecodingTest.everyKindGivesTheSamePictures` on the phone: 65 clips with H.264, HEVC and VP9, the last two also with 10 bits. 48 frames of each are the same in every sample, and so are whole exports with the parts in another order. Without `0004` in [patches](../engine/ffmpeg/patches), 10 bits became 8 |
+| (P) Both choices give the same pictures for each codec and bit depth that the test phone decodes in hardware | `HardwareDecodingTest.everyKindGivesTheSamePictures` on both phones: 65 clips with H.264, HEVC and VP9, the last two also with 10 bits, and on the newer phone 6 more with AV1, 8 and 10 bits. 48 frames of each are the same in every sample, and so are whole exports with the parts in another order. Without `0004` in [patches](../engine/ffmpeg/patches), 10 bits became 8 |
+| Every way from the phone's layout to an encoder gives the same file: as it is, in planes, with fewer bits, smaller, between black bars | `decoder_test`: 115 videos, 9 more have pictures that phones do not decode |
+| (P) The same with the phone's encoder | `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile` on both phones |
 | (P) A failure and one wrong sample are noticed on the phone too | `HardwareDecodingTest.whatGoesWrongIsNoticed` |
-| (P) What the test phone does not decode in hardware | AV1, MPEG-2, MPEG-4 and H.264 with 10 bits |
+| (P) What the phones do not decode in hardware | MPEG-2, MPEG-4 and H.264 with 10 bits; the test phone also not AV1 |

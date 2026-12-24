@@ -6,7 +6,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos whose pictures do not fit together are refused with the reason. If only the sound differs, the picture is still copied and the sound converted.
 - **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
 - **Choose the encoder.** The phone's own encoders are fast. x264, x265, SVT-AV1 and libvpx (VP9) are in the app as well; they are slower and make better pictures from the same number of bits. Set the quality, a bitrate or how large the file may get, the size of the picture, the speed and the distance of keyframes, and keep your settings for every video.
-- **Save battery.** The phone's own decoder can read the video while it is re-encoded. That needs much less energy, above all with 4K, and gives exactly the same pictures: the app compares some of them first, and stops without a file if the decoder fails. Software does it unless you choose this.
+- **Save battery.** The phone's own decoder can read the video while it is re-encoded. That needed 44 to 78 % less energy on the two phones that were measured, and gives exactly the same pictures: the app compares some of them first, and stops without a file if the decoder fails. Software does it unless you choose this.
 - **Compare.** After such an export, look at the original and the new file at the same frame, with a line to drag between them.
 - **Audio tracks.** Keep, remove, reorder or duplicate them, set languages and the default track, and add audio files (MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA or the sound of another video). Each track can be moved in time, made louder or quieter, normalized, resampled, mixed or remapped, and it is copied or converted to AAC, MP3, Opus, FLAC, AC3 or PCM, whichever the file type can hold. Playing the edit lets you hear all of that.
 - **Save only the sound** of the edit or the marked part, without re-encoding where a file type fits.
@@ -39,7 +39,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 
 ## Known limitations
 
-- Tested on one phone so far, with Android 17. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
+- Tested on one phone so far, with Android 17; the phone's decoder on two. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
 - In H.264 and HEVC, a part can follow another without re-encoding only at a keyframe after which nothing refers back to earlier frames (IDR). Files with open groups of pictures may have few or none, so that only an exact export can cut them.
 - Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it. H.264 joins in MP4 are labelled `avc1`, because Android does not read `avc3`.
 - Playing an edit is close, but not exact at the cuts. The still picture shows exactly which frame it is.
@@ -89,7 +89,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test, decoder_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest -PcheckId

@@ -28,11 +28,10 @@ class HardwareDecodingTest {
      * SVT-AV1 makes the same packets from the same pictures, so these show whether every frame is the same and in its place.
      * What x264 makes depends on how many processor cores Android gives the app at that moment.
      */
-    private fun packets(video: VideoSource, byPhone: Boolean): LongArray {
-        val edit = Edit(
-            video, shuffled(video), ExportMode.Reencode, tracks = emptyList(), phoneDecoder = byPhone,
-            video = VideoSettings(VideoEncoder.SvtAv1, quality = Quality.Highest, effort = Effort.Fast),
-        )
+    private fun packets(
+        video: VideoSource, byPhone: Boolean, settings: VideoSettings = VideoSettings(VideoEncoder.SvtAv1, quality = Quality.Highest, effort = Effort.Fast),
+    ): LongArray {
+        val edit = Edit(video, shuffled(video), ExportMode.Reencode, tracks = emptyList(), phoneDecoder = byPhone, video = settings)
         return Clips.export(edit, Container.Mp4).use { Native.videoPacketHashes(it.handle, 0, it.index.lastFrame) }
     }
 
@@ -56,6 +55,21 @@ class HardwareDecodingTest {
         kinds.forEach { (kind, count) -> println("$kind, $count clips") }
         assertEquals(emptyList<String>(), problems.sorted())
         assertTrue("nothing was compared", kinds.keys.any { "compared" in it })
+    }
+
+    /** The phone's encoder gets the pictures of the phone's decoder without any change, if they keep their size. */
+    @Test
+    fun thePhonesEncoderMakesTheSameFile() {
+        for (name in listOf("size_1920x1080.mp4", "size_hlg_1920x1080.mp4", "vp9.mp4")) Clips.open(name).use { video ->
+            if (phoneDecoder(video.info).problem != null) return@use
+            for (side in listOf(0, 180)) {
+                val settings = VideoSettings(VideoEncoder.PhoneHevc, 6_000, side = side)
+                val software = packets(video, false, settings)
+                // Not every phone's encoder needs to make the same file twice.
+                assumeTrue(software.contentEquals(packets(video, false, settings)))
+                assertTrue("$name, $side", software.contentEquals(packets(video, true, settings)))
+            }
+        }
     }
 
     @Test

@@ -118,7 +118,8 @@ def sign(folder, *password):
         sys.exit(f"Some code is not committed, so nobody could tell what is in the APKs:\n{dirty}")
     commit = read("git", "rev-parse", "HEAD").strip()
     gradle = PROJECT / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    run(gradle, ":app:assembleDebug", ":app:assembleRelease", "--console=plain", "-q", cwd=PROJECT)
+    # Without the clean, Gradle changes the old APK in place and can leave many megabytes of nothing in it.
+    run(gradle, ":app:clean", ":app:assembleDebug", ":app:assembleRelease", "--console=plain", "-q", cwd=PROJECT)
     outputs = PROJECT / "app/build/outputs"
     built = {"shipping": outputs / "apk/release/app-release-unsigned.apk", "debug": outputs / "apk/debug/app-debug.apk"}
     with tempfile.TemporaryDirectory() as temp:

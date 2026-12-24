@@ -40,25 +40,46 @@ static void copySamples(const AVFrame* f, const AVComponentDescriptor& from, AVF
     }
 }
 
-/** The same picture with its colors in planes of their own, as FFmpeg's decoders give it, or null for an unknown layout. */
-static FramePtr inPlanes(const AVFrame* f, AVPixelFormat planes) {
-    const AVPixFmtDescriptor *from = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(f->format)), *to = av_pix_fmt_desc_get(planes);
-    for (auto* d : {from, to}) if (d->nb_components != 3 || d->log2_chroma_w != 1 || d->log2_chroma_h != 1 || d->flags & (AV_PIX_FMT_FLAG_BE | AV_PIX_FMT_FLAG_RGB)) return nullptr;
-    if (av_pix_fmt_count_planes(planes) != 3 || to->comp[0].shift) return nullptr;
+/** Whether inPlanes() can bring one layout into the other without changing a sample. */
+static bool sameButForPlanes(AVPixelFormat from, AVPixelFormat planes) {
+    const AVPixFmtDescriptor *one = av_pix_fmt_desc_get(from), *to = av_pix_fmt_desc_get(planes);
+    for (auto* d : {one, to}) if (d->nb_components != 3 || d->log2_chroma_w != 1 || d->log2_chroma_h != 1 || d->flags & (AV_PIX_FMT_FLAG_BE | AV_PIX_FMT_FLAG_RGB)) return false;
+    const int size = to->comp[0].depth > 8 ? 2 : 1;
+    for (int p = 0; p < 3; p++) if (one->comp[p].step != size && one->comp[p].step != 2 * size) return false;
+    return av_pix_fmt_count_planes(planes) == 3 && !to->comp[0].shift && one->comp[0].depth == to->comp[0].depth;
+}
+
+FramePtr inPlanes(const AVFrame* f, AVPixelFormat planes) {
+    const AVPixFmtDescriptor* from = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(f->format));
     FramePtr out = newFrame();
     check(av_frame_copy_props(out.get(), f), "Video frame");
     out->format = planes, out->width = f->width, out->height = f->height;
     check(av_frame_get_buffer(out.get(), 0), "Video frame");
-    const int size = to->comp[0].depth > 8 ? 2 : 1;
+    const bool wide = av_pix_fmt_desc_get(planes)->comp[0].depth > 8;
     for (int p = 0; p < 3; p++) {
         const auto& c = from->comp[p];
         const int w = p ? (f->width + 1) / 2 : f->width, h = p ? (f->height + 1) / 2 : f->height;
-        if (c.step == size) size == 2 ? copySamples<uint16_t, 1>(f, c, out.get(), p, w, h) : copySamples<uint8_t, 1>(f, c, out.get(), p, w, h);
-        else if (c.step == 2 * size) size == 2 ? copySamples<uint16_t, 2>(f, c, out.get(), p, w, h) : copySamples<uint8_t, 2>(f, c, out.get(), p, w, h);
-        else return nullptr;
+        if (c.step == (wide ? 2 : 1)) wide ? copySamples<uint16_t, 1>(f, c, out.get(), p, w, h) : copySamples<uint8_t, 1>(f, c, out.get(), p, w, h);
+        else wide ? copySamples<uint16_t, 2>(f, c, out.get(), p, w, h) : copySamples<uint8_t, 2>(f, c, out.get(), p, w, h);
     }
     return out;
 }
+
+#ifndef __ANDROID__
+/** Lays out a picture as phones do, as FFmpeg's decoder stands in for theirs: two colors share a plane, and 10 bits are the upper ones. */
+template <typename T, int SHIFT>
+static void likePhones(FramePtr& f, AVPixelFormat format) {
+    FramePtr out = newFrame();
+    check(av_frame_copy_props(out.get(), f.get()), "Video frame");
+    out->format = format, out->width = f->width, out->height = f->height;
+    check(av_frame_get_buffer(out.get(), 0), "Video frame");
+    const auto row = [](const AVFrame* of, int p, int y) { return reinterpret_cast<T*>(of->data[p] + int64_t(y) * of->linesize[p]); };
+    for (int y = 0; y < f->height; y++) for (int x = 0; x < f->width; x++) row(out.get(), 0, y)[x] = T(row(f.get(), 0, y)[x] << SHIFT);
+    for (int y = 0; y < (f->height + 1) / 2; y++) for (int x = 0; x < (f->width + 1) / 2; x++)
+        for (int p : {1, 2}) row(out.get(), 1, y)[2 * x + p - 1] = T(row(f.get(), p, y)[x] << SHIFT);
+    f = std::move(out);
+}
+#endif
 
 FrameDecoder::FrameDecoder(const Source& source, int64_t cacheBytes, bool phones)
     : FrameDecoder(source, cacheBytes, phones ? How::Phones : How::Exact) {}
@@ -88,10 +109,7 @@ void FrameDecoder::fail(const std::string& what) const {
     throw PhoneDecoderError("The phone's " + displayName(source_.videoParams()->codec_id) + " decoder " + what);
 }
 
-/**
- * Makes the picture that the phone's decoder gave for n one like FFmpeg's: the same layout, as scaling and leaving out bits
- * would round others differently, and the colors that the file says.
- */
+/** Checks the picture that the phone's decoder gave for n against one of FFmpeg's, and gives it the colors that the file says. */
 void FrameDecoder::adopt(FramePtr& frame, int n) {
     if (n == failAt) fail("stopped at frame " + std::to_string(n) + ".");
     if (!model_) {
@@ -99,13 +117,17 @@ void FrameDecoder::adopt(FramePtr& frame, int n) {
         model_.reset(av_frame_clone(software.get(n)));
         if (!model_) throw std::bad_alloc();
     }
+#ifndef __ANDROID__
+    if (frame->format == AV_PIX_FMT_YUV420P || frame->format == AV_PIX_FMT_YUVJ420P) likePhones<uint8_t, 0>(frame, AV_PIX_FMT_NV12);
+    else if (frame->format == AV_PIX_FMT_YUV420P10) likePhones<uint16_t, 6>(frame, AV_PIX_FMT_P010);
+#endif
     if (frame->width != model_->width || frame->height != model_->height)
         fail("makes pictures of " + std::to_string(frame->width) + "×" + std::to_string(frame->height) + " instead of " +
              std::to_string(model_->width) + "×" + std::to_string(model_->height) + ".");
     if (bits(frame.get()) != bits(model_.get()))
         fail("makes pictures with " + std::to_string(bits(frame.get())) + " bits instead of " + std::to_string(bits(model_.get())) + ".");
-    if (frame->format != model_->format) frame = inPlanes(frame.get(), static_cast<AVPixelFormat>(model_->format));
-    if (!frame) fail("lays out its pictures in a way that this app does not know.");
+    if (frame->format != model_->format && !sameButForPlanes(static_cast<AVPixelFormat>(frame->format), planes()))
+        fail("lays out its pictures in a way that this app does not know.");
     frame->color_range = model_->color_range;
     frame->colorspace = model_->colorspace;
     frame->color_primaries = model_->color_primaries;
@@ -275,7 +297,9 @@ std::string phoneDecoderDifference(const std::vector<Segment>& segments, const P
         FrameDecoder phones(*source, 1, true), software(*source, 1);
         for (int n = start; n < std::min(start + LENGTH, source->frameCount()); n++) {
             report(progress, std::min(1.0, done++ / double(LENGTH * starts.size())));
-            const AVFrame *one = phones.get(n), *other = software.get(n);
+            const AVFrame *given = phones.get(n), *other = software.get(n);
+            const FramePtr planes = given->format != other->format ? inPlanes(given, static_cast<AVPixelFormat>(other->format)) : nullptr;
+            const AVFrame* one = planes ? planes.get() : given;
             const bool exact = isExact(source->videoParams()->codec_id);
             if (bits(one) > 8 ? !looksSame<uint16_t>(one, other, exact) : !looksSame<uint8_t>(one, other, exact))
                 return "The phone's " + displayName(source->videoParams()->codec_id) + " decoder shows frame " + std::to_string(n) + " differently than it should be.";

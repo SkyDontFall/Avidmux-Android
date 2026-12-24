@@ -21,8 +21,10 @@ public:
      */
     static std::unique_ptr<FrameDecoder> rough(const Source& source);
 
-    /** Returns exactly frame n. The pointer stays valid until the next call. */
+    /** Returns exactly frame n. The pointer stays valid until the next call. The phone's decoder may use another layout, see planes(). */
     const AVFrame* get(int n);
+    /** The layout in which FFmpeg's decoder gives these pictures, or none if get() has not used the phone's yet. */
+    AVPixelFormat planes() const { return model_ ? static_cast<AVPixelFormat>(model_->format) : AV_PIX_FMT_NONE; }
     int errors() const { return errors_; }
 
 private:
@@ -47,6 +49,9 @@ private:
     const How how_;
     FramePtr model_;  // a frame that FFmpeg decoded, for what the phone's decoder does not say or says differently
 };
+
+/** The same samples with each color in a plane of its own, as FFmpeg's decoders give them. */
+FramePtr inPlanes(const AVFrame* f, AVPixelFormat planes);
 
 /**
  * Compares both decoders for each video of the segments: 24 frames from the first keyframe that is needed, and 24 from the

@@ -51,6 +51,17 @@ FramePtr allocate(AVPixelFormat format, int w, int h) {
     return f;
 }
 
+/** The same picture without a copy, and without what the decoder says about it, such as the kind of frame it was. */
+FramePtr share(const AVFrame* f) {
+    FramePtr out = newFrame();
+    out->format = f->format, out->width = f->width, out->height = f->height;
+    for (int i = 0; i < AV_NUM_DATA_POINTERS; i++) {
+        out->data[i] = f->data[i], out->linesize[i] = f->linesize[i];
+        if (f->buf[i] && !(out->buf[i] = av_buffer_ref(f->buf[i]))) throw std::bad_alloc();
+    }
+    return out;
+}
+
 template <typename T>
 T* row(const AVFrame* f, int plane, int y) {
     return reinterpret_cast<T*>(f->data[plane] + int64_t(y) * f->linesize[plane]);
@@ -99,10 +110,17 @@ public:
     Fitter(const Canvas& canvas, const Source& own, bool isMain, AVPixelFormat format)
         : canvas_(canvas), own_(own), isMain_(isMain), to_(format), tenBit_(format == AV_PIX_FMT_P010 || format == AV_PIX_FMT_YUV420P10) {}
 
-    FramePtr fit(const AVFrame* f, AVColorSpace matrix, bool fullRange) {
-        FramePtr out = allocate(to_, canvas_.width, canvas_.height);
+    /** layout is that of FFmpeg's decoder if the picture may have another one, see FrameDecoder::planes(). */
+    FramePtr fit(const AVFrame* f, AVPixelFormat layout, AVColorSpace matrix, bool fullRange) {
         // Turn needed to bring the picture into the stored orientation of the output.
         const int turn = (own_.rotation() - canvas_.rotation + 360) % 360;
+        const bool ready = isMain_ && !turn && f->format == to_ && f->width == canvas_.width && f->height == canvas_.height &&
+                           matrixOf(f) == matrix && isFullRange(f) == fullRange;
+        if (ready) return share(f);
+        // Scaling and leaving out bits would round the samples of another layout differently.
+        FramePtr planes;
+        if (layout != AV_PIX_FMT_NONE && f->format != layout) planes = inPlanes(f, layout), f = planes.get();
+        FramePtr out = allocate(to_, canvas_.width, canvas_.height);
         if (isMain_ && !turn) {
             scale(f, out.get(), matrix, fullRange);
             return out;
@@ -403,7 +421,8 @@ private:
             const int64_t start = src.frame(s.first).pts, begin = clock;
             Fitter fitter(canvas_, src, &src == &main_, format);
             for (int n = s.first; n <= s.last; n++) {
-                const FramePtr f = fitter.fit(decoder.get(n), matrix_, fullRange_);
+                const AVFrame* decoded = decoder.get(n);
+                const FramePtr f = fitter.fit(decoded, decoder.planes(), matrix_, fullRange_);
                 f->pts = begin + av_rescale_q(src.frame(n).pts - start, tb, timeBase_);
                 clock = begin + av_rescale_q(src.frameEnd(n) - start, tb, timeBase_);
                 f->duration = clock - f->pts;

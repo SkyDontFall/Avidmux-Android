@@ -23,3 +23,14 @@ desktop. **Status: in work, started 24 December 2026.**
 | **(P) Change of the signing key on the phone** | Proves nothing: the test phone also accepts an update that is signed with an unrelated key |
 | **FFmpeg, built again** with the script that writes checksums | All 6 libraries are the same byte for byte |
 | Signed with the user's key, installed over 0.3.0 | Not done yet; needs the key |
+
+## Part A
+
+| Requirement | Test and result |
+|---|---|
+| **A1** "Set start" at frame 4 and "Set end" at frame 6 mark frames 4 and 5, in either order. The zoom plays no part: both take the frame at the position line | `DraftTest.theFrameAtTheEndMarkerIsNotMarked` |
+| Markers set in the wrong order swap; "Set end" on the last frame marks up to the end | `DraftTest.markersSetInTheWrongOrderSwap`, `.atTheLastFrameTheEndMarkerGoesToTheEnd` |
+| Both markers at one place mark nothing: cut, copy, delete and "Keep only the marked part" are off, exports offer the whole edit | `DraftTest.bothMarkersAtOnePlaceMarkNothing`, `NamedMarkerTest.markersAtOnePlaceSwitchOffWhatNeedsAMarkedPart` |
+| Projects of version 1 and 2 open with the same frames marked; version 3 comes back the same; damaged ones are refused | `ProjectTest.readsAVersion1File`, `.readsAVersion2File`, `.comesBackTheSame`, `.wrongFilesAreRefused` |
+| **A2** Named markers stay with their frame when parts are deleted, kept, inserted, appended or moved, and go away with a deleted frame | `DraftTest.namedMarkersStayWithTheirFrames`, `.namedMarkersMoveWithTheirSegment` (compares the source frame of each name after every possible move) |
+| They are undo steps, count as unsaved changes, are saved in the project, and can be jumped to, renamed and removed in "Go to…" | `DraftTest.namedMarkersAreUndoSteps`, `NamedMarkerTest.namedMarkersAreListedRenamedRemovedAndSaved`, `.typingAName` |

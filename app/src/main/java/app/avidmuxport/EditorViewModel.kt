@@ -18,6 +18,7 @@ import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.History
 import app.avidmuxport.engine.Level
+import app.avidmuxport.engine.NamedMarker
 import app.avidmuxport.engine.Project
 import app.avidmuxport.engine.ProjectSound
 import app.avidmuxport.engine.ProjectSource
@@ -101,7 +102,7 @@ data class EditorState(
     }
 
     val hasUnsavedEdits: Boolean
-        get() = draft?.sameEdit(saved) == false || draft?.marked != saved?.marked
+        get() = draft?.sameEdit(saved) == false || draft?.markers != saved?.markers
 
     /** The audio tracks of the result. */
     val soundTracks: List<SoundTrack> get() = draft?.soundTracks(main!!.source).orEmpty()
@@ -485,7 +486,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Hands the edit to the player as it is now. */
     private fun playNew() = state.value.run { editPlayer.show(draft!!.timeline, main!!.source, heardTrack) }
 
-    /** Changes the timeline or the sound. [operation] returns null if it is not possible. */
+    /** Changes the timeline, the sound or the named markers. [operation] returns null if it is not possible. */
     private fun edit(operation: (Draft) -> Draft?): Boolean {
         pause()
         val history = state.value.history ?: return false
@@ -537,7 +538,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Raises or lowers this track so that its highest peak in the marked part is just below the limit. */
+    /** Raises or lowers this track so that its highest peak in the exported part is just below the limit. */
     fun normalize(track: Int) {
         pause()
         val s = state.value
@@ -547,8 +548,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         measureJob = viewModelScope.launch {
             _state.update { it.copy(measuring = 0f, message = null) }
             try {
-                val edit = draft.markedSegments.let { part ->
-                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(wanted), startUs = draft.timeline.startUs(draft.marked.first))
+                val edit = draft.exportSegments.let { part ->
+                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(wanted), startUs = draft.exportStartUs)
                 }
                 val peak = withContext(Dispatchers.Default) {
                     Exporter.measure(edit, wanted) { value ->
@@ -588,7 +589,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         edit { origin }
     }
 
-    fun copyMarked() = keepInClipboard(state.value.draft?.markedSegments.orEmpty())
+    fun copyMarked() = state.value.draft?.markedSegments.orEmpty().let { if (it.isNotEmpty()) keepInClipboard(it) }
 
     private fun keepInClipboard(parts: List<Segment>) {
         _state.update { it.copy(clipboard = parts) }
@@ -601,9 +602,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteMarked(): Boolean = edit { it.deleteMarked() }.also { done ->
-        if (!done) _state.update {
-            it.copy(message = "The whole video is marked, and at least one frame has to stay. Mark the part to remove first.")
-        }
+        if (!done && state.value.draft?.allMarked == true)
+            say("The whole video is marked, and at least one frame has to stay. Mark the part to remove first.")
     }
 
     /** Puts the clipboard in front of the current frame. */
@@ -616,6 +616,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setStart() = look { it.markStart() }
     fun setEnd() = look { it.markEnd() }
     fun markAll() = look { it.markAll() }
+
+    /** Gives the current frame this name, or another one. */
+    fun nameFrame(name: String) = edit { it.withName(name) }
+    fun rename(marker: NamedMarker, name: String) = edit { it.renamed(marker, name) }
+    fun removeName(marker: NamedMarker) = edit { it.withoutName(marker) }
 
     // Moving around
 

@@ -23,3 +23,6 @@ class FakeFootage(
         )
     }
 }
+
+/** With exactly these frames marked. */
+fun Draft.mark(frames: IntRange): Draft = copy(markers = Markers(frames.first, frames.last + 1))

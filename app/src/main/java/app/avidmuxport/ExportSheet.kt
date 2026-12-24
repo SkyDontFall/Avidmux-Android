@@ -61,7 +61,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Exports the marked part. */
+/** Exports the marked part, or everything if nothing is marked. */
 @Composable
 fun ExportSheet(
     state: EditorState,
@@ -72,15 +72,14 @@ fun ExportSheet(
     onGoTo: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val marked = draft.marked
-    val segments = remember(draft) { draft.markedSegments }
+    val exported = draft.exportFrames
+    val segments = remember(draft) { draft.exportSegments }
     val main = remember(draft) { state.mainOf(segments) }
     val info = main.source.info
     val container = state.export.container ?: Container.defaultFor(info)
-    val startUs = draft.timeline.startUs(marked.first)
     OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
         Text(
-            (if (draft.allMarked) "The whole edit" else "The marked part, frames ${marked.first}–${marked.last}") +
+            draft.exportText + (if (exported == draft.timeline.all) "" else ", frames ${exported.first}–${exported.last}") +
                 ": ${formatTime(segments.sumOf { it.durationUs })}" +
                 if (segments.size > 1) " in ${segments.size} segments" else "",
         )
@@ -89,7 +88,7 @@ fun ExportSheet(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
             draft = draft,
-            edit = remember(draft) { Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = startUs) },
+            edit = remember(draft) { Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs) },
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
@@ -105,17 +104,17 @@ fun ExportSheet(
                 )
             }
         }
-        val count = marked.count()
+        val count = exported.count()
         var format by remember { mutableStateOf(PictureFormat.Png) }
         val sizes = segments.map { it.source.info.pictureSize(format) }.distinct()
         Choice(
             title = "Pictures",
-            description = "Saves every marked frame as a picture, " +
+            description = "Saves every ${if (exported == draft.timeline.all) "" else "marked "}frame as a picture, " +
                 (sizes.singleOrNull() ?: "each in the size of its video") + ".",
-            problem = ("$count frames are marked. Pictures can be saved for up to $MAX_PICTURES frames at a " +
+            problem = ("There are $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onPictures(marked, format) },
+            onClick = { onPictures(exported, format) },
         ) {
             Chips(PictureFormat.entries, format, { it.label }) { format = it }
             when {
@@ -129,6 +128,9 @@ fun ExportSheet(
     }
 }
 
+/** What an export of this edit holds. */
+val Draft.exportText: String get() = if (exportFrames == timeline.all) "The whole edit" else "The marked part"
+
 /** [problem] says why the picture cannot be copied. */
 private class CopyCheck(val problem: String?, val risky: Boolean, val sound: List<PlannedTrack>)
 
@@ -139,7 +141,7 @@ private fun CopyChoice(
 ) {
     val plan = remember(segments) { CopyPlan.of(segments) }
     val edit = remember(draft, plan) {
-        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.timeline.startUs(draft.marked.first))) }
+        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.exportStartUs)) }
     }
     val check by produceState<CopyCheck?>(null, edit, container) {
         value = null
@@ -179,7 +181,7 @@ private fun CopyChoice(
             val shown = remember(segments) { Timeline.of(segments) }
             for (move in moves) {
                 val range = shown.framesOf(move.segment)
-                MovedCutRow(move, segments, draft.timeline, draft.marked.first + if (move.isEnd) range.last else range.first, onGoTo)
+                MovedCutRow(move, segments, draft.timeline, draft.exportFrames.first + if (move.isEnd) range.last else range.first, onGoTo)
             }
             if (plan.vanished > 0) Warning(
                 (if (plan.vanished == 1) "One cut" else "${plan.vanished} cuts") +

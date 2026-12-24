@@ -233,11 +233,11 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
             if (level is Level.Normalized) change { it.copy(level = Level.None) } else onNormalize()
         }, { Text("Normalize") })
         if (level is Level.Normalized) {
-            val stale = track.needsMeasuring(draft.markedSegments)
+            val stale = track.needsMeasuring(draft.exportSegments)
             if (stale) TextButton(onNormalize) { Text("Measure again") }
         }
     }
-    if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.markedSegments)))
+    if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.exportSegments)))
 
     val codec = track.encoding?.codec
     val many = source != null && source.channels > 6
@@ -416,12 +416,12 @@ fun PlannedTrack.text(number: Int?): String =
     (number?.let { "Track ${it + 1}, ${Languages.nameOf(track.language)}: " } ?: "") +
         (format?.let { "converted to ${it.label}." } ?: "copied (${source?.label}).") + reason?.let { " $it" }.orEmpty()
 
-/** Asks before saving one track of the marked part as an audio file. */
+/** Asks before saving one track of the exported part as an audio file. */
 @Composable
 private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave: (Edit, SoundContainer) -> Unit, onDismiss: () -> Unit) {
-    val segments: List<Segment> = remember(draft) { draft.markedSegments }
+    val segments: List<Segment> = remember(draft) { draft.exportSegments }
     val edit = remember(draft) {
-        Edit(state.mainOf(segments).source, segments, ExportMode.Copy, tracks = state.soundTracks, startUs = draft.timeline.startUs(draft.marked.first))
+        Edit(state.mainOf(segments).source, segments, ExportMode.Copy, tracks = state.soundTracks, startUs = draft.exportStartUs)
     }
     val plan by produceState<Result<Pair<PlannedTrack, SoundContainer>>?>(null, edit) {
         value = withContext(Dispatchers.IO) {
@@ -438,7 +438,7 @@ private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave:
         title = { Text("Save track ${track + 1} as audio file") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text((if (draft.allMarked) "The whole edit" else "The marked part") + ", ${formatTime(edit.durationUs)}, to Music/AvidmuxPort.")
+                Text(draft.exportText + ", ${formatTime(edit.durationUs)}, to Music/AvidmuxPort.")
                 plan?.exceptionOrNull()?.let { Text(it.message!!, color = MaterialTheme.colorScheme.error) }
                 if (planned != null) Text("${file!!.label} file, ${planned.text(null)}")
                 if (file?.opensInAndroid == false) Text(

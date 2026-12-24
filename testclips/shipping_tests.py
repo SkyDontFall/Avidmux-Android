@@ -210,7 +210,7 @@ def edit():
 
 
 KEPT = [*range(0, 20), *range(40, 150)]
-END = 39  # the frame at the end marker belongs to the marked part
+END = 40  # the frame at the end marker is not part of the marked part
 
 
 def exports(temp):

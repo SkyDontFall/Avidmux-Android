@@ -41,6 +41,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -72,8 +73,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -328,8 +331,11 @@ private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
     TimelineView(draft, state.videos.keys, zoom, model::goTo)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "Marked: " + (if (draft.allMarked) "everything" else "frames ${draft.marked.first}–${draft.marked.last}") +
-                ", " + formatTime(timeline.endUs(draft.marked.last) - timeline.startUs(draft.marked.first)),
+            "Marked: " + when {
+                draft.markers.isEmpty -> "nothing"
+                draft.allMarked -> "everything, "
+                else -> draft.markers.frames.run { if (first == last) "frame $first, " else "frames $first–$last, " }
+            } + if (draft.markers.isEmpty) "" else formatTime(timeline.markerUs(draft.markers.end) - timeline.markerUs(draft.markers.start)),
             Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val now = timeline.startUs(frame).toDouble()
@@ -379,6 +385,8 @@ private fun Editing(state: EditorState, draft: Draft, model: EditorViewModel) {
 private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier) {
     var menu by remember { mutableStateOf(false) }
     var typing by rememberSaveable { mutableStateOf(false) }
+    /** The frame that is getting a name. */
+    var naming by rememberSaveable { mutableStateOf<Int?>(null) }
     val timeline = draft.timeline
     val frame = draft.frame
     Box(modifier) {
@@ -392,8 +400,8 @@ private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier)
             DropdownMenuItem(text = { Text("Time…") }, onClick = { menu = false; typing = true })
             item("First frame", 0)
             item("Last frame", timeline.lastFrame)
-            item("Start marker", draft.marked.first)
-            item("End marker", draft.marked.last)
+            item("Start marker", draft.markers.start.coerceAtMost(timeline.lastFrame))
+            item("End marker", draft.markers.end.coerceAtMost(timeline.lastFrame))
             item("Previous cut", timeline.cutBefore(frame))
             item("Next cut", timeline.cutAfter(frame))
             DropdownMenuItem(
@@ -404,6 +412,28 @@ private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier)
                 text = { Text("Next black frame") }, enabled = frame < timeline.lastFrame,
                 onClick = { menu = false; model.findBlack(backward = false) },
             )
+            HorizontalDivider()
+            for (marker in draft.named) DropdownMenuItem(
+                text = { Text("${marker.name}, ${formatTime(timeline.startUs(marker.frame))}") },
+                onClick = { menu = false; model.goTo(marker.frame) },
+                trailingIcon = {
+                    Row {
+                        IconAction(R.drawable.ic_edit, "Rename ${marker.name}") { menu = false; naming = marker.frame }
+                        IconAction(R.drawable.ic_delete, "Remove ${marker.name}") { model.removeName(marker) }
+                    }
+                },
+            )
+            if (draft.named.none { it.frame == frame })
+                DropdownMenuItem(text = { Text("Name this frame…") }, onClick = { menu = false; model.pause(); naming = frame })
+        }
+    }
+    naming?.let { at ->
+        val marker = draft.named.find { it.frame == at }
+        TypingDialog({ naming = null }) { tight ->
+            NameEntry(marker?.name ?: draft.freeName(), marker == null, tight, { naming = null }) { name ->
+                naming = null
+                if (marker == null) model.nameFrame(name) else model.rename(marker, name)
+            }
         }
     }
     if (typing) TypingDialog({ typing = false }) { tight ->
@@ -413,26 +443,46 @@ private fun GoToButton(draft: Draft, model: EditorViewModel, modifier: Modifier)
 
 /** What is in the dialog for typing a time. */
 @Composable
-fun TimeEntry(durationUs: Long, tight: Boolean, onDismiss: () -> Unit, onTime: (Long) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val time = parseTime(text)?.takeIf { it <= durationUs }
+fun TimeEntry(durationUs: Long, tight: Boolean, onDismiss: () -> Unit, onTime: (Long) -> Unit) = TextEntry(
+    "Go to time", "Minutes:seconds" + if (tight) ", up to ${formatTime(durationUs)}" else "", "Go", tight, onDismiss, onTime,
+    help = "Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.",
+) { text -> parseTime(text)?.takeIf { it <= durationUs } }
+
+/** What is in the dialog for naming a frame. */
+@Composable
+fun NameEntry(name: String, isNew: Boolean, tight: Boolean, onDismiss: () -> Unit, onName: (String) -> Unit) = TextEntry(
+    if (isNew) "Name this frame" else "Rename", "Name", if (isNew) "Add" else "Rename", tight, onDismiss, onName, initial = name,
+) { text -> text.trim().ifEmpty { null } }
+
+/** The first of "Marker 1", "Marker 2" and so on that is not in use. */
+private fun Draft.freeName(): String = generateSequence(1) { it + 1 }.map { "Marker $it" }.first { name -> named.none { it.name == name } }
+
+/** One line to type into. [read] makes something of the text, or returns null while that is not possible. */
+@Composable
+private fun <T : Any> TextEntry(
+    title: String, label: String, action: String, tight: Boolean, onDismiss: () -> Unit, onDone: (T) -> Unit,
+    initial: String = "", help: String? = null, read: (String) -> T?,
+) {
+    // All of it is selected, so that typing replaces it.
+    var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val value = read(text.text)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val buttons = @Composable {
         TextButton(onDismiss) { Text("Cancel") }
-        TextButton({ time?.let(onTime) }, enabled = time != null) { Text("Go") }
+        TextButton({ value?.let(onDone) }, enabled = value != null) { Text(action) }
     }
     Column(Modifier.padding(horizontal = 24.dp, vertical = if (tight) 8.dp else 24.dp)) {
-        if (!tight) Text("Go to time", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
+        if (!tight) Text(title, Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Always in this place, as the keyboard would close if it moved to another one.
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, isError = text.isNotBlank() && time == null,
-                label = { Text("Minutes:seconds" + if (tight) ", up to ${formatTime(durationUs)}" else "", maxLines = 1) },
-                supportingText = if (tight) null else ({ Text("Up to ${formatTime(durationUs)}. For example 1:23.5 or 1:02:03.") }),
-                // Number keyboards of some phones have no colon.
+                text, { text = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, isError = text.text.isNotBlank() && value == null,
+                label = { Text(label, maxLines = 1) },
+                supportingText = if (tight || help == null) null else ({ Text(help) }),
+                // Number keyboards of some phones have no colon, so times use this one too.
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { time?.let(onTime) }),
+                keyboardActions = KeyboardActions(onGo = { value?.let(onDone) }),
             )
             if (tight) buttons()
         }
@@ -445,13 +495,14 @@ fun TimeEntry(durationUs: Long, tight: Boolean, onDismiss: () -> Unit, onTime: (
 private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel) {
     val history = state.history ?: return
     val pasteable = state.clipboard.isNotEmpty()
+    val marked = !draft.markers.isEmpty
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         IconAction(R.drawable.ic_undo, "Undo", history.canUndo) { model.undo() }
         IconAction(R.drawable.ic_redo, "Redo", history.canRedo) { model.redo() }
-        IconAction(R.drawable.ic_cut, "Cut marked part", !draft.allMarked) { model.cutMarked() }
-        IconAction(R.drawable.ic_copy, "Copy marked part") { model.copyMarked() }
+        IconAction(R.drawable.ic_cut, "Cut marked part", !draft.allMarked && marked) { model.cutMarked() }
+        IconAction(R.drawable.ic_copy, "Copy marked part", marked) { model.copyMarked() }
         IconAction(R.drawable.ic_paste, "Paste before this frame", pasteable) { model.paste() }
-        IconAction(R.drawable.ic_delete, "Delete marked part") { model.deleteMarked() }
+        IconAction(R.drawable.ic_delete, "Delete marked part", marked) { model.deleteMarked() }
         var more by remember { mutableStateOf(false) }
         Box {
             IconAction(R.drawable.ic_more, "More") { more = true }
@@ -459,7 +510,7 @@ private fun EditButtons(state: EditorState, draft: Draft, model: EditorViewModel
                 @Composable
                 fun item(label: String, enabled: Boolean = true, action: () -> Unit) =
                     DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { more = false; action() })
-                item("Keep only the marked part", !draft.allMarked) { model.keepMarked() }
+                item("Keep only the marked part", !draft.allMarked && marked) { model.keepMarked() }
                 item("Mark everything", !draft.allMarked) { model.markAll() }
                 item("Paste at the end", pasteable) { model.pasteAtEnd() }
                 val segment = draft.timeline.segmentAt(draft.frame)

@@ -30,6 +30,7 @@ data class Project(
     val sounds: List<ProjectSound> = emptyList(),
     /** Null while the audio tracks follow the main video. */
     val tracks: List<ProjectTrack>? = null,
+    val named: List<NamedMarker> = emptyList(),
 ) {
     init {
         require(segments.isNotEmpty()) { "no segments" }
@@ -38,7 +39,8 @@ data class Project(
             require(s.first in 0..s.last && s.last < sources[s.source].frames) { "bad segment $s" }
         }
         val frames = segments.sumOf { it.last - it.first + 1L }
-        require(markStart in 0..markEnd && markEnd < frames && position in 0..<frames) { "bad markers or position" }
+        require(markStart in 0..markEnd && markEnd <= frames && position in 0..<frames) { "bad markers or position" }
+        require(named.fit(frames)) { "bad named markers" }
         for (t in tracks.orEmpty()) require(t.sound == null || t.sound in sounds.indices) { "no sound ${t.sound}" }
     }
 
@@ -46,8 +48,8 @@ data class Project(
     fun toDraft(videos: List<Footage>, files: List<AddedSound> = emptyList()): Draft {
         require(videos.size == sources.size && videos.indices.all { videos[it].index.count == sources[it].frames })
         require(files.size == sounds.size)
-        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last) }), markStart..markEnd, position)
-        val part = draft.markedSegments
+        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last) }), Markers(markStart, markEnd), position, named = named)
+        val part = draft.exportSegments
         return draft.copy(sound = tracks?.map { t ->
             val s = t.settings
             val from = if (t.sound == null) s.from else SoundFrom.Added(files[t.sound], s.from.track)
@@ -62,7 +64,8 @@ data class Project(
         .put("version", VERSION)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
         .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last) })
-        .put("markers", JSONObject().put("first", markStart).put("last", markEnd))
+        .put("markers", JSONObject().put("start", markStart).put("end", markEnd))
+        .put("named", named.toArray { put("frame", it.frame).put("name", it.name) })
         .put("position", position)
         .put("export", JSONObject().put("container", export.container?.extension).put("sound", export.sound.id))
         .put("sounds", sounds.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("durationUs", it.durationUs) })
@@ -71,7 +74,7 @@ data class Project(
 
     companion object {
         private const val FORMAT = "avidmuxport-project"
-        private const val VERSION = 2
+        private const val VERSION = 3
 
         /** [describe] and [describeSound] give the file of each video and added sound; [main] comes first if the edit uses it. */
         fun of(
@@ -80,13 +83,13 @@ data class Project(
             describe: (Footage) -> ProjectSource,
         ): Project {
             val segments = draft.timeline.segments
-            val part = draft.markedSegments
+            val part = draft.exportSegments
             val files = draft.addedSounds
             val videos = (listOf(main) + segments.map { it.source }).distinct().filter { v -> segments.any { it.source == v } }
             return Project(
                 videos.map(describe),
                 segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last) },
-                draft.marked.first, draft.marked.last, draft.frame, export,
+                draft.markers.start, draft.markers.end, draft.frame, export,
                 files.map(describeSound),
                 draft.sound?.map { t ->
                     val level = if (t.needsMeasuring(part)) Level.Normalized() else (t.level as? Level.Normalized)?.run { Level.Normalized(Peak(measured?.db, emptyList())) } ?: t.level
@@ -94,6 +97,7 @@ data class Project(
                     // Without the file itself, so that equal projects are equal.
                     ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level))
                 },
+                draft.named,
             )
         }
 
@@ -102,20 +106,26 @@ data class Project(
             try {
                 val json = JSONObject(text)
                 if (json.optString("format") != FORMAT) throw EngineException("This is not an AvidmuxPort project.")
-                if (json.getInt("version") > VERSION)
+                val version = json.getInt("version")
+                if (version > VERSION)
                     throw EngineException("This project was saved by a newer version of the app. Update the app to open it.")
-                val markers = json.getJSONObject("markers")
+                val markers = json.getJSONObject("markers").run {
+                    if (version >= 3) Markers(getInt("start"), getInt("end"))
+                    // Up to version 2, the end marker belonged to the marked part.
+                    else (getInt("first")..getInt("last")).let { require(!it.isEmpty()); Markers(it.first, it.last + 1) }
+                }
                 val export = json.optJSONObject("export") ?: JSONObject()
                 return Project(
                     json.getJSONArray("sources").map { ProjectSource(getString("uri"), getString("name"), getLong("size"), getInt("frames")) },
                     json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last")) },
-                    markers.getInt("first"), markers.getInt("last"), json.getInt("position"),
+                    markers.start, markers.end, json.getInt("position"),
                     ExportChoices(
                         Container.entries.find { it.extension == export.optString("container") },
                         Sound.entries.find { it.id == export.optString("sound") } ?: Sound.Original,
                     ),
                     json.optJSONArray("sounds")?.map { ProjectSound(getString("uri"), getString("name"), getLong("size"), getLong("durationUs")) }.orEmpty(),
                     json.optJSONArray("tracks")?.map { readTrack() },
+                    json.optJSONArray("named")?.map { NamedMarker(getInt("frame"), getString("name")) }.orEmpty(),
                 )
             } catch (_: JSONException) {
                 throw EngineException("This project file is damaged.")

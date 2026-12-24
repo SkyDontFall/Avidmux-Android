@@ -118,7 +118,7 @@ class EditingTest : ScreenTest() {
         screen.waitForIdle()
         screen.onNodeWithText("Open the new file?").assertIsDisplayed()
         choose("Cancel")
-        assertEquals(10..20, draft.marked)
+        assertEquals(10..20, draft.markers.frames)
         model.open(listOf(host.clip("insert.mp4")))
         choose("Add to the end")
         waitFor("appended") { state.opening == null }
@@ -213,7 +213,7 @@ class EditingTest : ScreenTest() {
         goTo("Next cut")
         assertEquals(30, draft.frame)
         goTo("End marker")
-        assertEquals(99, draft.frame)
+        assertEquals("the first frame after the marked part", 100, draft.frame)
         goTo("Previous cut")
         assertEquals(30, draft.frame)
         goTo("Start marker")

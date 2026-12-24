@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,40 +17,71 @@ class DraftTest {
     private fun Draft.parts() = timeline.segments.map { "${it.source}${it.frames}" }
 
     @Test
+    fun theFrameAtTheEndMarkerIsNotMarked() {
+        for (order in listOf(
+            start.goTo(4).markStart().goTo(6).markEnd(), start.goTo(6).markEnd().goTo(4).markStart(),
+            start.goTo(6).markStart().goTo(4).markEnd(), start.goTo(4).markEnd().goTo(6).markStart(),
+        )) {
+            assertEquals(4..5, order.markers.frames)
+            assertEquals(listOf("a4..5"), order.keepMarked()!!.parts())
+            assertEquals(listOf("a0..3", "a6..99"), order.deleteMarked()!!.parts())
+        }
+    }
+
+    @Test
     fun markersMove() {
-        assertEquals(15..20, (10..20).withStart(15))
-        assertEquals(5..20, (10..20).withStart(5))
-        assertEquals(20..20, (10..20).withStart(20))
-        assertEquals(10..15, (10..20).withEnd(15))
-        assertEquals(10..30, (10..20).withEnd(30))
-        assertEquals(10..10, (10..20).withEnd(10))
+        val m = Markers(10, 20)
+        assertEquals(Markers(15, 20), m.withStart(15))
+        assertEquals(Markers(5, 20), m.withStart(5))
+        assertEquals(Markers(20, 20), m.withStart(20))
+        assertEquals(Markers(10, 15), m.withEnd(15))
+        assertEquals(Markers(10, 30), m.withEnd(30))
+        assertEquals(Markers(10, 10), m.withEnd(10))
     }
 
     @Test
     fun markersSetInTheWrongOrderSwap() {
-        assertEquals(20..35, (10..20).withStart(35))
-        assertEquals(3..10, (10..20).withEnd(3))
-        assertEquals(20..35, start.copy(marked = 10..20).goTo(35).markStart().marked)
-        assertEquals(3..10, start.copy(marked = 10..20).goTo(3).markEnd().marked)
+        assertEquals(Markers(20, 35), Markers(10, 20).withStart(35))
+        assertEquals(Markers(3, 10), Markers(10, 20).withEnd(3))
+    }
+
+    @Test
+    fun atTheLastFrameTheEndMarkerGoesToTheEnd() {
+        assertEquals(20..99, start.goTo(20).markStart().goTo(99).markEnd().markers.frames)
+        assertEquals("the last frame alone", 99..99, start.goTo(99).markStart().markEnd().markers.frames)
+        assertTrue(start.goTo(50).markEnd().goTo(99).markEnd().allMarked)
+    }
+
+    @Test
+    fun bothMarkersAtOnePlaceMarkNothing() {
+        val d = start.goTo(30).markStart().markEnd()
+        assertTrue(d.markers.isEmpty && !d.allMarked)
+        assertEquals(emptyList<Segment>(), d.markedSegments)
+        assertNull(d.deleteMarked())
+        assertNull(d.keepMarked())
+        assertEquals("exports then hold everything", start.timeline.segments, d.exportSegments)
+        assertEquals(0L, d.exportStartUs)
+        assertEquals("the markers still move along", Markers(60, 60), d.goTo(30).insert(listOf(b.whole())).markers)
+        assertEquals(Markers(30, 30), d.goTo(31).insert(listOf(b.whole())).markers)
     }
 
     @Test
     fun deleteTheMarkedPart() {
-        val d = start.copy(marked = 20..39, frame = 25).deleteMarked()!!
+        val d = start.mark(20..39).goTo(25).deleteMarked()!!
         assertEquals(listOf("a0..19", "a40..99"), d.parts())
         assertEquals(20, d.frame)
         assertTrue(d.allMarked)
-        assertEquals("deleting the end", 19, start.copy(marked = 20..99, frame = 25).deleteMarked()!!.frame)
+        assertEquals("deleting the end", 19, start.mark(20..99).goTo(25).deleteMarked()!!.frame)
         assertNull("deleting everything", start.deleteMarked())
     }
 
     @Test
     fun keepOnlyTheMarkedPart() {
-        val d = start.copy(marked = 20..39, frame = 25).keepMarked()
+        val d = start.mark(20..39).goTo(25).keepMarked()!!
         assertEquals(listOf("a20..39"), d.parts())
         assertEquals(5, d.frame)
         assertTrue(d.allMarked)
-        assertEquals("frame outside", 19, start.copy(marked = 20..39, frame = 70).keepMarked().frame)
+        assertEquals("frame outside", 19, start.mark(20..39).goTo(70).keepMarked()!!.frame)
     }
 
     @Test
@@ -65,16 +97,16 @@ class DraftTest {
 
     @Test
     fun markersKeepTheirFramesWhenSomethingIsInserted() {
-        fun marks(at: Int) = start.copy(marked = 20..39).goTo(at).insert(listOf(b.whole())).marked
+        fun marks(at: Int) = start.mark(20..39).goTo(at).insert(listOf(b.whole())).markers.frames
         assertEquals("before", 50..69, marks(20))
         assertEquals("inside", 20..69, marks(21))
         assertEquals("after", 20..39, marks(40))
-        assertEquals("at the end", 20..39, start.copy(marked = 20..39).append(listOf(b.whole())).marked)
+        assertEquals("at the end", 20..39, start.mark(20..39).append(listOf(b.whole())).markers.frames)
     }
 
     @Test
     fun cutAndPasteBackChangesNothing() {
-        val marked = start.copy(marked = 20..39, frame = 25)
+        val marked = start.mark(20..39).goTo(25)
         val back = marked.deleteMarked()!!.insert(marked.markedSegments)
         assertEquals(start.timeline, back.timeline)
     }
@@ -92,16 +124,64 @@ class DraftTest {
         assertNull(start.moveSegment(1))
     }
 
+    private val named = start.goTo(70).withName("late").goTo(10).withName("early").goTo(30).withName(" middle ")
+
+    private fun Draft.names() = named.map { "${it.name} ${it.frame}" }
+
+    @Test
+    fun namedMarkers() {
+        assertEquals("in the order of the frames", listOf("early 10", "middle 30", "late 70"), named.names())
+        assertEquals("a frame has one name", listOf("early 10", "other 30", "late 70"), named.goTo(30).withName("other").names())
+        assertEquals(listOf("early 10", "x 30", "late 70"), named.renamed(named.named[1], "x").names())
+        assertEquals(listOf("early 10", "late 70"), named.withoutName(named.named[1]).names())
+        assertThrows(IllegalArgumentException::class.java) { named.withName("  ") }
+    }
+
+    @Test
+    fun namedMarkersStayWithTheirFrames() {
+        val part = named.mark(20..39)
+        assertEquals("deleted frames take theirs along", listOf("early 10", "late 50"), part.deleteMarked()!!.names())
+        assertEquals(listOf("middle 10"), part.keepMarked()!!.names())
+        assertEquals("inserted before", listOf("early 10", "middle 60", "late 100"), named.goTo(30).insert(listOf(b.whole())).names())
+        assertEquals("inserted after", listOf("early 10", "middle 30", "late 100"), named.goTo(31).insert(listOf(b.whole())).names())
+        assertEquals("appended", named.names(), named.append(listOf(b.whole())).names())
+        assertEquals("sound", named.names(), named.copy(sound = emptyList()).names())
+    }
+
+    /** Whatever is moved, each name must still be at the source frame it was given to. */
+    @Test
+    fun namedMarkersMoveWithTheirSegment() {
+        val cut = start.goTo(40).insert(listOf(b.whole())).goTo(80).insert(listOf(b.whole())) // a0..39 b a40..49 b a50..99
+        val all = (0..cut.timeline.lastFrame step 7).fold(cut) { d, frame -> d.goTo(frame).withName("$frame") }
+        for (segment in all.timeline.segments.indices) for (places in -4..4) {
+            val d = all.goTo(all.timeline.framesOf(segment).first + 3)
+            val moved = d.moveSegment(places) ?: continue
+            assertEquals(all.named.size, moved.named.size)
+            assertEquals(moved.named.sortedBy { it.frame }, moved.named)
+            for (marker in moved.named)
+                assertEquals("$segment by $places", all.timeline.sourceFrame(marker.name.toInt()), moved.timeline.sourceFrame(marker.frame))
+            assertEquals(d.timeline.sourceFrame(d.frame), moved.timeline.sourceFrame(moved.frame))
+        }
+    }
+
+    @Test
+    fun namedMarkersAreUndoSteps() {
+        val h = History(start).edit(start.goTo(10).withName("one"))
+        assertTrue(h.canUndo && !h.present.sameEdit(start))
+        assertEquals(emptyList<NamedMarker>(), h.undo().present.named)
+        assertEquals("one", h.undo().redo().present.named.single().name)
+    }
+
     @Test
     fun undoAndRedo() {
-        val one = start.copy(marked = 20..39).deleteMarked()!!
+        val one = start.mark(20..39).deleteMarked()!!
         val two = one.append(listOf(b.whole()))
-        var h = History(start).look(start.copy(marked = 20..39)).edit(one).edit(two)
+        var h = History(start).look(start.mark(20..39)).edit(one).edit(two)
         assertTrue(h.canUndo && !h.canRedo)
         h = h.undo()
         assertSame(one, h.present)
         h = h.undo()
-        assertEquals("the markers come back too", 20..39, h.present.marked)
+        assertEquals("the markers come back too", 20..39, h.present.markers.frames)
         assertFalse(h.canUndo)
         assertSame(h, h.undo())
         h = h.redo().redo()
@@ -122,6 +202,6 @@ class DraftTest {
         val h = History(start).edit(start.append(listOf(b.whole())))
         assertEquals(setOf<Footage>(a, b), h.sources)
         assertEquals(setOf<Footage>(a, b), h.undo().sources)
-        assertEquals(setOf<Footage>(a), h.undo().edit(start.copy(marked = 0..9).keepMarked()).sources)
+        assertEquals(setOf<Footage>(a), h.undo().edit(start.mark(0..9).keepMarked()!!).sources)
     }
 }

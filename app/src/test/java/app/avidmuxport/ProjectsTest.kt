@@ -47,7 +47,7 @@ class ProjectsTest : ScreenTest() {
 
     private fun checkEdit() {
         assertEquals(edited, parts())
-        assertEquals(100..140, draft.marked)
+        assertEquals(100..140, draft.markers.frames)
         assertEquals(120, draft.frame)
         assertEquals(ExportChoices(Container.Mkv, Sound.Aac), state.export)
         assertEquals("a.mp4", state.main!!.name)
@@ -76,7 +76,7 @@ class ProjectsTest : ScreenTest() {
         assertTrue(state.hasUnsavedEdits)
         save("cut.avidmux")
         assertFalse(state.hasUnsavedEdits)
-        assertTrue(File(host.documents, "cut.avidmux").readText().contains("\"version\": 2"))
+        assertTrue(File(host.documents, "cut.avidmux").readText().contains("\"version\": 3"))
         model.open(listOf(host.clip("noaudio.mp4")))
         waitFor("other video") { state.main?.name == "noaudio.mp4" }
         assertNull(state.projectFile)
@@ -173,7 +173,7 @@ class ProjectsTest : ScreenTest() {
         next.continueSession()
         waitFor("continued") { next.state.value.run { draft != null && opening == null } }
         assertEquals(draft.timeline.frameCount, next.state.value.draft!!.timeline.frameCount)
-        assertEquals(100..140, next.state.value.draft!!.marked)
+        assertEquals(100..140, next.state.value.draft!!.markers.frames)
 
         val another = startAgain()
         another.discardSession()

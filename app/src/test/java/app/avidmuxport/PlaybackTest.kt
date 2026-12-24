@@ -88,7 +88,7 @@ class PlaybackTest {
     @Test
     fun playsAcrossCutsAndFiles() {
         open("h264_bf.mp4", "insert.mp4")
-        model.goTo(20); model.setStart(); model.goTo(109); model.setEnd(); model.deleteMarked()
+        model.goTo(20); model.setStart(); model.goTo(110); model.setEnd(); model.deleteMarked()
         assertEquals(listOf(20, 60), draft.timeline.cuts)
         model.goTo(5)
         val seen = play()
@@ -137,7 +137,7 @@ class PlaybackTest {
         for (name in names) {
             open(name)
             for (cut in listOf(false, true)) {
-                if (cut) { model.goTo(0); model.setStart(); model.goTo(9); model.setEnd(); model.deleteMarked() }
+                if (cut) { model.goTo(0); model.setStart(); model.goTo(10); model.setEnd(); model.deleteMarked() }
                 // The stand-in decoder does not sort B-frames, but nothing comes before a keyframe.
                 val start = if ("nobf" in name) 40 else draft.timeline.keyframeAfter(30)!!
                 model.goTo(start)

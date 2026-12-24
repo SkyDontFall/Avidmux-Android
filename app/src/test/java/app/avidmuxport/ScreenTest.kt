@@ -115,8 +115,11 @@ abstract class ScreenTest {
     /** The source frames of the edit, as file name and range. */
     protected fun parts() = draft.timeline.segments.map { "${state.videos.getValue(it.source).name.substringBefore('.')} ${it.frames}" }
 
+    /** Marks exactly these frames. Begins with everything marked, as a marker set beyond the other one swaps with it. */
     protected fun mark(range: IntRange) {
-        model.goTo(range.first); model.setStart(); model.goTo(range.last); model.setEnd()
+        model.markAll()
+        model.goTo(range.first); model.setStart(); model.goTo(range.last + 1); model.setEnd()
         screen.waitForIdle()
+        assertEquals(range, draft.markers.frames)
     }
 }

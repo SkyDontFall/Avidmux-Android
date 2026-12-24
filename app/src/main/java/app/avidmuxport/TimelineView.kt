@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,7 +51,7 @@ private val EdgeZone = 28.dp
 private val SourceColors = listOf(0xFF6FB7A8, 0xFFE0A458, 0xFF9D8DF1, 0xFFE07A8B, 0xFF7FB2E5).map { Color(it) }
 
 /**
- * The segments with their keyframes, the marked part and the current frame. One finger moves the current
+ * The segments with their keyframes, the marked part, the named markers and the current position. One finger moves the current
  * frame, two fingers zoom and pan. The thin bar below shows and moves the visible part.
  */
 @Composable
@@ -151,9 +152,9 @@ private fun DrawScope.drawTimeline(draft: Draft, sources: Collection<Footage>, v
     val visible = timeline.frameAt(view.startUs.toLong())..timeline.frameAt(view.endUs.toLong())
     val shownSegments = timeline.segmentAt(visible.first)..timeline.segmentAt(visible.last)
     box(colors.surfaceVariant, 0, timeline.durationUs, top, tall)
-    val from = timeline.startUs(draft.marked.first)
-    val to = timeline.endUs(draft.marked.last)
-    box(colors.primaryContainer, from, to, top, tall)
+    val from = timeline.markerUs(draft.markers.start)
+    val to = timeline.markerUs(draft.markers.end)
+    if (!draft.markers.isEmpty) box(colors.primaryContainer, from, to, top, tall)
 
     // Which file each part comes from, when there are several.
     if (sources.size > 1) for (i in shownSegments) {
@@ -180,8 +181,14 @@ private fun DrawScope.drawTimeline(draft: Draft, sources: Collection<Footage>, v
     mark(colors.primary, from, top, tall, 2.dp)
     mark(colors.primary, to, top, tall, 2.dp)
 
+    // Small flags for the named markers.
+    for (marker in draft.named) if (marker.frame in visible) {
+        val at = x(timeline.startUs(marker.frame))
+        mark(colors.tertiary, timeline.startUs(marker.frame), top, tall, 1.dp)
+        drawPath(Path().apply { moveTo(at, 0f); lineTo(at + top, top / 2); lineTo(at, top); close() }, colors.tertiary)
+    }
+
     val now = timeline.startUs(draft.frame)
-    box(colors.onSurface.copy(alpha = 0.25f), now, timeline.endUs(draft.frame), top, tall)
     if (x(now) in left - 1..left + width + 1) drawRoundRect(
         colors.onSurface, Offset(x(now) - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height), CornerRadius(2.dp.toPx()),
     )

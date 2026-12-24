@@ -157,7 +157,7 @@ class ExportingTest : ScreenTest() {
         open("h264_bf.mp4", "h264_bf.mp4", "insert.mp4")
         mark(0..300)
         openSheet()
-        shows("301 frames are marked. Pictures can be saved for up to 300 frames at a time")
+        shows("There are 301 frames. Pictures can be saved for up to 300 frames at a time")
         screen.onNodeWithText("Save 301 pictures").assertIsNotEnabled()
     }
 

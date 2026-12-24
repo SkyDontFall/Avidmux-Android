@@ -98,4 +98,5 @@ dependencies {
     testImplementation(libs.espresso)
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.ext.junit)
+    androidTestImplementation(libs.media3.effect)
 }

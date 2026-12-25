@@ -41,11 +41,12 @@ RULES
 - An emulator result is not proof of codec behavior.
 - Do not write that a check passed if you did not run it, or if the user did not tell you the result.
 - Do not push or merge.
+- Skip a test only as "Tests that can be skipped" below allows.
 
 END CONDITIONS
 Show the proof of each condition in the conversation:
 1. One full loop is complete with no code changes and no new bugs. Show its commit, and "git status --short" from before it: no uncommitted code.
-2. In that loop, the build passed and every required test ran and passed, also on a real phone. The skipped count is zero. Show the counts. Report experiments and "Not applicable" results separately.
+2. In that loop, the build passed and every required test passed, also on a real phone, or was skipped as the RULES allow. No other test was skipped. Show the counts. Report experiments and "Not applicable" results separately.
 3. Each requirement has a result that agrees with it. No manual check or conflict is open.
 4. The bug list has no open bugs. Each fixed bug names the check that proves the fix, and it passed.
 5. Each row of the landscape list passed on the phone.
@@ -108,6 +109,17 @@ An old input can hide a new bug. Before the tests of each loop:
 For every run, the check report has the commit, the output of `git status --short`, the result of the clip check, when the engine library
 was built, and which apps were installed. "Only documents changed since" is a claim about these inputs too: show `git diff --stat` from the
 commit of the run, and check the clips and the library again. If one of them was made again, the tests that use it run again.
+
+## Tests that can be skipped
+
+To save time, skip a test that passed consistently in earlier runs, if the code related to it did not change since. This is also
+true for results from earlier phases, and for manual checks. The earlier result still counts:
+
+- In the check report, write the commit of that result beside the test, and why the changes since then cannot affect it.
+- Test code counts too: if the test itself or its clips changed, run it.
+- If you are not sure that the change is unrelated, run it. A test that failed now and then did not pass consistently.
+- `phone_tests.py` runs everything. To run only some tests, use `adb shell am instrument` with `-e class`, and read from its output
+  which tests ran and passed.
 
 ## What counts as a pass
 

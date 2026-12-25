@@ -23,7 +23,7 @@ It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.26
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.3.0. All its features (Phases 1 to 3) are tested on one phone. [docs/phase-3-checks.md](docs/phase-3-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.4.0 (Phases 1 to 4) is in its last checks on one phone with Android 16. [docs/phase-4-checks.md](docs/phase-4-checks.md) has the results so far, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -39,7 +39,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 
 ## Known limitations
 
-- Tested on one phone so far, with Android 17; the phone's decoder on two. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
+- Tested on one phone so far, with Android 16. Earlier versions and the phone's decoder were also tested on two phones with Android 17. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
 - In H.264 and HEVC, a part can follow another without re-encoding only at a keyframe after which nothing refers back to earlier frames (IDR). Files with open groups of pictures may have few or none, so that only an exact export can cut them.
 - Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it. H.264 joins in MP4 are labelled `avc1`, because Android does not read `avc3`.
 - Playing an edit is close, but not exact at the cuts. The still picture shows exactly which frame it is.
@@ -112,7 +112,7 @@ Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips o
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.reelseam`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
+[docs/phase-4-checks.md](docs/phase-4-checks.md), [docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

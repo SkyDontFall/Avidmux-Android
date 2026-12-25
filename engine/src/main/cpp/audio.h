@@ -41,7 +41,8 @@ private:
     bool decodeMore();
     void openResampler(const AVFrame* f);
     void feed(const uint8_t** data, int samples);
-    void feedSilence(int64_t samples);
+    void feedSilence(int samples);
+    void feedFrame(const AVFrame* f, int skip);
 
     std::shared_ptr<const Media> media_;
     int track_;
@@ -53,6 +54,8 @@ private:
     size_t bufferStart_ = 0;
     const AVStream* stream_ = nullptr;
     int64_t from_ = 0;      // nanoseconds
+    int64_t silence_ = 0;   // input samples of a gap that are still to come
+    FramePtr waiting_;      // what follows that gap
     int64_t consumed_ = 0;  // input samples handed to the resampler so far
     int inRate_ = 0, inFormat_ = -1, inChannels_ = 0;
     bool inputDone_ = false, finished_ = false;

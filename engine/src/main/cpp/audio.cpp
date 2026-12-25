@@ -28,7 +28,8 @@ AudioReader::AudioReader(std::shared_ptr<const Media> media, int track, int64_t 
 void AudioReader::restart(int64_t from, int64_t until) {
     for (auto& b : buffer_) b.clear();
     bufferStart_ = 0;
-    consumed_ = 0;
+    consumed_ = silence_ = 0;
+    waiting_.reset();
     swr_.reset();
     from_ = from;
     inputDone_ = false;
@@ -55,19 +56,15 @@ void AudioReader::feed(const uint8_t** data, int samples) {
     if (data) consumed_ += samples;
 }
 
-void AudioReader::feedSilence(int64_t samples) {
+void AudioReader::feedSilence(int samples) {
     const auto format = static_cast<AVSampleFormat>(inFormat_);
     uint8_t** planes = nullptr;
     int stride;
-    while (samples > 0) {
-        const int n = static_cast<int>(std::min<int64_t>(samples, 8192));
-        check(av_samples_alloc_array_and_samples(&planes, &stride, inChannels_, n, format, 0), "Audio");
-        av_samples_set_silence(planes, 0, n, inChannels_, format);
-        feed(const_cast<const uint8_t**>(planes), n);
-        av_freep(&planes[0]);
-        av_freep(&planes);
-        samples -= n;
-    }
+    check(av_samples_alloc_array_and_samples(&planes, &stride, inChannels_, samples, format, 0), "Audio");
+    av_samples_set_silence(planes, 0, samples, inChannels_, format);
+    feed(const_cast<const uint8_t**>(planes), samples);
+    av_freep(&planes[0]);
+    av_freep(&planes);
 }
 
 void AudioReader::openResampler(const AVFrame* f) {
@@ -109,6 +106,18 @@ void AudioReader::openResampler(const AVFrame* f) {
 
 bool AudioReader::decodeMore() {
     if (finished_) return false;
+    // A gap can be hours long, so it is only made as far as somebody reads.
+    if (silence_ > 0) {
+        const int n = static_cast<int>(std::min<int64_t>(silence_, 8192));
+        silence_ -= n;
+        feedSilence(n);
+        return true;
+    }
+    if (waiting_) {
+        const FramePtr next = std::move(waiting_);
+        feedFrame(next.get(), 0);
+        return true;
+    }
     FramePtr f = newFrame();
     int err = avcodec_receive_frame(decoder_.get(), f.get());
     if (err == AVERROR(EAGAIN)) {
@@ -150,17 +159,25 @@ bool AudioReader::decodeMore() {
         const int64_t at = av_rescale(av_rescale_q(f->best_effort_timestamp, stream_->time_base, NANO) - from_, inRate_, NANO.den);
         const int64_t gap = at - consumed_;
         // Containers round timestamps, so small differences are not real gaps.
-        if (consumed_ == 0 ? gap > 0 : gap > inRate_ / 100) feedSilence(gap);
-        else if (consumed_ == 0 || gap < -inRate_ / 100) skip = static_cast<int>(std::min<int64_t>(-gap, f->nb_samples));
+        if (consumed_ == 0 ? gap > 0 : gap > inRate_ / 100) {
+            silence_ = gap;
+            waiting_ = std::move(f);
+            return true;
+        }
+        if (consumed_ == 0 || gap < -inRate_ / 100) skip = static_cast<int>(std::min<int64_t>(-gap, f->nb_samples));
     }
-    if (skip >= f->nb_samples) return true;
+    if (skip < f->nb_samples) feedFrame(f.get(), skip);
+    return true;
+}
+
+/** All samples of a frame but the first ones. */
+void AudioReader::feedFrame(const AVFrame* f, int skip) {
     const auto format = static_cast<AVSampleFormat>(f->format);
     const bool planar = av_sample_fmt_is_planar(format);
     const int step = av_get_bytes_per_sample(format) * (planar ? 1 : inChannels_);
     std::vector<const uint8_t*> data;
     for (int c = 0; c < (planar ? inChannels_ : 1); c++) data.push_back(f->extended_data[c] + int64_t(skip) * step);
     feed(data.data(), f->nb_samples - skip);
-    return true;
 }
 
 void AudioReader::read(float** planes, int offset, int count) {
@@ -172,7 +189,8 @@ void AudioReader::read(float** planes, int offset, int count) {
         memset(planes[c] + offset + have, 0, (count - have) * sizeof(float));
     }
     bufferStart_ += have;
-    if (bufferStart_ > 1 << 16) {
+    // Moving the rest is only worth it when that is less than what goes.
+    if (bufferStart_ > 1 << 16 && bufferStart_ * 2 > buffer_[0].size()) {
         for (auto& b : buffer_) b.erase(b.begin(), b.begin() + static_cast<long>(bufferStart_));
         bufferStart_ = 0;
     }

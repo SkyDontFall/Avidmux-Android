@@ -8,6 +8,14 @@
 #include "helpers.h"
 #include "reencode.h"
 #include "soundwrite.h"
+#ifdef _WIN32
+#define NOMINMAX
+#define PSAPI_VERSION 2
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
 
 namespace {
 
@@ -854,11 +862,58 @@ std::string failingStorage() {
     return std::to_string(checked) + " failures noticed";
 }
 
+/** The most memory this program has used so far, in megabytes. */
+double memory() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS m{};
+    GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m);
+    return double(m.PeakWorkingSetSize) / 1e6;
+#else
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    return double(u.ru_maxrss) / 1e3;
+#endif
+}
+
+/** A file that starts late costs neither memory nor much time, and sounds as it does at the start. */
+std::string lateSound() {
+    constexpr int64_t MINUTE = 60 * SECOND;
+    const auto file = loadSound("beep.mp3");
+    Layout layout;
+    layout.length = 91 * MINUTE;
+    constexpr int BLOCK = 4096, SOME = 48000;
+    std::vector<float> left(BLOCK), right(BLOCK), first;
+    float* planes[] = {left.data(), right.data()};
+    std::string note;
+    for (const int64_t minutes : {0, 90}) {
+        SoundTrack t;
+        t.file = file, t.codec = SoundCodec::Aac, t.shift = minutes * MINUTE;
+        SoundStream sound(t, layout);
+        const double before = memory();
+        std::vector<float> heard;
+        for (int64_t at = 0, start = minutes * 60 * 48000; at < start + SOME; at += BLOCK) {
+            sound.read(planes, 0, BLOCK);
+            for (int i = 0; i < BLOCK; i++) {
+                if (at + i >= start && heard.size() < size_t(SOME)) heard.push_back(left[i]);
+                else if (at + i < start - 100 && left[i] != 0) throw Error("something is heard too early");
+            }
+        }
+        if (!minutes) first = heard;
+        float off = 0, loud = 0;
+        for (size_t i = 100; i < heard.size(); i++) off = std::max(off, std::abs(heard[i] - first[i])), loud = std::max(loud, std::abs(first[i]));
+        if (loud < 0.01f || off > 1e-4f) throw Error("it sounds different after " + std::to_string(minutes) + " minutes: " + std::to_string(off) + " of " + std::to_string(loud));
+        const double more = memory() - before;
+        if (minutes) note = "90 minutes of silence need " + std::to_string(int(more + 0.5)) + " MB";
+        if (more > 20) throw Error(note);
+    }
+    return note;
+}
+
 const std::map<std::string, std::string (*)()> TESTS = {
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
     {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},
     {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview},
-    {"failing_storage", failingStorage}, {"empty_track", emptyTrack}};
+    {"failing_storage", failingStorage}, {"empty_track", emptyTrack}, {"late_sound", lateSound}};
 
 }  // namespace
 

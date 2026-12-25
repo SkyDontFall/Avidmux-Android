@@ -346,6 +346,17 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Cause:** The page was drawn in place of the editor, whatever happened there. Now it closes when a video opens, or a question or message appears.
 - **Test:** `LayoutTest.theInformationGivesWayToWhatOpens`, which failed before the fix
 
+### 31. In landscape, the label of the language field loses its last word
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** No text is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text a little larger than normal and hold the phone in landscape. Open "Audio", "Settings", tap the language and type.
+- **Expected:** The whole label "Language, by name or code".
+- **Actual:** "Language, by name or". Nothing shows that a word is missing.
+- **Cause:** Above the keyboard, the field shares one row with the languages that were found, and its label has only one line. `LargeTextTest` did not open this dialog, and
+  did not notice a text that ends after its last allowed line. Now the label is "Language or code".
+- **Test:** `LargeTextTest.typingInLandscape`, which failed before the fix, and L15 of the landscape list
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

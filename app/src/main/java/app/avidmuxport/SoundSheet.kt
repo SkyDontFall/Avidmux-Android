@@ -380,7 +380,7 @@ fun LanguageEntry(tight: Boolean, onDismiss: () -> Unit, onChoose: (String) -> U
     Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Always in this place, as the keyboard would close if it moved to another one.
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language, by name or code", maxLines = 1) })
+            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language or code", maxLines = 1) })
             if (tight) languages(Modifier.weight(1f).heightIn(max = 72.dp))
             TextButton(onDismiss) { Text("Cancel") }
         }

@@ -28,7 +28,7 @@ What is good and should stay as it is:
 |---|---|---|---|
 | 1 | A sound track that starts late fills the memory with silence | High | Measured |
 | 2 | Names of pictures get into the diagnostic log | High (privacy) | Read |
-| 3 | After a slow save, the next save can replace the wrong project | Medium | Measured |
+| 3 | After a slow save, the next save can replace the wrong project | High | Measured |
 | 4 | The app crashes if the user edits while several files are opening | Medium | Measured |
 | 5 | A project that cannot be saved completely destroys the one saved before | Medium | Read |
 | 6 | The end of a sound that is shorter than the picture is not found | Medium | Measured |
@@ -99,7 +99,7 @@ file does not wait for it. In a slow folder, such as one in the cloud, the user 
 shows it: the new edit then has the file of the old project. "Save project" replaces the old project with the new edit, without a question.
 
 **Fix:** remember `state.origin` before writing, and set the two values only if it is still the same object (`===`). Write one project after the other
-(a `Mutex`), as two saves can now write into one file at once. **Test:** the one described above.
+(a `Mutex`), as two saves can now write into one file at once. **Test:** the one described above; also, the next save must not write into the old file.
 
 ### 4. The app crashes if the user edits while several files are opening
 

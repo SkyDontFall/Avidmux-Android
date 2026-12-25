@@ -171,6 +171,14 @@ data class Draft(
     fun withName(name: String): Draft =
         copy(named = (named.filter { it.frame != frame } + NamedMarker(frame, name.trim())).sortedBy { it.frame })
 
+    /** With a named marker at each of these starts of scenes, except where one is already. */
+    fun withScenes(starts: List<Int>): Draft {
+        val taken = named.map { it.frame }.toSet()
+        val used = named.map { it.name }.toSet()
+        val names = generateSequence(1) { it + 1 }.map { "Scene $it" }.filter { it !in used }.iterator()
+        return copy(named = (named + starts.filter { it !in taken }.map { NamedMarker(it, names.next()) }).sortedBy { it.frame })
+    }
+
     fun withoutName(marker: NamedMarker): Draft = copy(named = named - marker)
     fun renamed(marker: NamedMarker, name: String): Draft = copy(named = named.map { if (it == marker) it.copy(name = name.trim()) else it })
 

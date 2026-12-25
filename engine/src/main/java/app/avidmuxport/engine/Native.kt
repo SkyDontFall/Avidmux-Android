@@ -34,6 +34,7 @@ internal object Native {
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
     external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
+    external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
 
     external fun grabFrame(decoder: Long, frame: Int, fd: Int)

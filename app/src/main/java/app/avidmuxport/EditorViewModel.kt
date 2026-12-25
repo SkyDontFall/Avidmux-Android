@@ -46,6 +46,8 @@ import app.avidmuxport.engine.changed
 import app.avidmuxport.engine.chapterMarkers
 import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.findBorders
+import app.avidmuxport.engine.findScenes
+import app.avidmuxport.engine.Scenes
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
 import java.io.IOException
@@ -84,6 +86,8 @@ data class EditorState(
     /** 0..1 while looking for a black frame or black borders, else null. */
     val searching: Float? = null,
     val searchingFor: String = "",
+    /** The scene changes that were found, until the user has said what to do with them. */
+    val scenes: Scenes? = null,
     /** What the user sets on the picture now, if anything. */
     val adjusting: Adjusting? = null,
     /** 0..1 while looking for the highest peak of an audio track, else null. */
@@ -851,6 +855,35 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(searching = null) }
             }
         }
+    }
+
+    /** Looks for scene changes in the marked part, or in all if nothing is marked. */
+    fun findScenes() {
+        pause()
+        val draft = state.value.draft ?: return
+        if (searchJob?.isActive == true) return
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, searchingFor = "Looking for scene changes…", message = null) }
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    draft.timeline.findScenes(draft.exportFrames) { value ->
+                        _state.update { it.copy(searching = value.toFloat()) }
+                        isActive
+                    }
+                }
+                _state.update { it.copy(scenes = found) }
+            } catch (e: EngineException) {
+                _state.update { it.copy(message = e.message) }
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
+    /** Marks these starts of scenes, or none, and forgets what was found. */
+    fun useScenes(starts: List<Int>) {
+        _state.update { it.copy(scenes = null) }
+        if (starts.isNotEmpty()) edit { it.withScenes(starts) }
     }
 
     fun cancelSearch() {

@@ -16,6 +16,7 @@
 #include "animation.h"
 #include "black.h"
 #include "borders.h"
+#include "scenes.h"
 #include "decoder.h"
 #include "describe.h"
 #include "grab.h"
@@ -435,6 +436,16 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
 /** -1 if there is none. */
 JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, jboolean backward, jobject progress) {
     return guard(env, [&] { return jint(findBlack(*sourceAt(source), first, last, backward, progressFrom(env, progress))); });
+}
+
+/** For each frame, how much it looks like the start of a new scene. */
+JNI(jfloatArray, sceneScores)(JNIEnv* env, jobject, jlong source, jint first, jint last, jobject progress) {
+    return guard(env, [&] {
+        const auto scores = sceneScores(*sourceAt(source), first, last, progressFrom(env, progress));
+        jfloatArray out = env->NewFloatArray(jsize(scores.size()));
+        if (out) env->SetFloatArrayRegion(out, 0, jsize(scores.size()), scores.data());
+        return out;
+    });
 }
 
 /** Left, top, width and height of the picture inside of its black borders, or null. */

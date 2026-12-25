@@ -119,6 +119,27 @@ class EffectsTest {
     }
 
     @Test
+    fun scenesBecomeMarkers() {
+        val timeline = Timeline.of(listOf(Segment(a, 10..59), b.whole()))
+        val asked = mutableListOf<Pair<Footage, IntRange>>()
+        val seen = mutableListOf<Double>()
+        // Source frame 30 is a clear change in both, 20 a weak one.
+        val scenes = timeline.findScenes(5..69, { seen += it; true }) { source, frames, part ->
+            asked += source to frames
+            part.onProgress(1.0)
+            FloatArray(frames.count()) { i -> when (frames.first + i) { 0, 15 -> 90f; 30 -> 15f; 12, 20 -> 7f; else -> 1f } }
+        }
+        assertEquals(listOf(a to 15..59, b to 0..19), asked)
+        assertEquals(1.0, seen.last(), 1e-9)
+        assertEquals("the start of a segment is a cut already", listOf(20, 65), scenes.starts(Sensitivity.Normal))
+        assertEquals(listOf(65), scenes.starts(Sensitivity.Low))
+        assertEquals(listOf(10, 20, 62, 65), scenes.starts(Sensitivity.High))
+        val draft = Draft(timeline, named = listOf(NamedMarker(3, "Scene 1"), NamedMarker(20, "mine"))).withScenes(listOf(10, 20, 62))
+        assertEquals(listOf(3 to "Scene 1", 10 to "Scene 2", 20 to "mine", 62 to "Scene 3"), draft.named.map { it.frame to it.name })
+        assertEquals("nothing is cut", timeline, draft.timeline)
+    }
+
+    @Test
     fun undoKnowsEffects() {
         val start = History(Draft(Timeline.of(a)))
         val turned = start.edit(start.present.withEffects(0..99) { Effects(turn = 90) })

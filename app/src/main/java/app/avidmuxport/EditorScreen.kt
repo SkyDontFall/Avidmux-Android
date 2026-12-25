@@ -218,7 +218,7 @@ private fun Side(
         }
         if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) {
-                if (panel == Panel.GoTo) GoToPanel(draft!!, model) { panel = null } else EffectsPanel(state, draft!!, model) { panel = null }
+                if (panel == Panel.GoTo) GoToPanel(draft!!, model, state.scenes) { panel = null } else EffectsPanel(state, draft!!, model) { panel = null }
             }
         }
         Messages(

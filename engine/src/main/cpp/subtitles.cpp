@@ -190,7 +190,8 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
             text = s.texts()[size_t(track.number)].get();
         }
         for (auto& cue : text->cues()) {
-            const int64_t from = std::max<int64_t>(0, cue.start - zero), until = std::min(part.length, cue.end - zero);
+            const int64_t from = std::max<int64_t>(0, part.scaled(cue.start - zero));
+            const int64_t until = cue.end - zero >= INT64_MAX / 100 ? part.length : std::min(part.length, part.scaled(cue.end - zero));
             const Shown one{toMilli(part.out + from), toMilli(part.out + until), &cue, text};
             if (until <= from || one.end <= one.start) continue;
             // Text that goes on across a cut is still one.

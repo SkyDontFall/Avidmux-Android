@@ -35,6 +35,7 @@ import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.VideoInfo
 import app.avidmuxport.engine.ZoomPart
 import app.avidmuxport.engine.seenSize
@@ -128,6 +129,15 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         }
         draft.rateText?.let { Small(it) }
 
+        val speed = segment.speed
+        fun play(percent: Int, keepsPitch: Boolean) = model.changeSpeed(frames, only, Speed.of(percent, keepsPitch))
+        Setting("Speed") {
+            Picker(speedName(speed.percent), SPEEDS + 0, { if (it == 0) "Another…" else speedName(it) }) {
+                if (it == 0) asking = Ask.Speed else play(it, speed.keepsPitch)
+            }
+            if (!speed.isNormal) FilterChip(speed.keepsPitch, { play(speed.percent, !speed.keepsPitch) }, { Text("Keep the pitch") })
+        }
+
         val zoom = now.zoom?.run { start to end }
         Setting("Zoom") {
             Picker(if (zoom == null) "None" else ZOOMS.entries.find { it.value == zoom }?.key ?: "By hand", ZOOMS.keys.toList() + BY_HAND, { it }) {
@@ -139,8 +149,8 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         for (isIn in listOf(true, false)) {
             val fade = draft.fadeOf(frames, only, isIn)
             Setting(if (isIn) "Fade in" else "Fade out") {
-                if (fade != null) Picker(COLORS.getValue(fade.color), COLORS.keys.toList(), COLORS::getValue) { model.changeFade(frames, only, isIn, fade.endUs - fade.startUs, it) }
-                Picker(fade?.let { seconds(it.endUs - it.startUs) } ?: "None", listOf(0L) + FADES, { if (it == 0L) "None" else seconds(it) }) {
+                if (fade != null) Picker(COLORS.getValue(fade.color), COLORS.keys.toList(), COLORS::getValue) { model.changeFade(frames, only, isIn, draft.fadeUs(frames, only, isIn)!!, it) }
+                Picker(draft.fadeUs(frames, only, isIn)?.let(::seconds) ?: "None", listOf(0L) + FADES, { if (it == 0L) "None" else seconds(it) }) {
                     model.changeFade(frames, only, isIn, it, fade?.color ?: Fade.BLACK)
                 }
             }
@@ -160,16 +170,16 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         if (info.interlaced && !now.deinterlaced) Warning("The file says that this video is interlaced. Deinterlace it if you see fine lines where something moves.")
 
         if (!now.isNone) TextButton({ change { Effects.NONE } }) { Text("Remove these effects") }
-        Small("The still picture shows effects exactly. Playing shows the original for now.")
+        Small("The still picture shows effects exactly. Playing shows the original for now, but at the new speed.")
     }
-    asking?.let { Question(it, model) { asking = null } }
+    asking?.let { Question(it, model, { percent -> model.changeSpeed(frames, only, Speed.of(percent, segment.speed.keepsPitch)) }) { asking = null } }
 }
 
 /** What the panel asks for in a dialog. */
-private enum class Ask { Size, Rate }
+private enum class Ask { Size, Rate, Speed }
 
 @Composable
-private fun Question(ask: Ask, model: EditorViewModel, onDone: () -> Unit) = TypingDialog(onDone) { tight ->
+private fun Question(ask: Ask, model: EditorViewModel, onSpeed: (Int) -> Unit, onDone: () -> Unit) = TypingDialog(onDone) { tight ->
     when (ask) {
         Ask.Size -> TextEntry(
             "Size of the result", "Width × height", "Set", tight, onDone, { onDone(); model.chooseSize(it) }, help = "Even numbers from 16 to ${PictureSize.MOST}. For example 1080×1350.",
@@ -177,8 +187,12 @@ private fun Question(ask: Ask, model: EditorViewModel, onDone: () -> Unit) = Typ
         Ask.Rate -> TextEntry(
             "Frame rate", "Frames per second", "Set", tight, onDone, { onDone(); model.chooseRate(it) }, help = "From 1 to 240. For example 30 or 23.976.",
         ) { text -> FrameRate.parse(text)?.takeIf { it.pictures >= it.seconds } }
+        Ask.Speed -> TextEntry("Speed", "Times as fast", "Set", tight, onDone, { onDone(); onSpeed(it) }, help = "From 0.25 to 4. For example 1.5 or 0.8.") { Speed.parse(it) }
     }
 }
+
+private val SPEEDS = listOf(25, 50, 75, 100, 125, 150, 200, 300, 400)
+private fun speedName(percent: Int) = if (percent == 100) "Normal" else Speed(percent).label
 
 /** Such as 1080×1350 or 1080 x 1350, or null. */
 fun parseSize(text: String): PictureSize? {

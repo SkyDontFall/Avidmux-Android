@@ -18,20 +18,19 @@ enum class AnimationType(val label: String, val extension: String, val mimeType:
 data class Animation(val type: AnimationType, val width: Int, val height: Int, val rate: Int? = null, val plays: Int = 0, val quality: Int = 75) {
     /** An edit with effects needs a [picture], see [Draft.output], and so does HDR, see [withoutHdr]. */
     fun write(segments: List<Segment>, output: ParcelFileDescriptor, progress: Progress? = null, picture: OutputPicture? = null) = Native.writeAnimation(
-        handles(segments), ranges(segments), segments.nativeEffects(), main(picture), picture?.size?.width ?: 0, picture?.size?.height ?: 0, picture?.conversion == Conversion.Picture,
+        handles(segments), segments.nativeRanges(), segments.nativeEffects(), main(picture), picture?.size?.width ?: 0, picture?.size?.height ?: 0, picture?.conversion == Conversion.Picture,
         type == AnimationType.WebP, width, height, rate ?: 0, plays, quality, output.fd, progress,
     )
 
     /** About how large the file will be, found out with a few of the frames. */
     fun expectedBytes(segments: List<Segment>, progress: Progress? = null, picture: OutputPicture? = null): Long = Native.animationSize(
-        handles(segments), ranges(segments), segments.nativeEffects(), main(picture), picture?.size?.width ?: 0, picture?.size?.height ?: 0, picture?.conversion == Conversion.Picture,
+        handles(segments), segments.nativeRanges(), segments.nativeEffects(), main(picture), picture?.size?.width ?: 0, picture?.size?.height ?: 0, picture?.conversion == Conversion.Picture,
         type == AnimationType.WebP, width, height, rate ?: 0, plays, quality, progress,
     )
 
     private fun main(picture: OutputPicture?) = (picture?.main as VideoSource?)?.handle ?: 0
 
     private fun handles(segments: List<Segment>) = LongArray(segments.size) { (segments[it].source as VideoSource).handle }
-    private fun ranges(segments: List<Segment>) = segments.flatMap { listOf(it.frames.first, it.frames.last) }.toIntArray()
 
     companion object {
         const val LOSSLESS = 101

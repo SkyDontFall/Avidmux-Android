@@ -336,7 +336,7 @@ private fun DrawScope.drawTimeline(
     }
 
     // Parts with effects have a line above them.
-    for (i in shownSegments) if (!timeline.segments[i].effects.isNone) {
+    for (i in shownSegments) if (timeline.segments[i].run { !effects.isNone || !speed.isNormal }) {
         val start = timeline.startUsOf(i)
         box(colors.tertiary, start, start + timeline.segments[i].durationUs, top, 3.dp.toPx())
     }

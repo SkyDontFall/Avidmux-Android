@@ -191,6 +191,19 @@ picture stay within 5 ms, and silent parts are found within 20 ms on a clip with
 One place turns the time of the output into the frame and time of the original, for picture, sound, subtitles, chapters and markers. It
 replaces the sums in `Timeline`, `Layout` and `FrameIndex` that count on normal speed.
 
+Decided for the speed (built):
+
+- It belongs to a segment, in percent (`Speed`). `Segment::inResult` in C++ and `Speed` in Kotlin are the only places that turn times.
+- Times of effects count in the original, so a fade of one second at double speed covers two seconds of it. The user sets and sees
+  the time in the result.
+- Slow parts keep all their frames, which last longer. If a part is faster than normal and no frame rate is chosen, the result gets
+  the usual rate of the main video, as players and encoders could not follow the many frames.
+- **Sound with its pitch** uses our own code (`tempo.cpp`): pieces of 30 ms, each at most 6.25 ms away from its exact place. FFmpeg's
+  `atempo` was tried first: at a quarter of the speed, beeps came 124 ms too early. In slow parts, the 20 ms count by the time of the original.
+- Added audio files keep their speed. Copying without encoding is not possible with a changed speed.
+- **Playing:** the times of the picture are changed on their way into the player (`ScaledSource`), whose own speed stays normal. So its
+  sound is the same as in exports.
+
 **Part E is done when** sound and picture stay within 20 ms at every speed and through a ramp, a reversed segment has the same frames in the other
 order, also for a group larger than the limit, and memory stays below the limit.
 
@@ -272,11 +285,13 @@ smart cut, new frames between old ones, scripting, add-ons, accounts, ads, analy
 6. Parts A and B on the phone. **Ask the user which of Parts C to G they want now.** Mark the others as moved, here and in `ROADMAP.md`.
 7. Part C.
 8. Part D.
-9. Part E.
+9. Part E. The user wanted it before Part D (25 December 2026). E4 and the speed of E1 are built; ramps, E3 and E2 follow.
 10. Part F without F5 and F7.
 11. F5: text and subtitles, with the new libraries.
 12. F7.
 13. Part G.
+   **Before milestone 14:** the open findings of the review in `docs/code-review.md`, as far as the user wants them. Finding 1 is
+   done. The large changes of finding 10 wait until `phase-4` and `phase-5` are together.
 14. Full test run on the phone, `docs/phase-5-checks.md`, README, version 0.5.0.
 15. The design check in `docs/design-check.md`.
 16. The phase check in `docs/phase-check.md`, the last step of every phase, with both APKs. Only this check marks the phase as done in

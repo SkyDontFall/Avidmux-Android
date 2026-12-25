@@ -14,8 +14,11 @@ import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.Speed
+import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
+import app.avidmuxport.engine.VideoSource
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -71,6 +74,39 @@ class EffectsTest : ScreenTest() {
         assertTrue("$half in the middle", half > 0.3 * difference(black, before) && half < 0.7 * difference(black, before))
         model.goTo(40)
         assertEquals("where the fade begins", 0.0, difference(black, still()), 0.0)
+    }
+
+    /** Fast and slow parts: the right frames at their times, and as long as the timeline says. Without a chosen rate, the fast part gives some up. */
+    @Test
+    fun anExportHasTheSpeed() {
+        open("h264_bf.mp4")
+        model.changeSpeed(0..49, null, Speed(200)); model.changeSpeed(100..149, null, Speed(50))
+        assertEquals(1_000_000L + 2_000_000 + 4_000_000, draft.timeline.durationUs)
+        model.choose(state.export.copy(container = Container.Mp4, video = VideoSettings(VideoEncoder.X264, kbps = 20_000)))
+        choose("Export…")
+        val button = "Re-encode and export"
+        waitFor("ready") { screen.onAllNodesWithText(button).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("enabled") { runCatching { screen.onNodeWithText(button).assertIsEnabled() }.isSuccess }
+        screen.onNodeWithText("This edit uses: speed.", substring = true).assertExists()
+        screen.onNodeWithText("The result has 25 frames per second.").assertExists()
+        screen.onNodeWithText(button).performScrollTo().performClick()
+        waitFor("saved") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
+        val saved = model.exportState.value as ExportState.Saved
+        screen.activity.contentResolver.openFileDescriptor(saved.uri, "r")!!.use { VideoSource.open(it) }.use { result ->
+            assertEquals(7_000_000.0, result.index.durationUs.toDouble(), 1000.0)
+            assertEquals(175, result.index.count)
+            StillDecoder(result).use { new ->
+                StillDecoder(state.main!!.source).use { old ->
+                    for (n in listOf(3, 20, 40, 60, 74, 76, 120, 174)) {
+                        val at = draft.timeline.frameAt(n * 40_000L + 20_000)
+                        val off = listOf(at - 1, at, at + 1).filter { it in draft.timeline.all }.minOf { difference(old.render(it), new.render(n)) }
+                        assertTrue("frame $n: $off", off < 4)
+                        // The number in the picture tells it from others.
+                        assertTrue("frame $n is not any one", difference(old.render((at + 60) % 150), new.render(n)) > off + 1)
+                    }
+                }
+            }
+        }
     }
 
     /** Two videos, one of them stored turned, each with its own effects, and a size that fits neither. */

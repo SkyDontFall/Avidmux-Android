@@ -5,7 +5,11 @@ package app.avidmuxport.engine
  * A run of sound without a cut, in nanoseconds: what [track] of [file] has from [from] on is heard from [out] on in the
  * edited video. [file] is a [VideoSource] or a [SoundSource], or null for silence.
  */
-class SoundPiece(val out: Long, val length: Long, val from: Long, val track: Int, val file: AutoCloseable?)
+class SoundPiece(val out: Long, val length: Long, val from: Long, val track: Int, val file: AutoCloseable?, private val percent: Int = 100) {
+    /** From the clock of the edited video to that of the file, and back. */
+    fun inFile(time: Long): Long = from + (time - out) * percent / 100
+    fun inEdit(time: Long): Long = out + (time - from) * 100 / percent
+}
 
 /** Where the sound of this track comes from in an edit, in order. Reads a little of the files. */
 fun SoundTrack.pieces(main: VideoSource, segments: List<Segment>): List<SoundPiece> {
@@ -13,15 +17,15 @@ fun SoundTrack.pieces(main: VideoSource, segments: List<Segment>): List<SoundPie
     val planned = PlannedTrack(this, source, SoundReader.formatOf(this, source))
     val numbers = Edit(main, segments, ExportMode.Reencode, tracks = listOf(this)).flat(listOf(planned))
         .run { Native.soundPieces(sources, ranges, start, longs, ints, gains, languages) }
-    return List(numbers.size / 5) { i ->
-        val which = numbers[5 * i + 4].toInt()
+    return List(numbers.size / 6) { i ->
+        val which = numbers[6 * i + 4].toInt()
         SoundPiece(
-            numbers[5 * i], numbers[5 * i + 1], numbers[5 * i + 2], numbers[5 * i + 3].toInt(),
+            numbers[6 * i], numbers[6 * i + 1], numbers[6 * i + 2], numbers[6 * i + 3].toInt(),
             when (which) {
                 -2 -> null
                 -1 -> (from as SoundFrom.Added).file as SoundSource
                 else -> segments[which].source as VideoSource
-            },
+            }, numbers[6 * i + 5].toInt(),
         )
     }
 }

@@ -9,6 +9,11 @@ struct Segment {
     std::shared_ptr<const Source> source;
     int first, last;
     Effects effects = {};  // count only where frames are decoded for an output with a size of its own
+    int speed = 100;        // in percent, from 25 to 400
+    bool keepsPitch = true;  // of its own sound, at another speed
+
+    /** The time base in which times of the source, counted from the first frame, are times of the result. */
+    AVRational inResult(AVRational base) const;
 };
 
 /** An opened audio file, or the sound of a video of which nothing else is wanted. */
@@ -81,6 +86,9 @@ struct Layout {
     struct Part {
         Segment segment;
         int64_t out, length;
+
+        /** How long this time of the source takes here. */
+        int64_t scaled(int64_t nanoseconds) const { return av_rescale(nanoseconds, 100, segment.speed); }
     };
     std::vector<Part> parts;
     int64_t length = 0;
@@ -90,12 +98,14 @@ struct Layout {
     static Layout of(const std::vector<Segment>& segments, AVRational base, int64_t start = 0);
 };
 
-/** A run of sound without a cut: what the file has from `from` on goes to `out`. In nanoseconds. */
+/** A run of sound without a cut: what the file has from `from` on goes to `out`. In nanoseconds. length is that of the result. */
 struct Piece {
     int64_t out, length;
     std::shared_ptr<const Media> media;  // null is silence
     int track;
     int64_t from;
+    int speed = 100;
+    bool keepsPitch = true;
 };
 
 /**

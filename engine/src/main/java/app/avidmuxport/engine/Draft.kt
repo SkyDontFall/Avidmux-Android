@@ -85,6 +85,16 @@ data class Draft(
     /** With the effects of these frames changed, as far as they come from the video [only]. */
     fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Draft = copy(timeline = timeline.withEffects(frames, only, change))
 
+    /** With these frames played at another speed, as far as they come from the video [only]. */
+    fun withSpeed(frames: IntRange, only: Footage?, speed: Speed): Draft = copy(timeline = timeline.withSpeed(frames, only, speed))
+
+    /**
+     * The frame rate of an export, or null if all its frames keep their times. Faster parts would have more frames in a second
+     * than many players can show, so then the result gets the usual rate of the main video.
+     */
+    fun exportRate(main: Footage): FrameRate? =
+        rate ?: if (exportSegments.none { it.speed.percent > 100 }) null else FrameRate.near(main.index.run { count * 1e6 / durationUs })
+
     /** The subtitle tracks of the result. */
     val subtitleTracks: List<SubtitleTrack> get() = subtitles ?: SubtitleTrack.allOf(timeline.segments)
 
@@ -101,12 +111,17 @@ data class Draft(
         .map { i -> timeline.framesOf(i).run { maxOf(first, frames.first)..minOf(last, frames.last) } }
 
     /** The fade at the start of the first of these segments, or at the end of the last one. */
-    fun fadeOf(frames: IntRange, only: Footage?, isIn: Boolean): Fade? = partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() }
-        ?.let { timeline.segments[timeline.segmentAt(it.first)].effects.run { if (isIn) fadeIn else fadeOut } }
+    fun fadeOf(frames: IntRange, only: Footage?, isIn: Boolean): Fade? = fadingSegment(frames, only, isIn)?.effects?.run { if (isIn) fadeIn else fadeOut }
+
+    /** How long that takes in the edited video. */
+    fun fadeUs(frames: IntRange, only: Footage?, isIn: Boolean): Long? = fadeOf(frames, only, isIn)?.let { fadingSegment(frames, only, isIn)!!.speed.inResult(it.endUs - it.startUs) }
+
+    private fun fadingSegment(frames: IntRange, only: Footage?, isIn: Boolean): Segment? = partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() }
+        ?.let { timeline.segments[timeline.segmentAt(it.first)] }
 
     /**
      * With such a fade, instead of all that these segments have there. The first or last frame is only the color. A fade takes
-     * no longer than its segment, and none at all for a length of 0 or a segment with a single frame.
+     * no longer than its segment, whose speed counts, and none at all for a length of 0 or a segment with a single frame.
      */
     fun withFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int): Draft {
         val without = withEffects(frames, only) { if (isIn) it.effects.copy(fadeIn = null) else it.effects.copy(fadeOut = null) }
@@ -115,7 +130,7 @@ data class Draft(
             val index = segment.source.index
             val first = index.startUs(segment.frames.first)
             val last = index.startUs(segment.frames.last)
-            val length = minOf(lengthUs, last - first)
+            val length = minOf(segment.speed.inSource(lengthUs), last - first)
             when {
                 length <= 0 -> segment.effects
                 isIn -> segment.effects.copy(fadeIn = Fade(first, first + length, color))

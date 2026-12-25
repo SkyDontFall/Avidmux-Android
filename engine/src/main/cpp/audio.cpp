@@ -74,8 +74,10 @@ void AudioReader::openResampler(const AVFrame* f) {
     else
         check(av_channel_layout_copy(&in, &f->ch_layout), "Audio");
     SwrContext* swr = nullptr;
-    int err = swr_alloc_set_opts2(&swr, &format_.layout, AV_SAMPLE_FMT_FLTP, format_.rate, &in,
-                                  static_cast<AVSampleFormat>(f->format), f->sample_rate, 0, nullptr);
+    // Both rates stay whole numbers, so the sound never drifts away from the picture.
+    const int common = std::gcd(format_.speed, 100);
+    int err = swr_alloc_set_opts2(&swr, &format_.layout, AV_SAMPLE_FMT_FLTP, format_.rate * (100 / common), &in,
+                                  static_cast<AVSampleFormat>(f->format), f->sample_rate * (format_.speed / common), 0, nullptr);
     swr_.reset(swr);
     const int have = in.nb_channels, out = format_.layout.nb_channels;
     if (err >= 0 && format_.map.empty()) {
@@ -222,6 +224,34 @@ int64_t SoundStream::warmUp(const Piece& p) const {
     return since % step + (4096 + step - 1) / step * step;
 }
 
+void SoundStream::start(const Piece& p) {
+    AudioFormat format = format_;
+    if (!p.keepsPitch) format.speed = p.speed;
+    // Resampling gives the same values only from places that are a whole number of samples apart at both rates,
+    // and once it knows what came before. So a seek starts a little earlier, at such a place.
+    const int64_t first = sampleAt(p.out), begin = std::max(first, at_ - (p.speed == 100 ? warmUp(p) : format_.rate / 4));
+    // Counted from the sample itself, so that rounding never adds up.
+    const int64_t from = p.from + av_rescale(av_rescale(begin, NANO.den, format_.rate) - p.out, p.speed, 100), end = p.from + av_rescale(p.length, p.speed, 100);
+    // Finding stretches that fit together needs a little more than what is heard.
+    const int64_t until = p.speed != 100 && p.keepsPitch ? end + NANO.den / 2 : end;
+    if (reader_ && reader_->media() == p.media.get() && reader_->track() == p.track && readerSpeed_ == format.speed) reader_->restart(from, until);
+    else reader_ = std::make_unique<AudioReader>(p.media, p.track, from, until, format);
+    readerSpeed_ = format.speed;
+    tempo_ = p.speed != 100 && p.keepsPitch ? std::make_unique<Tempo>(format_.layout.nb_channels, format_.rate, p.speed) : nullptr;
+    ready_ = true;
+    if (begin < at_) {
+        std::vector<std::vector<float>> unused(format_.layout.nb_channels, std::vector<float>(at_ - begin));
+        std::vector<float*> to;
+        for (auto& u : unused) to.push_back(u.data());
+        take(to.data(), 0, static_cast<int>(at_ - begin));
+    }
+}
+
+void SoundStream::take(float** planes, int offset, int count) {
+    if (!tempo_) return reader_->read(planes, offset, count);
+    tempo_->read(planes, offset, count, [&](float** to, int at, int n) { reader_->read(to, at, n); });
+}
+
 void SoundStream::read(float** planes, int offset, int count) {
     while (count > 0) {
         while (piece_ < pieces_.size() && at_ >= sampleAt(pieces_[piece_].out + pieces_[piece_].length)) piece_++, ready_ = false;
@@ -232,24 +262,9 @@ void SoundStream::read(float** planes, int offset, int count) {
         }
         const Piece& p = pieces_[piece_];
         const int64_t end = sampleAt(p.out + p.length);
-        if (!ready_) {
-            // Resampling gives the same values only from places that are a whole number of samples apart at both rates,
-            // and once it knows what came before. So a seek starts a little earlier, at such a place.
-            const int64_t begin = std::max(sampleAt(p.out), at_ - warmUp(p));
-            // Counted from the sample itself, so that rounding never adds up.
-            const int64_t from = p.from + av_rescale(begin, NANO.den, format_.rate) - p.out, until = p.from + p.length;
-            if (reader_ && reader_->media() == p.media.get() && reader_->track() == p.track) reader_->restart(from, until);
-            else reader_ = std::make_unique<AudioReader>(p.media, p.track, from, until, format_);
-            ready_ = true;
-            if (begin < at_) {
-                std::vector<std::vector<float>> unused(format_.layout.nb_channels, std::vector<float>(at_ - begin));
-                std::vector<float*> to;
-                for (auto& u : unused) to.push_back(u.data());
-                reader_->read(to.data(), 0, static_cast<int>(at_ - begin));
-            }
-        }
+        if (!ready_) start(p);
         const int n = static_cast<int>(std::min<int64_t>(count, end - at_));
-        reader_->read(planes, offset, n);
+        take(planes, offset, n);
         if (gain_ != 1)
             for (int c = 0; c < format_.layout.nb_channels; c++)
                 for (float *v = planes[c] + offset, *stop = v + n; v < stop; v++) {

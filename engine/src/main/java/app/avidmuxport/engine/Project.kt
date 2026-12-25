@@ -9,7 +9,7 @@ import org.json.JSONObject
 data class ProjectSource(val uri: String, val name: String, val size: Long, val frames: Int)
 
 /** Frames [first] to [last] of the project's source number [source]. */
-data class ProjectSegment(val source: Int, val first: Int, val last: Int, val effects: Effects = Effects.NONE)
+data class ProjectSegment(val source: Int, val first: Int, val last: Int, val effects: Effects = Effects.NONE, val speed: Speed = Speed.NORMAL)
 
 /** An audio file a project refers to. The size and exact length tell whether it is still the same one. */
 data class ProjectSound(val uri: String, val name: String, val size: Long, val durationUs: Long)
@@ -68,7 +68,7 @@ data class Project(
     fun toDraft(videos: List<Footage>, files: List<AddedSound> = emptyList()): Draft {
         require(videos.size == sources.size && videos.indices.all { videos[it].index.count == sources[it].frames })
         require(files.size == sounds.size)
-        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last, it.effects) }), Markers(markStart, markEnd), position, named = named,
+        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last, it.effects, it.speed) }), Markers(markStart, markEnd), position, named = named,
             subtitles = subtitles?.map { s ->
                 SubtitleTrack(s.file?.let { SubtitlesFrom.Added(it, videos[s.video]) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
             }, canvas = canvas, rate = rate, sdr = sdr)
@@ -85,9 +85,11 @@ data class Project(
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
         // Older versions of the app can open what they know.
-        .put("version", if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone }) BEFORE_EFFECTS else VERSION)
+        .put("version", if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone && it.speed.isNormal }) BEFORE_EFFECTS else VERSION)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
-        .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last).put("effects", it.effects.takeUnless { e -> e.isNone }?.toJson()) })
+        .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last).put("effects", it.effects.takeUnless { e -> e.isNone }?.toJson())
+            if (!it.speed.isNormal) put("speed", it.speed.percent).put("keepsPitch", it.speed.keepsPitch)
+        })
         .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
         .put("rate", rate?.toString())
         .put("sdr", if (sdr) true else null)
@@ -120,7 +122,7 @@ data class Project(
             val videos = (listOf(main) + segments.map { it.source }).distinct().filter { v -> segments.any { it.source == v } }
             return Project(
                 videos.map(describe),
-                segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last, it.effects) },
+                segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last, it.effects, it.speed) },
                 draft.markers.start, draft.markers.end, draft.frame, export,
                 files.map(describeSound),
                 draft.sound?.map { t ->
@@ -159,7 +161,8 @@ data class Project(
                 val export = json.optJSONObject("export") ?: JSONObject()
                 return Project(
                     json.getJSONArray("sources").map { ProjectSource(getString("uri"), getString("name"), getLong("size"), getInt("frames")) },
-                    json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last"), optJSONObject("effects")?.let(Effects::fromJson) ?: Effects.NONE) },
+                    json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last"), optJSONObject("effects")?.let(Effects::fromJson) ?: Effects.NONE,
+                        if (has("speed")) Speed.of(getInt("speed"), getBoolean("keepsPitch")) else Speed.NORMAL) },
                     markers.start, markers.end, json.getInt("position"),
                     ExportChoices(
                         Container.entries.find { it.extension == export.optString("container") },

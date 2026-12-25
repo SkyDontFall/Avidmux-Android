@@ -41,6 +41,7 @@ static bool keeps(const PacketEntry& p, int first) {
 }
 
 static void checkCut(const Segment& s, bool follows) {
+    if (s.speed != 100) throw Error("Another speed needs re-encoding.");
     const auto &starts = follows ? s.source->joinStarts() : s.source->copyStarts(), &ends = s.source->copyEnds();
     if (!std::binary_search(starts.begin(), starts.end(), s.first))
         throw Error("The start of the range is not a place this video can be cut without re-encoding.");

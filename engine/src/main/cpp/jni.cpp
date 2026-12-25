@@ -202,16 +202,16 @@ std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
     return v;
 }
 
-/** effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
+/** ranges has the first and last frame, the speed in percent and whether it keeps the pitch, for each segment. effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
 std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ranges, jobjectArray effects = nullptr) {
     const jsize n = env->GetArrayLength(sources);
     std::vector<jlong> handles(n);
-    std::vector<jint> r(2 * n);
+    std::vector<jint> r(4 * n);
     env->GetLongArrayRegion(sources, 0, n, handles.data());
-    env->GetIntArrayRegion(ranges, 0, 2 * n, r.data());
+    env->GetIntArrayRegion(ranges, 0, 4 * n, r.data());
     if (env->ExceptionCheck()) throw JavaException{};
     std::vector<Segment> v;
-    for (jsize i = 0; i < n; i++) v.push_back({sourceAt(handles[i]), r[2 * i], r[2 * i + 1]});
+    for (jsize i = 0; i < n; i++) v.push_back({sourceAt(handles[i]), r[4 * i], r[4 * i + 1], {}, r[4 * i + 2], r[4 * i + 3] != 0});
     if (effects) {
         const auto texts = textsOf(env, effects);
         for (jsize i = 0; i < n; i++) v[i].effects = Effects::parse(texts.at(i));
@@ -555,9 +555,9 @@ JNI(void, readStream)(JNIEnv* env, jobject, jlong stream, jlong first, jshortArr
 }
 
 /**
- * Where the sound of the first track comes from, five numbers for each run without a cut: when it begins in the edited
+ * Where the sound of the first track comes from, six numbers for each run without a cut: when it begins in the edited
  * video, its length, where it begins in the file, all in nanoseconds, the number of the file's track, and which file
- * that is: a place in sources, -1 for the added file, or -2 for silence.
+ * that is: a place in sources, -1 for the added file, or -2 for silence. The last one is the speed in percent.
  */
 JNI(jlongArray, soundPieces)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
     return guard(env, [&] {
@@ -568,7 +568,7 @@ JNI(jlongArray, soundPieces)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
             int64_t which = p.media ? -1 : -2;
             for (size_t i = 0; p.media && i < segments.size() && which < 0; i++)
                 if (segments[i].source == p.media) which = int64_t(i);
-            all.insert(all.end(), {p.out, p.length, p.from, p.track, which});
+            all.insert(all.end(), {p.out, p.length, p.from, p.track, which, p.speed});
         }
         return toLongs(env, all);
     });

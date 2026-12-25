@@ -493,6 +493,7 @@ std::string copyProblem(const SoundTrack& track, const Layout& layout, Container
     const Source* own = nullptr;
     for (auto& p : pieces) {
         if (!p.media) return "Some parts have no sound and need silence.";
+        if (p.speed != 100) return "A part has another speed, so its sound has to be made again.";
         const AVStream* st = p.media->soundStream(p.track);
         if (!canHold(container, st->codecpar->codec_id))
             return std::string(label(container)) + " files cannot hold " + displayName(st->codecpar->codec_id) + " sound.";

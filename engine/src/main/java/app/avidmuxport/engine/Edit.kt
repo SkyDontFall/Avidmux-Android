@@ -39,13 +39,14 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
     }
 }
 
-/** A run of frames, first and last included, and what is done to their pictures. */
-data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE) {
+/** A run of frames, first and last included, what is done to their pictures, and how fast they are played. */
+data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val speed: Speed = Speed.NORMAL) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
     }
 
-    val durationUs: Long get() = source.index.endUs(frames.last) - source.index.startUs(frames.first)
+    /** How long it takes in the edited video. */
+    val durationUs: Long get() = speed.inResult(source.index.endUs(frames.last) - source.index.startUs(frames.first))
 }
 
 /**
@@ -339,7 +340,7 @@ object Exporter {
 /** What silence is written as. */
 internal val SILENT = AudioTrack("", 2, 48000, "")
 
-/** An edit as the native side takes it. [ranges] has the first and last frame of each segment in turn. */
+/** An edit as the native side takes it. For [ranges], see [nativeRanges]. */
 internal class Flat(
     val sources: LongArray, val ranges: IntArray, val start: Long,
     val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>, val effects: Array<String>,
@@ -347,7 +348,7 @@ internal class Flat(
 
 internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
     LongArray(segments.size) { (segments[it].source as VideoSource).handle },
-    IntArray(2 * segments.size) { i -> segments[i / 2].frames.run { if (i % 2 == 0) first else last } },
+    segments.nativeRanges(),
     startUs * 1000,
     plan.flatMap { (t, _, format) ->
         listOf(((t.from as? SoundFrom.Added)?.file as SoundSource?)?.handle ?: 0, t.shiftMs * 1_000_000L, (format?.kbps ?: 0) * 1000L)

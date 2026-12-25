@@ -15,6 +15,7 @@ import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.SoundReader
+import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.changed
 import java.io.File
 import java.nio.file.Files
@@ -60,14 +61,16 @@ class TimelineArtTest : ScreenTest() {
         }
     }
 
-    /** Each column may also know the 5 ms before and after it. */
-    private fun assertLikeTheExport(what: String) {
+    /** Each column may also know the 5 ms before and after it. At another speed, sound that keeps its pitch is made of pieces, which are up to [movedUs] away from their place. */
+    private fun assertLikeTheExport(what: String, movedUs: Long = 0) {
         val shown = waitForWave().shownPeaks()
         val exported = exportedPeaks(wave!!.window.columnUs)
         assertEquals(what, exported.size, shown.size)
+        val away = ((movedUs + wave!!.window.columnUs - 1) / wave!!.window.columnUs).toInt()
+        fun <T> List<T>.near(i: Int, columns: Int) = subList((i - columns).coerceAtLeast(0), (i + columns + 1).coerceAtMost(size))
         for ((i, peak) in shown.map { it.second }.withIndex()) {
-            val near = exported.subList((i - 1).coerceAtLeast(0), (i + 2).coerceAtMost(exported.size))
-            assertTrue("$what: column $i shows $peak, exported are $near", peak <= near.max() + 0.02f && peak >= exported[i] - 0.02f)
+            val near = exported.near(i, 1 + away)
+            assertTrue("$what: column $i shows $peak, exported are $near", peak <= near.max() + 0.02f && shown.near(i, away).maxOf { it.second } >= exported[i] - 0.02f)
         }
         assertTrue("$what: there is something to see", shown.maxOf { it.second } > 0.1f && shown.minOf { it.second } < 0.02f)
     }
@@ -91,6 +94,10 @@ class TimelineArtTest : ScreenTest() {
         assertBeepsAt(0.0, 1.0, 2.0, 3.0)
         assertLikeTheExport("after a cut")
         picture("timeline_cut")
+        model.changeSpeed(0..19, null, Speed(50)); model.changeSpeed(20..99, null, Speed(200))
+        assertBeepsAt(0.0, 1.7, 2.2, 2.7)
+        assertLikeTheExport("at two speeds", movedUs = 30_000)
+        model.undo(); model.undo()
         model.changeSound { it.changed(0) { t -> t.copy(shiftMs = 300) } }
         assertBeepsAt(0.3, 1.3, 2.3, 3.3)
         assertLikeTheExport("later")
@@ -185,6 +192,11 @@ class TimelineArtTest : ScreenTest() {
         val cut = slots(draft.timeline, 0.0, 5.2e6, 5e5)
         assertEquals("a cut only takes some away", whole.filter { it.startUs >= 2e6 }.map { it.picture }, cut.filter { it.startUs >= 1.2e6 }.map { it.picture })
         assertTrue("a new one begins at the cut", cut.any { it.startUs == 400_000L })
+        model.changeSpeed(draft.timeline.all, null, Speed(200))
+        val fast = slots(draft.timeline, 0.0, 2.6e6, 5e5)
+        assertEquals(0L to 2_600_000L, fast.first().startUs to fast.last().endUs)
+        fast.zipWithNext().forEach { (a, b) -> assertEquals(a.endUs, b.startUs) }
+        assertTrue("fewer pictures for less room: ${fast.size} and ${cut.size}", fast.size < cut.size)
     }
 
     @Test

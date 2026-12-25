@@ -33,6 +33,7 @@ import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
+import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.withoutHdr
 import app.avidmuxport.engine.SourceFrame
@@ -631,6 +632,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How many frames the result has in a second, or null if all frames shall keep their times. */
     fun chooseRate(rate: FrameRate?) = edit { it.copy(rate = rate) }
+
+    /** Plays these frames at another speed, as far as they come from the video [only]. */
+    fun changeSpeed(frames: IntRange, only: Footage?, speed: Speed) = edit { it.withSpeed(frames, only, speed) }
 
     /** Whether HDR gets normal colors. */
     fun chooseSdr(sdr: Boolean) = edit { it.copy(sdr = sdr) }

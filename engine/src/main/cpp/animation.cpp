@@ -41,7 +41,7 @@ std::vector<Shown> framesOf(const std::vector<Segment>& segments, double rate) {
     double length = 0;
     for (auto& s : segments) {
         if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount()) throw Error("The range is not valid.");
-        const double tb = av_q2d(s.source->video()->time_base);
+        const double tb = av_q2d(s.inResult(s.source->video()->time_base));
         const int64_t zero = s.source->frame(s.first).pts;
         for (int n = s.first; n <= s.last; n++) all.push_back({length + (s.source->frame(n).pts - zero) * tb, &s, n});
         length += (s.source->frameEnd(s.last) - zero) * tb;

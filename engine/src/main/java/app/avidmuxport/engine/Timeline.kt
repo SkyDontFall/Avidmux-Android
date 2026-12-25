@@ -35,8 +35,13 @@ class Timeline private constructor(val segments: List<Segment>) {
     }
 
     /** With other effects for these frames, as far as they come from the video [only]. Segments that are only partly meant are split. */
-    fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Timeline = of(
-        slice(0..<frames.first) + slice(frames).map { if (only == null || it.source == only) it.copy(effects = change(it)) else it } +
+    fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Timeline = changed(frames, only) { it.copy(effects = change(it)) }
+
+    /** The same for their speed. */
+    fun withSpeed(frames: IntRange, only: Footage? = null, speed: Speed): Timeline = changed(frames, only) { it.copy(speed = speed) }
+
+    private fun changed(frames: IntRange, only: Footage?, change: (Segment) -> Segment): Timeline = of(
+        slice(0..<frames.first) + slice(frames).map { if (only == null || it.source == only) change(it) else it } +
             slice(frames.last + 1..lastFrame),
     )
 
@@ -56,7 +61,7 @@ class Timeline private constructor(val segments: List<Segment>) {
         val i = segmentAt(frame)
         val index = segments[i].source.index
         val first = segments[i].frames.first
-        return firstTimes[i] + inSource(index, first + frame - firstFrames[i]) - index.startUs(first)
+        return firstTimes[i] + segments[i].speed.inResult(inSource(index, first + frame - firstFrames[i]) - index.startUs(first))
     }
 
     /** The frame on screen at this time. */
@@ -64,7 +69,7 @@ class Timeline private constructor(val segments: List<Segment>) {
         val found = firstTimes.binarySearch(timeUs.coerceIn(0, durationUs - 1))
         val i = if (found >= 0) found else -found - 2
         val index = segments[i].source.index
-        val inSource = timeUs.coerceIn(0, durationUs - 1) - firstTimes[i] + index.startUs(segments[i].frames.first)
+        val inSource = segments[i].speed.placeInSource(timeUs.coerceIn(0, durationUs - 1) - firstTimes[i]) + index.startUs(segments[i].frames.first)
         return frameOf(i, index.frameAt(inSource))
     }
 
@@ -113,16 +118,16 @@ class Timeline private constructor(val segments: List<Segment>) {
 
     override fun equals(other: Any?) = other is Timeline && other.segments == segments
     override fun hashCode() = segments.hashCode()
-    override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { if (it.effects.isNone) "${it.frames}" else "${it.frames} ${it.effects.names}" }
+    override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { listOfNotNull(it.frames, it.effects.names.takeUnless { _ -> it.effects.isNone }, it.speed.label.takeUnless { _ -> it.speed.isNormal }).joinToString(" ") }
 
     companion object {
-        /** Neighbors that continue each other in the same source with the same effects become one segment, as there is no cut between them. */
+        /** Neighbors that continue each other in the same source with the same effects and speed become one segment, as there is no cut between them. */
         fun of(segments: List<Segment>): Timeline {
             require(segments.isNotEmpty()) { "no segments" }
             val joined = mutableListOf<Segment>()
             for (s in segments) {
                 val before = joined.lastOrNull()
-                if (before != null && before.source == s.source && before.frames.last + 1 == s.frames.first && before.effects == s.effects)
+                if (before != null && before.source == s.source && before.frames.last + 1 == s.frames.first && before.effects == s.effects && before.speed == s.speed)
                     joined[joined.lastIndex] = before.copy(frames = before.frames.first..s.frames.last)
                 else joined += s
             }

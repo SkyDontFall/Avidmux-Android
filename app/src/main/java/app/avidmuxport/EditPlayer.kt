@@ -132,10 +132,11 @@ class EditPlayer(context: Context, private val listener: Listener) {
             item.setClippingConfiguration(clip.build())
         }
         val picture = FilteringMediaSource(pictures.createMediaSource(item.build()), C.TRACK_TYPE_VIDEO)
+            .let { if (s.speed.isNormal) it else ScaledSource(it, s.speed) }
         val sound = sound ?: return picture
         return MergingMediaSource(
             /* adjustPeriodTimeOffsets = */ true, /* clipDurations = */ false,
-            picture, sound.part(t.startUsOf(i), s.durationUs, delayUs = s.firstFrameUs() - s.clockUs()),
+            picture, sound.part(t.startUsOf(i), s.durationUs, delayUs = s.speed.inResult(s.firstFrameUs() - s.clockUs())),
         )
     }
 
@@ -150,7 +151,7 @@ class EditPlayer(context: Context, private val listener: Listener) {
     }
 
     /** What the player calls the start of this segment. */
-    private fun startOf(s: Segment): Long = if (s.isWhole()) s.source.info.playerOffsetUs else 0
+    private fun startOf(s: Segment): Long = if (s.isWhole()) s.speed.inResult(s.source.info.playerOffsetUs) else 0
 
     fun pause() = player.pause()
 

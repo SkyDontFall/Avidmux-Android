@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "tempo.h"
 #include "sound.h"
 
 extern "C" {
@@ -17,6 +18,7 @@ struct AudioFormat {
     AVChannelLayout layout = AV_CHANNEL_LAYOUT_STEREO;
     int inputs = 0;           // see SoundTrack
     std::vector<int> map{};
+    int speed = 100;  // in percent. Faster sound gets higher, as from a tape.
 };
 
 /**
@@ -89,7 +91,13 @@ private:
     float gain_;
     int64_t length_, at_ = 0, clipped_ = 0;
     size_t piece_ = 0;
+    /** Gets ready to read a piece from the current place on. */
+    void start(const Piece& p);
+    void take(float** planes, int offset, int count);
+
     std::unique_ptr<AudioReader> reader_;
+    std::unique_ptr<Tempo> tempo_;  // for a piece at another speed that keeps its pitch
+    int readerSpeed_ = 100;
     bool ready_ = false;  // the reader is at at_
 };
 

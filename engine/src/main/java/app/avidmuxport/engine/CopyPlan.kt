@@ -24,7 +24,7 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
      * moves outward, so that added audio files stay where they are against the picture.
      */
     fun startUs(chosenUs: Long): Long =
-        chosenUs + moves.filter { it.segment == 0 && !it.isEnd }.sumOf { m -> chosen[0].source.index.run { startUs(m.possible) - startUs(m.chosen) } }
+        chosenUs + moves.filter { it.segment == 0 && !it.isEnd }.sumOf { m -> chosen[0].run { speed.inResult(source.index.startUs(m.possible) - source.index.startUs(m.chosen)) } }
 
     /**
      * When in the copy this frame of the chosen part is shown, in microseconds. If the copy leaves it out, the next one
@@ -41,7 +41,7 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
         val at = whole.sourceFrame(frame).frame
         return kept[segment].run {
             when {
-                at <= frames.last -> before + source.index.run { startUs(maxOf(at, frames.first)) - startUs(frames.first) }
+                at <= frames.last -> before + speed.inResult(source.index.run { startUs(maxOf(at, frames.first)) - startUs(frames.first) })
                 segment < kept.lastIndex -> before + durationUs
                 else -> null
             }

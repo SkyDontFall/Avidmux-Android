@@ -3,6 +3,7 @@ package app.avidmuxport.engine
 
 import android.os.ParcelFileDescriptor
 import java.math.BigInteger
+import java.util.Locale
 import kotlin.math.abs
 
 /** Opens pictures for the engine: a file descriptor that it closes, or -1. Called on any thread. */
@@ -46,6 +47,9 @@ data class FrameRate(val pictures: Int, val seconds: Int) {
             val shared = BigInteger.valueOf(thousandths.toLong()).gcd(BigInteger.valueOf(1000)).toInt()
             return FrameRate(thousandths / shared, 1000 / shared)
         }
+
+        /** The usual rate next to this many pictures a second. */
+        fun near(perSecond: Double): FrameRate = parse("%.3f".format(Locale.ROOT, perSecond.coerceIn(1.0, 240.0)))!!
 
         fun read(text: String): FrameRate? = try {
             text.split('/').takeIf { it.size == 2 }?.let { (pictures, seconds) -> FrameRate(pictures.toInt(), seconds.toInt()) }

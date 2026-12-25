@@ -27,6 +27,7 @@ import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.VideoSource
@@ -233,6 +234,28 @@ class EffectsPanelTest : ScreenTest() {
         tap("Deinterlace")
         assertEquals(true, effects[0].deinterlaced)
         assertEquals(listOf("zoom", "deinterlace"), effects[0].names)
+    }
+
+    @Test
+    fun speed() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        val before = draft.timeline.durationUs
+        pick("Normal", "2×")
+        assertEquals(Speed(200), draft.timeline.segments[0].speed)
+        assertEquals(before / 2, draft.timeline.durationUs)
+        tap("Keep the pitch")
+        assertEquals(Speed(200, keepsPitch = false), draft.timeline.segments[0].speed)
+        picture("effects_speed")
+        pick("2×", "Another…")
+        screen.onNode(hasSetTextAction() and isFocused()).performTextReplacement("0.8")
+        screen.onAllNodesWithText("Set").onLast().performClick()
+        screen.waitForIdle()
+        assertEquals(Speed(80, keepsPitch = false), draft.timeline.segments[0].speed)
+        pick("0.8×", "Normal")
+        assertEquals(Speed.NORMAL, draft.timeline.segments[0].speed)
+        model.undo()
+        assertEquals("undone", 80, draft.timeline.segments[0].speed.percent)
     }
 
     /** The first or the last frame is only the color, whatever is cut away later. */

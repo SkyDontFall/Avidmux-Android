@@ -58,16 +58,18 @@ fun slots(timeline: Timeline, fromUs: Double, toUs: Double, usPerHeight: Double)
     for (i in timeline.segmentAt(timeline.frameAt(fromUs.toLong()))..last) {
         val segment = timeline.segments[i]
         val index = segment.source.index
-        val wide = segment.source.info.displayAspect.coerceIn(0.5, 2.4) * usPerHeight
+        val wide = segment.source.info.displayAspect.coerceIn(0.5, 2.4) * usPerHeight * segment.speed.percent / 100
         val step = SMALLEST_SLOT_US shl log2(wide / SMALLEST_SLOT_US).roundToInt().coerceIn(0, 40)
         val start = index.startUs(segment.frames.first)
         val end = index.endUs(segment.frames.last)
-        // From the source's clock to that of the edited video.
-        val shift = timeline.startUsOf(i) - start
-        for (n in maxOf(start, fromUs.toLong() - shift) / step..minOf(end - 1, toUs.toLong() - shift) / step) {
+        // From the source's clock to that of the edited video, and back.
+        val begin = timeline.startUsOf(i)
+        fun shown(us: Long) = begin + segment.speed.inResult(us - start)
+        fun inSource(us: Double) = start + segment.speed.placeInSource(us.toLong() - begin)
+        for (n in maxOf(start, inSource(fromUs)) / step..minOf(end - 1, inSource(toUs)) / step) {
             val from = maxOf(start, n * step)
             val to = minOf(end, (n + 1) * step)
-            add(Slot(from + shift, to + shift, SourceFrame(segment.source, index.keyframeNear((from + to) / 2))))
+            add(Slot(shown(from), shown(to), SourceFrame(segment.source, index.keyframeNear((from + to) / 2))))
         }
     }
 }
@@ -272,7 +274,7 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         fun partOf(piece: SoundPiece): LongRange? {
             val start = maxOf(from, piece.out)
             val end = minOf(until, piece.out + piece.length)
-            return if (start >= end) null else start - piece.out + piece.from..<end - piece.out + piece.from
+            return if (start >= end) null else piece.inFile(start)..<piece.inFile(end)
         }
 
         fun addSilence(piece: SoundPiece) = raise(maxOf(from, piece.out), minOf(until, piece.out + piece.length), 0f)
@@ -280,7 +282,6 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         /** Block number [block] of the file, as far as it belongs to [piece]. */
         fun add(piece: SoundPiece, block: Long, loudness: ShortArray) {
             val part = partOf(piece) ?: return
-            val shift = piece.out - piece.from
             fun loud(i: Int) = loudness[i.coerceIn(0, BLOCK - 1)].toInt() and 0xffff
             for (i in 0..<BLOCK) {
                 val stretch = (block * BLOCK + i) * LoudnessReader.STRETCH
@@ -290,7 +291,7 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
                 // At a cut, what is loud may be in the part of this stretch that was cut away. The next one inside tells.
                 val inside = if (start > stretch) loud(i + 1) else if (end < stretch + LoudnessReader.STRETCH) loud(i - 1) else loud(i)
                 // Louder than full scale is cut off, as in exports.
-                raise(start + shift, end + shift, minOf(1f, minOf(loud(i), inside) * gain))
+                raise(maxOf(from, piece.inEdit(start)), minOf(until, piece.inEdit(end)), minOf(1f, minOf(loud(i), inside) * gain))
             }
         }
 

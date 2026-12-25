@@ -271,8 +271,7 @@ def sound(temp):
     press("Audio.*")
     press("More for track 1")
     press("Save as audio file…")
-    press("Save", 20)
-    touch("keyevent KEYCODE_BACK")
+    press("Save", 20)  # the sheet closes by itself, so that the message can be seen (bug 29)
     check(streams(pull(saved(60), temp)), ["aac"], "only the sound")
 
 

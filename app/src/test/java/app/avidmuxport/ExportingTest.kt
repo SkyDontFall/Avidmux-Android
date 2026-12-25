@@ -23,7 +23,7 @@ class ExportingTest : ScreenTest() {
     private fun openSheet() {
         choose("Export…")
         // The sheet finds out in the background what is possible.
-        waitFor("sheet") { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
         repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
     }
 

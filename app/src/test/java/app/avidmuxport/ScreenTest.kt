@@ -110,9 +110,16 @@ abstract class ScreenTest {
     }
 
     /** Without the decoders of a phone, the app says that it cannot play the video. That lies over the lowest buttons. */
-    protected fun closePlayProblem() {
+    protected fun closePlayProblem(): Boolean {
         val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true) or hasText("Image sequences can only be played", substring = true))
-        if (problem.fetchSemanticsNodes().isNotEmpty()) problem.onFirst().onSiblings().filterToOne(hasText("OK")).performClick()
+        if (problem.fetchSemanticsNodes().isEmpty()) return false
+        problem.onFirst().onSiblings().filterToOne(hasText("OK")).performClick()
+        return true
+    }
+
+    /** After "Export…". That message can appear just before the tap and take it, so the button is tapped again then. */
+    protected fun waitForSheet(isOpen: () -> Boolean) = waitFor("sheet") {
+        isOpen() || closePlayProblem().also { if (it) choose("Export…") } && isOpen()
     }
 
     /** Jumps with the "Go to…" panel, which stays open. */

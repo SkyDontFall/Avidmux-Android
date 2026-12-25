@@ -103,7 +103,7 @@ class ImageSeriesTest : ScreenTest() {
         assertEquals(50, draft.timeline.frameCount)
 
         choose("Export…")
-        waitFor("sheet") { exists("000-029.png: An image sequence has to be encoded to become a video.") }
+        waitForSheet { exists("000-029.png: An image sequence has to be encoded to become a video.") }
         picture("images_export")
         screen.onNodeWithText("Move 1 cut and export").performScrollTo().assertIsNotEnabled()
         waitFor("ready") { runCatching { screen.onNodeWithText("Re-encode and export").assertIsEnabled() }.isSuccess }

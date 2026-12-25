@@ -53,7 +53,7 @@ class SubtitleTest : ScreenTest() {
 
     private fun openExport(type: String) {
         choose("Export…")
-        waitFor("sheet") { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText(type).performScrollTo().performClick()
         repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
     }

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
 /**
  * Two points in time, each at the start of a frame, or after the last one. The marked part goes from [start] up to
  * [end]: the frame at the end marker is not part of it. Both at the same place mark nothing.
@@ -85,15 +88,46 @@ data class Draft(
     /** With the effects of these frames changed, as far as they come from the video [only]. */
     fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Draft = copy(timeline = timeline.withEffects(frames, only, change))
 
-    /** With these frames played at another speed, as far as they come from the video [only]. */
-    fun withSpeed(frames: IntRange, only: Footage?, speed: Speed): Draft = copy(timeline = timeline.withSpeed(frames, only, speed))
+    /**
+     * With these frames played at another speed, as far as they come from the video [only]. With another [toPercent], each segment
+     * among them gets a ramp: it is played from the one speed to the other.
+     */
+    fun withSpeed(frames: IntRange, only: Footage?, percent: Int, toPercent: Int = percent, keepsPitch: Boolean = true): Draft = withMotion(frames, only) { s ->
+        val speed = if (percent == toPercent) Speed.of(percent, keepsPitch) else {
+            val index = s.source.index
+            // A ramp belongs to the source, and that is played the other way round.
+            val (from, to) = if (s.motion.reversed) toPercent to percent else percent to toPercent
+            Speed(from, keepsPitch, Ramp(to, index.startUs(s.frames.first), index.endUs(s.frames.last)))
+        }
+        s.motion.copy(speed = speed)
+    }
+
+    /** With these frames played in another way. A frozen frame stays as it is. */
+    fun withMotion(frames: IntRange, only: Footage?, change: (Segment) -> Motion): Draft =
+        copy(timeline = timeline.changed(frames, only) { if (it.motion.holdUs > 0) it else it.copy(motion = change(it)) })
+
+    /**
+     * With the picture of the current frame shown for this long. Either the sound pauses, and what follows comes later. Or it goes on, and
+     * the picture goes on at the place where the sound is then, at the latest at the end of the segment. That needs a part that is played forwards.
+     */
+    fun freeze(lengthUs: Long, soundGoesOn: Boolean): Draft? {
+        val at = timeline.segmentAt(frame)
+        val segment = timeline.segments[at]
+        val shown = timeline.sourceFrame(frame).frame
+        if (!soundGoesOn) return insert(listOf(segment.copy(frames = shown..shown, motion = Motion(holdUs = lengthUs))))
+        if (!segment.motion.isForward) return null
+        val end = timeline.startUs(frame) + lengthUs
+        val last = timeline.framesOf(at).last.let { if (timeline.endUs(it) <= end) it else timeline.frameAt(end - 1) }
+        return withMotion(frame..last, null) { it.motion.copy(still = shown) }
+    }
 
     /**
      * The frame rate of an export, or null if all its frames keep their times. Faster parts would have more frames in a second
-     * than many players can show, so then the result gets the usual rate of the main video.
+     * than many players can show, so then the result gets the usual rate of the main video. So it does with a frozen frame, as some players do not like one
+     * frame that stays for seconds.
      */
     fun exportRate(main: Footage): FrameRate? =
-        rate ?: if (exportSegments.none { it.speed.percent > 100 }) null else FrameRate.near(main.index.run { count * 1e6 / durationUs })
+        rate ?: if (exportSegments.none { it.speed.isFast || it.motion.holdUs > 0 }) null else FrameRate.near(main.index.run { count * 1e6 / durationUs })
 
     /** The subtitle tracks of the result. */
     val subtitleTracks: List<SubtitleTrack> get() = subtitles ?: SubtitleTrack.allOf(timeline.segments)
@@ -111,10 +145,12 @@ data class Draft(
         .map { i -> timeline.framesOf(i).run { maxOf(first, frames.first)..minOf(last, frames.last) } }
 
     /** The fade at the start of the first of these segments, or at the end of the last one. */
-    fun fadeOf(frames: IntRange, only: Footage?, isIn: Boolean): Fade? = fadingSegment(frames, only, isIn)?.effects?.run { if (isIn) fadeIn else fadeOut }
+    fun fadeOf(frames: IntRange, only: Footage?, isIn: Boolean): Fade? = fadingSegment(frames, only, isIn)?.run { if (isIn != motion.reversed) effects.fadeIn else effects.fadeOut }
 
     /** How long that takes in the edited video. */
-    fun fadeUs(frames: IntRange, only: Footage?, isIn: Boolean): Long? = fadeOf(frames, only, isIn)?.let { fadingSegment(frames, only, isIn)!!.speed.inResult(it.endUs - it.startUs) }
+    fun fadeUs(frames: IntRange, only: Footage?, isIn: Boolean): Long? = fadeOf(frames, only, isIn)?.let { fade ->
+        fadingSegment(frames, only, isIn)!!.run { abs(timeAt(fade.endUs.toDouble()) - timeAt(fade.startUs.toDouble())).roundToLong() }
+    }
 
     private fun fadingSegment(frames: IntRange, only: Footage?, isIn: Boolean): Segment? = partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() }
         ?.let { timeline.segments[timeline.segmentAt(it.first)] }
@@ -124,16 +160,20 @@ data class Draft(
      * no longer than its segment, whose speed counts, and none at all for a length of 0 or a segment with a single frame.
      */
     fun withFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int): Draft {
-        val without = withEffects(frames, only) { if (isIn) it.effects.copy(fadeIn = null) else it.effects.copy(fadeOut = null) }
+        val without = withEffects(frames, only) { if (isIn != it.motion.reversed) it.effects.copy(fadeIn = null) else it.effects.copy(fadeOut = null) }
         val part = without.partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() } ?: return without
         return without.withEffects(part) { segment ->
             val index = segment.source.index
             val first = index.startUs(segment.frames.first)
             val last = index.startUs(segment.frames.last)
-            val length = minOf(segment.speed.inSource(lengthUs), last - first)
+            val atStart = isIn != segment.motion.reversed
+            // From the first or the last frame, as far as the user wants it in the edited video.
+            val near = segment.timeAt((if (atStart) first else last).toDouble())
+            val far = segment.placeAt((if (isIn) near + lengthUs else near - lengthUs).coerceIn(0.0, segment.durationUs.toDouble())).roundToLong()
+            val length = minOf(abs(far - if (atStart) first else last), last - first)
             when {
-                length <= 0 -> segment.effects
-                isIn -> segment.effects.copy(fadeIn = Fade(first, first + length, color))
+                length <= 0 || segment.motion.still != null -> segment.effects
+                atStart -> segment.effects.copy(fadeIn = Fade(first, first + length, color))
                 else -> segment.effects.copy(fadeOut = Fade(last - length, last, color))
             }
         }
@@ -142,7 +182,8 @@ data class Draft(
     /** With a slow movement in each of these segments, from its first to its last frame, or without any. */
     fun withZoom(frames: IntRange, only: Footage?, start: ZoomPart, end: ZoomPart): Draft = withEffects(frames, only) { segment ->
         val index = segment.source.index
-        val zoom = if (start == ZoomPart.ALL && end == ZoomPart.ALL) null else Zoom(start, end, index.startUs(segment.frames.first), index.startUs(segment.frames.last))
+        val (from, to) = if (segment.motion.reversed) end to start else start to end
+        val zoom = if (start == ZoomPart.ALL && end == ZoomPart.ALL) null else Zoom(from, to, index.startUs(segment.frames.first), index.startUs(segment.frames.last))
         segment.effects.copy(zoom = zoom)
     }
 

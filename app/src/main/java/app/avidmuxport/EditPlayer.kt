@@ -114,29 +114,49 @@ class EditPlayer(context: Context, private val listener: Listener) {
         player.prepare()
     }
 
-    private fun Segment.isWhole() = frames.first == 0 && frames.last == source.index.lastFrame
+    /** What the player shows of the file. It cannot go backwards, so then the first picture stays. */
+    private fun Segment.played(): IntRange = if (motion.isForward) frames else shownAt(0).let { it..it }
+    private fun Segment.isWhole() = played() == 0..source.index.lastFrame
+
+    /** How the times of the file become those of the edited video, or null if they are the same. */
+    private fun Segment.clockChange(): ClockChange? {
+        val offset = source.info.playerOffsetUs
+        if (!motion.isForward) {
+            val (from, until) = played().first.let { source.index.startUs(it) to source.index.endUs(it) }
+            val times = durationUs.toDouble() / (until - from)
+            return ClockChange({ it * times }, { it / times }, 1 / times)
+        }
+        if (speed.isNormal) return null
+        val zero = speed.timeOf(-offset.toDouble())
+        val length = source.index.run { endUs(frames.last) - startUs(frames.first) }
+        return ClockChange({ speed.timeOf(it - offset) - zero }, { speed.placeOf(it + zero) + offset }, length.toDouble() / durationUs)
+    }
+
+    private fun ClockChange?.toPlayer(us: Long) = this?.toPlayer(us) ?: us
 
     /** When the first frame of this segment is due by the clock of its file, as the player counts. */
-    private fun Segment.firstFrameUs() = source.info.playerOffsetUs + source.index.startUs(frames.first)
+    private fun Segment.firstFrameUs() = source.info.playerOffsetUs + source.index.startUs(played().first)
 
     /** Where the player's clock for this segment starts by the clock of its file. */
     private fun Segment.clockUs() = if (isWhole()) 0 else firstFrameUs().coerceAtLeast(0)
 
     private fun source(t: Timeline, i: Int): MediaSource {
         val s = t.segments[i]
+        val clock = s.clockChange()
         val item = MediaItem.Builder().setUri(listener.uriOf(s.source))
         // A whole file needs no clipping, which not every file type supports.
         if (!s.isWhole()) {
             val clip = ClippingConfiguration.Builder().setStartPositionUs(s.clockUs())
-            if (s.frames.last < s.source.index.lastFrame) clip.setEndPositionUs(s.source.info.playerOffsetUs + s.source.index.endUs(s.frames.last))
+            val last = s.played().last
+            if (last < s.source.index.lastFrame) clip.setEndPositionUs(s.source.info.playerOffsetUs + s.source.index.endUs(last))
             item.setClippingConfiguration(clip.build())
         }
         val picture = FilteringMediaSource(pictures.createMediaSource(item.build()), C.TRACK_TYPE_VIDEO)
-            .let { if (s.speed.isNormal) it else ScaledSource(it, s.speed) }
+            .let { if (clock == null) it else ScaledSource(it, clock) }
         val sound = sound ?: return picture
         return MergingMediaSource(
             /* adjustPeriodTimeOffsets = */ true, /* clipDurations = */ false,
-            picture, sound.part(t.startUsOf(i), s.durationUs, delayUs = s.speed.inResult(s.firstFrameUs() - s.clockUs())),
+            picture, sound.part(t.startUsOf(i), s.durationUs, delayUs = clock.toPlayer(s.firstFrameUs()) - clock.toPlayer(s.clockUs())),
         )
     }
 
@@ -144,23 +164,24 @@ class EditPlayer(context: Context, private val listener: Listener) {
         val t = timeline ?: return
         val i = t.segmentAt(frame)
         val at = startOf(t.segments[i]) + t.startUs(frame) - t.startUsOf(i)
-        player.seekTo(i, (at + 999) / 1000)
+        // Rounded down, as the player leaves out every frame that is due before this time.
+        player.seekTo(i, at / 1000)
         // Needed again after an error.
         player.prepare()
         player.play()
     }
 
     /** What the player calls the start of this segment. */
-    private fun startOf(s: Segment): Long = if (s.isWhole()) s.speed.inResult(s.source.info.playerOffsetUs) else 0
+    private fun startOf(s: Segment): Long = if (s.isWhole()) s.clockChange().toPlayer(s.source.info.playerOffsetUs) else 0
 
     fun pause() = player.pause()
 
-    /** The frame on screen. While seeking, the one asked for. */
+    /** The frame on screen. While seeking, the one asked for. The player counts only whole milliseconds, so it may be up to one later. */
     fun frame(): Int {
         val t = timeline ?: return 0
         if (player.playbackState == Player.STATE_ENDED) return t.lastFrame
         val i = player.currentMediaItemIndex.coerceIn(t.segments.indices)
-        val at = t.startUsOf(i) + player.currentPosition * 1000 - startOf(t.segments[i])
+        val at = t.startUsOf(i) + player.currentPosition * 1000 + 999 - startOf(t.segments[i])
         return t.frameAt(at).coerceIn(t.framesOf(i))
     }
 

@@ -16,14 +16,23 @@ import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
-import app.avidmuxport.engine.Speed
+import kotlin.math.ceil
+import kotlin.math.roundToLong
+
+/** Turns the times of a file into those the player goes by, and back. Time 0 stays, and none goes back. */
+class ClockChange(private val change: (Double) -> Double, private val back: (Double) -> Double, val average: Double) {
+    fun toPlayer(us: Long): Long = if (isTime(us)) change(us.toDouble()).roundToLong() else us
+
+    /** Never before a time that becomes this one, so that a frame is found at its start. */
+    fun toFile(us: Long): Long = if (isTime(us) && us != 0L) ceil(back(us + 0.5)).toLong() else us
+}
 
 /**
  * A video whose pictures are shown faster or slower. All its times are changed here, so the player itself goes on at its usual
  * speed, and the sound beside it, which the engine makes at the right speed, stays as exports have it.
  */
 @OptIn(UnstableApi::class)
-class ScaledSource(source: MediaSource, private val speed: Speed) : WrappingMediaSource(source) {
+class ScaledSource(source: MediaSource, private val speed: ClockChange) : WrappingMediaSource(source) {
     override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
         ScaledPeriod(mediaSource.createPeriod(id, allocator, speed.toFile(startPositionUs)), speed)
 
@@ -37,11 +46,8 @@ class ScaledSource(source: MediaSource, private val speed: Speed) : WrappingMedi
 @OptIn(UnstableApi::class)
 private fun isTime(us: Long) = us != C.TIME_UNSET && us != C.TIME_END_OF_SOURCE && us != Long.MAX_VALUE
 
-private fun Speed.toPlayer(us: Long) = if (isTime(us)) inResult(us) else us
-private fun Speed.toFile(us: Long) = if (isTime(us)) placeInSource(us) else us
-
 @OptIn(UnstableApi::class)
-private class ScaledTimeline(inner: Timeline, private val speed: Speed) : ForwardingTimeline(inner) {
+private class ScaledTimeline(inner: Timeline, private val speed: ClockChange) : ForwardingTimeline(inner) {
     override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window =
         super.getWindow(windowIndex, window, speed.toFile(defaultPositionProjectionUs)).apply {
             durationUs = speed.toPlayer(durationUs)
@@ -56,7 +62,7 @@ private class ScaledTimeline(inner: Timeline, private val speed: Speed) : Forwar
 }
 
 @OptIn(UnstableApi::class)
-private class ScaledPeriod(val inner: MediaPeriod, private val speed: Speed) : MediaPeriod, MediaPeriod.Callback {
+private class ScaledPeriod(val inner: MediaPeriod, private val speed: ClockChange) : MediaPeriod, MediaPeriod.Callback {
     private var callback: MediaPeriod.Callback? = null
 
     override fun prepare(callback: MediaPeriod.Callback, positionUs: Long) {
@@ -102,7 +108,7 @@ private class ScaledPeriod(val inner: MediaPeriod, private val speed: Speed) : M
 }
 
 @OptIn(UnstableApi::class)
-private class ScaledStream(val inner: SampleStream, private val speed: Speed) : SampleStream {
+private class ScaledStream(val inner: SampleStream, private val speed: ClockChange) : SampleStream {
     override fun isReady() = inner.isReady
     override fun maybeThrowError() = inner.maybeThrowError()
     override fun skipData(positionUs: Long) = inner.skipData(speed.toFile(positionUs))
@@ -113,7 +119,7 @@ private class ScaledStream(val inner: SampleStream, private val speed: Speed) : 
         if (result == C.RESULT_BUFFER_READ && !buffer.isEndOfStream) buffer.timeUs = speed.toPlayer(buffer.timeUs)
         // Decoders are told how fast they have to be.
         if (result == C.RESULT_FORMAT_READ) formatHolder.format = formatHolder.format?.run {
-            if (frameRate > 0) buildUpon().setFrameRate(frameRate * speed.percent / 100).build() else this
+            if (frameRate > 0) buildUpon().setFrameRate((frameRate * speed.average).toFloat()).build() else this
         }
         return result
     }

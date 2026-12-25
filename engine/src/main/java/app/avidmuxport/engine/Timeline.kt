@@ -31,68 +31,56 @@ class Timeline private constructor(val segments: List<Segment>) {
     fun sourceFrame(frame: Int, output: OutputPicture? = null): SourceFrame {
         val i = segmentAt(frame)
         val s = segments[i]
-        return SourceFrame(s.source, s.frames.first + frame - firstFrames[i], output?.let { Finish(s.effects, it) })
+        return SourceFrame(s.source, s.shownAt(frame - firstFrames[i]), output?.let { Finish(s.effects, it) })
     }
 
     /** With other effects for these frames, as far as they come from the video [only]. Segments that are only partly meant are split. */
     fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Timeline = changed(frames, only) { it.copy(effects = change(it)) }
 
-    /** The same for their speed. */
-    fun withSpeed(frames: IntRange, only: Footage? = null, speed: Speed): Timeline = changed(frames, only) { it.copy(speed = speed) }
-
-    private fun changed(frames: IntRange, only: Footage?, change: (Segment) -> Segment): Timeline = of(
+    /** With any other change of these segments. */
+    fun changed(frames: IntRange, only: Footage?, change: (Segment) -> Segment): Timeline = of(
         slice(0..<frames.first) + slice(frames).map { if (only == null || it.source == only) change(it) else it } +
             slice(frames.last + 1..lastFrame),
     )
 
     /** The edited frame that shows this source frame of a segment, or the nearest one the segment has. */
     fun frameOf(segment: Int, sourceFrame: Int): Int {
-        val frames = segments[segment].frames
-        return firstFrames[segment] + sourceFrame.coerceIn(frames) - frames.first
+        val s = segments[segment]
+        val frame = sourceFrame.coerceIn(s.frames)
+        return firstFrames[segment] + if (s.motion.reversed) s.frames.last - frame else frame - s.frames.first
     }
 
-    fun startUs(frame: Int): Long = timeUs(frame) { index, n -> index.startUs(n) }
-    fun endUs(frame: Int): Long = timeUs(frame) { index, n -> index.endUs(n) }
+    fun startUs(frame: Int): Long = segmentAt(frame).let { i -> firstTimes[i] + segments[i].beginUs(frame - firstFrames[i]) }
+    fun endUs(frame: Int): Long = segmentAt(frame).let { i -> firstTimes[i] + segments[i].beginUs(frame - firstFrames[i] + 1) }
 
     /** The time of a marker: where this frame starts, or the end for the frame count. */
     fun markerUs(at: Int): Long = if (at == frameCount) durationUs else startUs(at)
-
-    private inline fun timeUs(frame: Int, inSource: (FrameIndex, Int) -> Long): Long {
-        val i = segmentAt(frame)
-        val index = segments[i].source.index
-        val first = segments[i].frames.first
-        return firstTimes[i] + segments[i].speed.inResult(inSource(index, first + frame - firstFrames[i]) - index.startUs(first))
-    }
 
     /** The frame on screen at this time. */
     fun frameAt(timeUs: Long): Int {
         val found = firstTimes.binarySearch(timeUs.coerceIn(0, durationUs - 1))
         val i = if (found >= 0) found else -found - 2
-        val index = segments[i].source.index
-        val inSource = segments[i].speed.placeInSource(timeUs.coerceIn(0, durationUs - 1) - firstTimes[i]) + index.startUs(segments[i].frames.first)
-        return frameOf(i, index.frameAt(inSource))
+        return firstFrames[i] + segments[i].indexAt(timeUs.coerceIn(0, durationUs - 1) - firstTimes[i])
     }
 
     fun isKeyframe(frame: Int): Boolean = sourceFrame(frame).run { source.index.isKeyframe(this.frame) }
 
-    fun keyframeBefore(frame: Int): Int? {
-        for (i in segmentAt(frame) downTo 0) {
-            val s = segments[i]
-            val from = if (frame in framesOf(i)) sourceFrame(frame).frame else s.frames.last + 1
-            val key = s.source.index.keyframeBefore(from)
-            if (key != null && key in s.frames) return frameOf(i, key)
-        }
-        return null
-    }
+    fun keyframeBefore(frame: Int): Int? = (segmentAt(frame) downTo 0).firstNotNullOfOrNull { keyframeIn(it, frame, before = true) }
+    fun keyframeAfter(frame: Int): Int? = (segmentAt(frame)..segments.lastIndex).firstNotNullOfOrNull { keyframeIn(it, frame, before = false) }
 
-    fun keyframeAfter(frame: Int): Int? {
-        for (i in segmentAt(frame)..segments.lastIndex) {
-            val s = segments[i]
-            val from = if (frame in framesOf(i)) sourceFrame(frame).frame else s.frames.first - 1
-            val key = s.source.index.keyframeAfter(from)
-            if (key != null && key in s.frames) return frameOf(i, key)
+    /** The nearest keyframe of this segment that is seen before or after this frame. */
+    private fun keyframeIn(segment: Int, frame: Int, before: Boolean): Int? {
+        val s = segments[segment]
+        // A picture that stays has nothing to go to.
+        if (s.motion.still != null) return null
+        val index = s.source.index
+        val lower = before != s.motion.reversed
+        val from = when {
+            frame in framesOf(segment) -> sourceFrame(frame).frame
+            lower -> s.frames.last + 1
+            else -> s.frames.first - 1
         }
-        return null
+        return (if (lower) index.keyframeBefore(from) else index.keyframeAfter(from))?.takeIf { it in s.frames }?.let { frameOf(segment, it) }
     }
 
     fun cutBefore(frame: Int): Int? = cuts.lastOrNull { it < frame }
@@ -103,7 +91,9 @@ class Timeline private constructor(val segments: List<Segment>) {
         val own = framesOf(i)
         val from = maxOf(range.first, own.first)
         val to = minOf(range.last, own.last)
-        if (from > to) null else s.copy(frames = s.frames.first + from - own.first..s.frames.first + to - own.first)
+        if (from > to) null
+        else if (s.motion.reversed) s.copy(frames = s.frames.last - (to - own.first)..s.frames.last - (from - own.first))
+        else s.copy(frames = s.frames.first + from - own.first..s.frames.first + to - own.first)
     }
 
     /** Null if nothing would be left. */
@@ -118,17 +108,18 @@ class Timeline private constructor(val segments: List<Segment>) {
 
     override fun equals(other: Any?) = other is Timeline && other.segments == segments
     override fun hashCode() = segments.hashCode()
-    override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { listOfNotNull(it.frames, it.effects.names.takeUnless { _ -> it.effects.isNone }, it.speed.label.takeUnless { _ -> it.speed.isNormal }).joinToString(" ") }
+    override fun toString() = segments.joinToString(prefix = "Timeline(", postfix = ")") { listOfNotNull(it.frames, it.effects.names.takeUnless { _ -> it.effects.isNone }, it.speed.label.takeUnless { _ -> it.speed.isNormal }, it.motion.names.takeUnless { _ -> it.motion.isUsual }).joinToString(" ") }
 
     companion object {
-        /** Neighbors that continue each other in the same source with the same effects and speed become one segment, as there is no cut between them. */
+        /** Neighbors that continue each other in the same source with the same effects and motion become one segment, as there is no cut between them. */
         fun of(segments: List<Segment>): Timeline {
             require(segments.isNotEmpty()) { "no segments" }
             val joined = mutableListOf<Segment>()
             for (s in segments) {
                 val before = joined.lastOrNull()
-                if (before != null && before.source == s.source && before.frames.last + 1 == s.frames.first && before.effects == s.effects && before.speed == s.speed)
-                    joined[joined.lastIndex] = before.copy(frames = before.frames.first..s.frames.last)
+                val fits = before != null && before.source == s.source && before.effects == s.effects && before.motion == s.motion && s.motion.holdUs == 0L
+                if (fits && !s.motion.reversed && before.frames.last + 1 == s.frames.first) joined[joined.lastIndex] = before.copy(frames = before.frames.first..s.frames.last)
+                else if (fits && s.motion.reversed && before.frames.first - 1 == s.frames.last) joined[joined.lastIndex] = before.copy(frames = s.frames.first..before.frames.last)
                 else joined += s
             }
             return Timeline(joined)

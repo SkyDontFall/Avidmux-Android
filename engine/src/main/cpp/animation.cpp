@@ -41,10 +41,8 @@ std::vector<Shown> framesOf(const std::vector<Segment>& segments, double rate) {
     double length = 0;
     for (auto& s : segments) {
         if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount()) throw Error("The range is not valid.");
-        const double tb = av_q2d(s.inResult(s.source->video()->time_base));
-        const int64_t zero = s.source->frame(s.first).pts;
-        for (int n = s.first; n <= s.last; n++) all.push_back({length + (s.source->frame(n).pts - zero) * tb, &s, n});
-        length += (s.source->frameEnd(s.last) - zero) * tb;
+        for (int k = 0; k < s.count(); k++) all.push_back({length + double(s.begin(k, NANO)) / 1e9, &s, s.shownAt(k)});
+        length += s.seconds();
     }
     if (all.empty()) throw Error("There is nothing to export.");
     std::vector<Shown> shown;
@@ -94,7 +92,7 @@ public:
         const Source& s = *shown.segment->source;
         if (&s != source_) {
             stage_.reset();
-            decoder_ = std::make_unique<FrameDecoder>(s, 1);
+            decoder_ = std::make_unique<FrameDecoder>(s, shown.segment->motion.reversed ? BACKWARD_CACHE : 1);
             source_ = &s;
         }
         if (picture_.width && (!stage_ || shown.segment != segment_)) {

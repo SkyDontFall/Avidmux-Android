@@ -15,7 +15,6 @@ import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.SoundReader
-import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.changed
 import java.io.File
 import java.nio.file.Files
@@ -94,10 +93,18 @@ class TimelineArtTest : ScreenTest() {
         assertBeepsAt(0.0, 1.0, 2.0, 3.0)
         assertLikeTheExport("after a cut")
         picture("timeline_cut")
-        model.changeSpeed(0..19, null, Speed(50)); model.changeSpeed(20..99, null, Speed(200))
+        model.changeSpeed(0..19, null, 50); model.changeSpeed(20..99, null, 200)
         assertBeepsAt(0.0, 1.7, 2.2, 2.7)
         assertLikeTheExport("at two speeds", movedUs = 30_000)
         model.undo(); model.undo()
+        model.changeMotion(20..99, null) { it.copy(reversed = true) }
+        assertLikeTheExport("the second part backwards")
+        model.changeSpeed(0..19, null, 50, 200); model.changeSpeed(20..99, null, 300, 75)
+        assertLikeTheExport("faster and slower on the way", movedUs = 30_000)
+        model.undo(); model.undo(); model.undo()
+        model.goTo(10); model.freeze(1_000_000, soundGoesOn = false)
+        assertLikeTheExport("a pause")
+        model.undo()
         model.changeSound { it.changed(0) { t -> t.copy(shiftMs = 300) } }
         assertBeepsAt(0.3, 1.3, 2.3, 3.3)
         assertLikeTheExport("later")
@@ -192,11 +199,30 @@ class TimelineArtTest : ScreenTest() {
         val cut = slots(draft.timeline, 0.0, 5.2e6, 5e5)
         assertEquals("a cut only takes some away", whole.filter { it.startUs >= 2e6 }.map { it.picture }, cut.filter { it.startUs >= 1.2e6 }.map { it.picture })
         assertTrue("a new one begins at the cut", cut.any { it.startUs == 400_000L })
-        model.changeSpeed(draft.timeline.all, null, Speed(200))
+        model.changeSpeed(draft.timeline.all, null, 200)
         val fast = slots(draft.timeline, 0.0, 2.6e6, 5e5)
         assertEquals(0L to 2_600_000L, fast.first().startUs to fast.last().endUs)
         fast.zipWithNext().forEach { (a, b) -> assertEquals(a.endUs, b.startUs) }
         assertTrue("fewer pictures for less room: ${fast.size} and ${cut.size}", fast.size < cut.size)
+        for (change in listOf<() -> Unit>(
+            { model.changeSpeed(draft.timeline.all, null, 50, 200) }, { model.changeMotion(0..60, null) { it.copy(reversed = true) } },
+            { model.goTo(30); model.freeze(3_000_000, soundGoesOn = false) }, { model.goTo(100); model.freeze(600_000, soundGoesOn = true) },
+        )) {
+            change()
+            val end = draft.timeline.durationUs
+            val all = slots(draft.timeline, 0.0, end.toDouble(), 5e5)
+            assertEquals(0L to end, all.first().startUs to all.last().endUs)
+            all.zipWithNext().forEach { (a, b) -> assertEquals(a.endUs, b.startUs) }
+            assertEquals("moving the view changes none", all.filter { it.endUs > 1.1e6 && it.startUs < 3e6 }, slots(draft.timeline, 1.1e6, 2.99e6, 5e5))
+            for (i in draft.timeline.segments.indices) {
+                val (from, until) = draft.timeline.run { startUs(framesOf(i).first) to endUs(framesOf(i).last) }
+                val shown = all.filter { it.startUs >= from && it.endUs <= until }.map { it.picture.frame }
+                val motion = draft.timeline.segments[i].motion
+                assertTrue("$i has pictures", shown.isNotEmpty())
+                if (motion.still != null || motion.holdUs > 0) assertEquals(1, shown.toSet().size)
+                else assertEquals("$motion", if (motion.reversed) shown.sortedDescending() else shown.sorted(), shown)
+            }
+        }
     }
 
     @Test

@@ -250,20 +250,14 @@ Extent Source::extent(int track) const {
     return extents_[track] = e;
 }
 
-AVRational Segment::inResult(AVRational base) const {
-    if (speed < 25 || speed > 400) throw Error("The speed is not valid.");
-    if (speed == 100) return base;
-    int num, den;
-    av_reduce(&num, &den, int64_t(base.num) * 100, int64_t(base.den) * speed, INT32_MAX);
-    return {num, den};
-}
-
 Layout Layout::of(const std::vector<Segment>& segments, AVRational base, int64_t start) {
     Layout l;
     l.start = start;
     int64_t at = 0;
     for (auto& s : segments) {
-        const int64_t length = av_rescale_q(s.source->frameEnd(s.last) - s.source->frame(s.first).pts, s.inResult(s.source->video()->time_base), base);
+        s.motion.check();
+        if ((s.motion.hold && s.count() != 1) || s.motion.still >= s.source->frameCount()) throw Error("This frame cannot be frozen.");
+        const int64_t length = s.length(base);
         const int64_t out = av_rescale_q(at, base, NANO);
         at += length;
         l.parts.push_back({s, out, av_rescale_q(at, base, NANO) - out});
@@ -279,12 +273,12 @@ std::vector<Piece> piecesOf(const SoundTrack& track, const Layout& layout) {
     for (auto& p : layout.parts) {
         const Source& s = *p.segment.source;
         const int have = s.soundTracks();
-        Piece piece{p.out, p.length, nullptr, 0, 0, p.segment.speed, p.segment.keepsPitch};
-        if (have) {
+        Piece piece{p.out, p.length, nullptr, 0, 0, p.segment.motion, p.segment.startPlace()};
+        if (have && !piece.motion.hold && !piece.motion.silent) {
             piece.media = p.segment.source;
             // A video with fewer tracks gives its last one.
             piece.track = std::min(track.track, have - 1);
-            piece.from = av_rescale_q(s.frame(p.segment.first).pts, s.video()->time_base, NANO) - track.shift;
+            piece.from = av_rescale_q(piece.motion.reversed ? s.frameEnd(p.segment.last) : s.frame(p.segment.first).pts, s.video()->time_base, NANO) - track.shift;
         }
         v.push_back(std::move(piece));
     }

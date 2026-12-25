@@ -3,8 +3,10 @@ package app.avidmuxport.engine
 
 import android.os.ParcelFileDescriptor
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToLong
 
 enum class ExportMode { Copy, Reencode }
 
@@ -39,14 +41,44 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
     }
 }
 
-/** A run of frames, first and last included, what is done to their pictures, and how fast they are played. */
-data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val speed: Speed = Speed.NORMAL) {
+/** A run of frames, first and last included, what is done to their pictures, and how they are played. */
+data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
+        require((motion.holdUs == 0L || frames.first == frames.last) && (motion.still ?: 0) < source.index.count) { "bad $motion for $frames" }
     }
 
+    val speed: Speed get() = motion.speed
+    val count: Int get() = frames.last - frames.first + 1
+
+    /** The number in the source of the frame that is seen as number [k]. */
+    fun shownAt(k: Int): Int = motion.still ?: if (motion.reversed) frames.last - k else frames.first + k
+
+    /** When that one begins, counted from the start of the segment. For the [count], how long the segment takes. */
+    fun beginUs(k: Int): Long = when {
+        k == 0 -> 0
+        motion.holdUs > 0 -> motion.holdUs
+        else -> timeAt((if (motion.reversed) source.index.startUs(frames.last - k + 1) else source.index.endUs(frames.first + k - 1)).toDouble()).roundToLong()
+    }
+
+    /** Which frame is seen at this time. */
+    fun indexAt(timeUs: Long): Int {
+        if (motion.holdUs > 0) return 0
+        val found = source.index.frameAt(placeAt(timeUs.toDouble()).toLong().coerceIn(source.index.startUs(frames.first), source.index.endUs(frames.last) - 1)).coerceIn(frames)
+        val k = if (motion.reversed) frames.last - found else found - frames.first
+        // Both times are rounded, so the next one may have begun already, or this one not yet.
+        return if (k + 1 < count && beginUs(k + 1) <= timeUs) k + 1 else if (beginUs(k) > timeUs) k - 1 else k
+    }
+
+    /** When this place of the source is seen or heard, counted from the start of the segment, and the other way round. In microseconds. */
+    fun timeAt(placeUs: Double): Double = abs(speed.timeOf(placeUs) - speed.timeOf(startPlace))
+    fun placeAt(timeUs: Double): Double = speed.timeOf(startPlace).let { speed.placeOf(if (motion.reversed) it - timeUs else it + timeUs) }
+
+    /** Where playing begins in the source: at the end if it is reversed. */
+    private val startPlace: Double get() = (if (motion.reversed) source.index.endUs(frames.last) else source.index.startUs(frames.first)).toDouble()
+
     /** How long it takes in the edited video. */
-    val durationUs: Long get() = speed.inResult(source.index.endUs(frames.last) - source.index.startUs(frames.first))
+    val durationUs: Long get() = beginUs(count)
 }
 
 /**
@@ -342,7 +374,7 @@ internal val SILENT = AudioTrack("", 2, 48000, "")
 
 /** An edit as the native side takes it. For [ranges], see [nativeRanges]. */
 internal class Flat(
-    val sources: LongArray, val ranges: IntArray, val start: Long,
+    val sources: LongArray, val ranges: LongArray, val start: Long,
     val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>, val effects: Array<String>,
 )
 

@@ -224,20 +224,67 @@ int64_t SoundStream::warmUp(const Piece& p) const {
     return since % step + (4096 + step - 1) / step * step;
 }
 
+BackwardReader::BackwardReader(std::shared_ptr<const Media> media, int track, int64_t from, const AudioFormat& format)
+    : reader_(std::move(media), track, from - NANO.den, from, format), from_(from), rate_(format.rate), block_(format.layout.nb_channels, std::vector<float>(size_t(2) * format.rate)) {}
+
+void BackwardReader::read(float** planes, int offset, int count) {
+    while (count > 0) {
+        if (!left_) {
+            // One second at a time. The one before it is read too, so that the sound goes on from one to the next without a click.
+            blocks_++;
+            const int64_t end = from_ - (blocks_ - 1) * NANO.den;
+            // A little more than needed, as changing the rate looks ahead.
+            reader_.restart(end - 2 * NANO.den, end + NANO.den / 10);
+            std::vector<float*> to;
+            for (auto& b : block_) to.push_back(b.data());
+            reader_.read(to.data(), 0, 2 * rate_);
+            left_ = rate_;
+        }
+        const int n = std::min(count, left_);
+        for (size_t c = 0; c < block_.size(); c++)
+            for (int i = 0; i < n; i++) planes[c][offset + i] = block_[c][size_t(rate_ + left_ - 1 - i)];
+        left_ -= n, offset += n, count -= n;
+    }
+}
+
 void SoundStream::start(const Piece& p) {
+    const Motion& m = p.motion;
+    const bool changes = m.speed != 100 || m.hasRamp();
+    // An even speed that changes the pitch is only another sample rate.
+    const bool isRate = changes && !m.keepsPitch && !m.hasRamp() && !m.reversed;
     AudioFormat format = format_;
-    if (!p.keepsPitch) format.speed = p.speed;
+    if (isRate) format.speed = m.speed;
     // Resampling gives the same values only from places that are a whole number of samples apart at both rates,
     // and once it knows what came before. So a seek starts a little earlier, at such a place.
-    const int64_t first = sampleAt(p.out), begin = std::max(first, at_ - (p.speed == 100 ? warmUp(p) : format_.rate / 4));
-    // Counted from the sample itself, so that rounding never adds up.
-    const int64_t from = p.from + av_rescale(av_rescale(begin, NANO.den, format_.rate) - p.out, p.speed, 100), end = p.from + av_rescale(p.length, p.speed, 100);
-    // Finding stretches that fit together needs a little more than what is heard.
-    const int64_t until = p.speed != 100 && p.keepsPitch ? end + NANO.den / 2 : end;
-    if (reader_ && reader_->media() == p.media.get() && reader_->track() == p.track && readerSpeed_ == format.speed) reader_->restart(from, until);
-    else reader_ = std::make_unique<AudioReader>(p.media, p.track, from, until, format);
-    readerSpeed_ = format.speed;
-    tempo_ = p.speed != 100 && p.keepsPitch ? std::make_unique<Tempo>(format_.layout.nb_channels, format_.rate, p.speed) : nullptr;
+    const int64_t first = sampleAt(p.out);
+    int64_t begin = std::max(first, at_ - (changes || m.reversed ? format_.rate / 4 : warmUp(p)));
+    if (isRate) begin -= (begin - first) % 100;
+    // How far from the start of the piece a sample is in the source, in nanoseconds. Counted from the sample itself, so that rounding never adds up.
+    const double zero = m.hasRamp() ? m.timeOf(double(p.place)) : 0;
+    const auto gone = [this, m, zero, start = p.place, out = p.out](int64_t sample) -> double {
+        if (!m.hasRamp()) return double(av_rescale(av_rescale(sample, NANO.den, format_.rate) - out, m.speed, 100));
+        const double time = double(sample) * NANO.den / format_.rate - double(out);
+        return std::abs(m.placeOf(m.reversed ? zero - time : zero + time) - double(start));
+    };
+    // Whole samples there, so that a seek gives the same values as playing up to that place.
+    const double toSamples = double(format_.rate) / double(NANO.den), before = std::floor(gone(begin) * toSamples + 1e-6);
+    const auto from = changes && !isRate ? std::llround(before / toSamples) : std::llround(gone(begin)), until = std::llround(gone(sampleAt(p.out + p.length)));
+    reversing_ = m.reversed;
+    if (m.reversed) {
+        backward_ = std::make_unique<BackwardReader>(p.media, p.track, p.from - from, format);
+    } else {
+        // Finding stretches that fit together needs a little more than what is heard.
+        const int64_t start = p.from + from, end = p.from + until + (changes && !isRate ? NANO.den / 2 : 0);
+        if (reader_ && reader_->media() == p.media.get() && reader_->track() == p.track && readerSpeed_ == format.speed) reader_->restart(start, end);
+        else reader_ = std::make_unique<AudioReader>(p.media, p.track, start, end, format);
+        readerSpeed_ = format.speed;
+    }
+    tempo_.reset(), glide_.reset();
+    if (changes && !isRate) {
+        const auto place = [=](int64_t sample) { return gone(begin + sample) * toSamples - before; };
+        if (m.keepsPitch) tempo_ = std::make_unique<Tempo>(format_.layout.nb_channels, format_.rate, [=](int64_t sample) { return std::llround(place(sample)); });
+        else glide_ = std::make_unique<Glide>(format_.layout.nb_channels, place);
+    }
     ready_ = true;
     if (begin < at_) {
         std::vector<std::vector<float>> unused(format_.layout.nb_channels, std::vector<float>(at_ - begin));
@@ -248,8 +295,10 @@ void SoundStream::start(const Piece& p) {
 }
 
 void SoundStream::take(float** planes, int offset, int count) {
-    if (!tempo_) return reader_->read(planes, offset, count);
-    tempo_->read(planes, offset, count, [&](float** to, int at, int n) { reader_->read(to, at, n); });
+    const auto in = [&](float** to, int at, int n) { reversing_ ? backward_->read(to, at, n) : reader_->read(to, at, n); };
+    if (tempo_) tempo_->read(planes, offset, count, in);
+    else if (glide_) glide_->read(planes, offset, count, in);
+    else in(planes, offset, count);
 }
 
 void SoundStream::read(float** planes, int offset, int count) {

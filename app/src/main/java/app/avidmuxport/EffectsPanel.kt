@@ -34,6 +34,7 @@ import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.FrameRate
+import app.avidmuxport.engine.Motion
 import app.avidmuxport.engine.PictureSize
 import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.VideoInfo
@@ -130,13 +131,25 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         draft.rateText?.let { Small(it) }
 
         val speed = segment.speed
-        fun play(percent: Int, keepsPitch: Boolean) = model.changeSpeed(frames, only, Speed.of(percent, keepsPitch))
+        val motion = segment.motion
+        // As the user sees it: backwards, a ramp begins at its end.
+        val (first, last) = (speed.percent to (speed.ramp?.toPercent ?: speed.percent)).let { (a, b) -> if (motion.reversed) b to a else a to b }
         Setting("Speed") {
-            Picker(speedName(speed.percent), SPEEDS + 0, { if (it == 0) "Another…" else speedName(it) }) {
-                if (it == 0) asking = Ask.Speed else play(it, speed.keepsPitch)
+            Picker(speedName(first), SPEEDS + 0, { if (it == 0) "Another…" else speedName(it) }) {
+                if (it == 0) asking = Ask.Speed else model.changeSpeed(frames, only, it, if (speed.ramp == null) it else last, speed.keepsPitch)
             }
-            if (!speed.isNormal) FilterChip(speed.keepsPitch, { play(speed.percent, !speed.keepsPitch) }, { Text("Keep the pitch") })
+            if (!speed.isNormal) FilterChip(speed.keepsPitch, { model.changeSpeed(frames, only, first, last, !speed.keepsPitch) }, { Text("Keep the pitch") })
         }
+        Setting("Speed at the end") {
+            Picker(if (speed.ramp == null) "The same" else speedName(last), listOf(0) + SPEEDS, { if (it == 0) "The same" else speedName(it) }) {
+                model.changeSpeed(frames, only, first, if (it == 0) first else it, speed.keepsPitch)
+            }
+        }
+        Setting("Direction") {
+            FilterChip(motion.reversed, { model.changeMotion(frames, only) { it.copy(reversed = !motion.reversed) } }, { Text("Backwards") })
+            FilterChip(motion.silent, { model.changeMotion(frames, only) { it.copy(silent = !motion.silent) } }, { Text("Without its sound") })
+        }
+        Act("Freeze this frame…", Modifier.fillMaxWidth()) { asking = Ask.Freeze }
 
         val zoom = now.zoom?.run { start to end }
         Setting("Zoom") {
@@ -170,13 +183,13 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         if (info.interlaced && !now.deinterlaced) Warning("The file says that this video is interlaced. Deinterlace it if you see fine lines where something moves.")
 
         if (!now.isNone) TextButton({ change { Effects.NONE } }) { Text("Remove these effects") }
-        Small("The still picture shows effects exactly. Playing shows the original for now, but at the new speed.")
+        Small("The still picture shows effects exactly. Playing shows the original for now, but at the new speed. Backwards, the first picture stays until the part ends.")
     }
-    asking?.let { Question(it, model, { percent -> model.changeSpeed(frames, only, Speed.of(percent, segment.speed.keepsPitch)) }) { asking = null } }
+    asking?.let { Question(it, model, { model.changeSpeed(frames, only, it, keepsPitch = segment.speed.keepsPitch) }) { asking = null } }
 }
 
 /** What the panel asks for in a dialog. */
-private enum class Ask { Size, Rate, Speed }
+private enum class Ask { Size, Rate, Speed, Freeze }
 
 @Composable
 private fun Question(ask: Ask, model: EditorViewModel, onSpeed: (Int) -> Unit, onDone: () -> Unit) = TypingDialog(onDone) { tight ->
@@ -188,11 +201,18 @@ private fun Question(ask: Ask, model: EditorViewModel, onSpeed: (Int) -> Unit, o
             "Frame rate", "Frames per second", "Set", tight, onDone, { onDone(); model.chooseRate(it) }, help = "From 1 to 240. For example 30 or 23.976.",
         ) { text -> FrameRate.parse(text)?.takeIf { it.pictures >= it.seconds } }
         Ask.Speed -> TextEntry("Speed", "Times as fast", "Set", tight, onDone, { onDone(); onSpeed(it) }, help = "From 0.25 to 4. For example 1.5 or 0.8.") { Speed.parse(it) }
+        Ask.Freeze -> {
+            var goesOn by rememberSaveable { mutableStateOf(false) }
+            TextEntry(
+                "Freeze this frame", "Seconds", "Freeze", tight, onDone, { onDone(); model.freeze(it, goesOn) }, help = "From 0.1 to 600. For example 2.",
+                more = { Chips(listOf(false, true), goesOn, { if (it) "The sound goes on" else "The sound pauses" }) { goesOn = it } },
+            ) { parseTime(it)?.takeIf { us -> us in 100_000..Motion.LONGEST_US } }
+        }
     }
 }
 
 private val SPEEDS = listOf(25, 50, 75, 100, 125, 150, 200, 300, 400)
-private fun speedName(percent: Int) = if (percent == 100) "Normal" else Speed(percent).label
+private fun speedName(percent: Int) = if (percent == 100) "Normal" else Speed.labelOf(percent)
 
 /** Such as 1080×1350 or 1080 x 1350, or null. */
 fun parseSize(text: String): PictureSize? {

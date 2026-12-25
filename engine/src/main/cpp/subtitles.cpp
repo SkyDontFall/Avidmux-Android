@@ -180,6 +180,7 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
     for (auto& part : layout.parts) {
         const Source& s = *part.segment.source;
         const TextTrack* text = nullptr;
+        const int64_t whole = av_rescale_q(s.frameEnd(part.segment.last) - s.frame(part.segment.first).pts, s.video()->time_base, NANO);
         int64_t zero = av_rescale_q(s.frame(part.segment.first).pts, s.video()->time_base, NANO);
         if (track.added) {
             if (track.of.get() != &s) continue;
@@ -190,8 +191,18 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
             text = s.texts()[size_t(track.number)].get();
         }
         for (auto& cue : text->cues()) {
-            const int64_t from = std::max<int64_t>(0, part.scaled(cue.start - zero));
-            const int64_t until = cue.end - zero >= INT64_MAX / 100 ? part.length : std::min(part.length, part.scaled(cue.end - zero));
+            // Without an end, it stays to the end of the segment.
+            const int64_t begins = std::clamp<int64_t>(cue.start - zero, 0, whole), ends = std::clamp<int64_t>(cue.end == INT64_MAX ? whole : cue.end - zero, 0, whole);
+            if (ends <= begins) continue;
+            int64_t from = 0, until = part.length;
+            if (part.segment.motion.hold) {
+                // Only what is seen with the frozen frame.
+                if (begins > 0) continue;
+            } else {
+                from = part.segment.timeAt(begins), until = part.segment.timeAt(ends);
+                if (from > until) std::swap(from, until);
+                until = std::min(part.length, until);
+            }
             const Shown one{toMilli(part.out + from), toMilli(part.out + until), &cue, text};
             if (until <= from || one.end <= one.start) continue;
             // Text that goes on across a cut is still one.

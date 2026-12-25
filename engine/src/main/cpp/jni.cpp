@@ -202,16 +202,20 @@ std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
     return v;
 }
 
-/** ranges has the first and last frame, the speed in percent and whether it keeps the pitch, for each segment. effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
-std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ranges, jobjectArray effects = nullptr) {
+/** ranges has what nativeRanges() in Kotlin says for each segment. effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
+std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ranges, jobjectArray effects = nullptr) {
     const jsize n = env->GetArrayLength(sources);
     std::vector<jlong> handles(n);
-    std::vector<jint> r(4 * n);
+    constexpr int EACH = 11;
+    std::vector<jlong> r(EACH * n);
     env->GetLongArrayRegion(sources, 0, n, handles.data());
-    env->GetIntArrayRegion(ranges, 0, 4 * n, r.data());
+    env->GetLongArrayRegion(ranges, 0, EACH * n, r.data());
     if (env->ExceptionCheck()) throw JavaException{};
     std::vector<Segment> v;
-    for (jsize i = 0; i < n; i++) v.push_back({sourceAt(handles[i]), r[4 * i], r[4 * i + 1], {}, r[4 * i + 2], r[4 * i + 3] != 0});
+    for (jsize i = 0; i < n; i++) {
+        const jlong* a = r.data() + EACH * i;
+        v.push_back({sourceAt(handles[i]), int(a[0]), int(a[1]), {}, {int(a[2]), a[3] != 0, a[4], a[5], int(a[6]), a[7] != 0, a[8] != 0, int(a[9]), a[10]}});
+    }
     if (effects) {
         const auto texts = textsOf(env, effects);
         for (jsize i = 0; i < n; i++) v[i].effects = Effects::parse(texts.at(i));
@@ -482,7 +486,7 @@ JNI(jstring, pictureProblem)(JNIEnv* env, jobject, jlong source, jint container)
 
 // Segments are given as one source each and, in ranges, their first and last frame in turn. start is when in the
 // edited video the first one begins, in nanoseconds. longs, ints, gains and languages describe the audio tracks.
-#define SEGMENTS jlongArray sources, jintArray ranges, jlong start
+#define SEGMENTS jlongArray sources, jlongArray ranges, jlong start
 #define TRACKS jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages
 
 /** Why each track cannot be copied, or empty where it can. Reads a little of the files. */
@@ -555,9 +559,9 @@ JNI(void, readStream)(JNIEnv* env, jobject, jlong stream, jlong first, jshortArr
 }
 
 /**
- * Where the sound of the first track comes from, six numbers for each run without a cut: when it begins in the edited
+ * Where the sound of the first track comes from, five numbers for each run without a cut: when it begins in the edited
  * video, its length, where it begins in the file, all in nanoseconds, the number of the file's track, and which file
- * that is: a place in sources, -1 for the added file, or -2 for silence. The last one is the speed in percent.
+ * that is: a place in sources, -1 for the added file, or -2 for silence.
  */
 JNI(jlongArray, soundPieces)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
     return guard(env, [&] {
@@ -568,7 +572,7 @@ JNI(jlongArray, soundPieces)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
             int64_t which = p.media ? -1 : -2;
             for (size_t i = 0; p.media && i < segments.size() && which < 0; i++)
                 if (segments[i].source == p.media) which = int64_t(i);
-            all.insert(all.end(), {p.out, p.length, p.from, p.track, which, p.speed});
+            all.insert(all.end(), {p.out, p.length, p.from, p.track, which});
         }
         return toLongs(env, all);
     });
@@ -627,7 +631,7 @@ JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jin
     });
 }
 
-#define ANIMATION jlongArray sources, jintArray ranges, jobjectArray effects, jlong main, jint pictureWidth, jint pictureHeight, jboolean sdr, jboolean webp, jint width, jint height, \
+#define ANIMATION jlongArray sources, jlongArray ranges, jobjectArray effects, jlong main, jint pictureWidth, jint pictureHeight, jboolean sdr, jboolean webp, jint width, jint height, \
     jint rate, jint plays, jint quality
 
 /** main decides about the colors of finished pictures. It is 0 where there are none. */
@@ -671,7 +675,7 @@ JNI(jstring, newPicture)(JNIEnv* env, jobject, jlong main, jint container, jlong
 }
 
 /** One warning per line. */
-JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges, jint container, jlongArray encoding) {
+JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jlongArray ranges, jint container, jlongArray encoding) {
     return guard(env, [&] {
         std::string all;
         for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges), static_cast<Container>(container), encodingFrom(env, encoding)))
@@ -681,7 +685,7 @@ JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sour
 }
 
 /** Empty if the phone's decoder gives the same pictures as FFmpeg's, else what is different. */
-JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, jintArray ranges, jobject progress) {
+JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, jlongArray ranges, jobject progress) {
     return guard(env, [&] { return env->NewStringUTF(phoneDecoderDifference(segmentsFrom(env, sources, ranges), progressFrom(env, progress)).c_str()); });
 }
 

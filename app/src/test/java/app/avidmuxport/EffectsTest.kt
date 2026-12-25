@@ -14,7 +14,6 @@ import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.PictureSize
-import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
@@ -80,29 +79,47 @@ class EffectsTest : ScreenTest() {
     @Test
     fun anExportHasTheSpeed() {
         open("h264_bf.mp4")
-        model.changeSpeed(0..49, null, Speed(200)); model.changeSpeed(100..149, null, Speed(50))
+        model.changeSpeed(0..49, null, 200); model.changeSpeed(100..149, null, 50)
         assertEquals(1_000_000L + 2_000_000 + 4_000_000, draft.timeline.durationUs)
+        assertTheExportFollowsTheTimeline("speed", listOf(3, 20, 40, 60, 74, 76, 120, 174))
+    }
+
+    /** From slow to fast, backwards, and frames that stay. */
+    @Test
+    fun anExportGoesBackwardsAndStops() {
+        open("h264_bf.mp4")
+        model.changeSpeed(0..49, null, 50, 200)
+        model.changeMotion(50..99, null) { it.copy(reversed = true, silent = true) }
+        model.goTo(140); model.freeze(300_000, soundGoesOn = true)
+        model.goTo(120); model.freeze(1_000_000, soundGoesOn = false)
+        assertEquals(1_600_000L + 4_000_000 + 1_000_000, draft.timeline.durationUs)
+        assertTheExportFollowsTheTimeline("speed, backwards, no sound, frozen picture", listOf(3, 20, 38, 42, 60, 88, 100, 112, 124, 140, 150, 157, 164))
+    }
+
+    private fun assertTheExportFollowsTheTimeline(uses: String, frames: List<Int>) {
+        val length = draft.timeline.durationUs
         model.choose(state.export.copy(container = Container.Mp4, video = VideoSettings(VideoEncoder.X264, kbps = 20_000)))
         choose("Export…")
         val button = "Re-encode and export"
         waitFor("ready") { screen.onAllNodesWithText(button).fetchSemanticsNodes().isNotEmpty() }
         waitFor("enabled") { runCatching { screen.onNodeWithText(button).assertIsEnabled() }.isSuccess }
-        screen.onNodeWithText("This edit uses: speed.", substring = true).assertExists()
+        screen.onNodeWithText("This edit uses: $uses.", substring = true).assertExists()
         screen.onNodeWithText("The result has 25 frames per second.").assertExists()
         screen.onNodeWithText(button).performScrollTo().performClick()
         waitFor("saved") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
         val saved = model.exportState.value as ExportState.Saved
         screen.activity.contentResolver.openFileDescriptor(saved.uri, "r")!!.use { VideoSource.open(it) }.use { result ->
-            assertEquals(7_000_000.0, result.index.durationUs.toDouble(), 1000.0)
-            assertEquals(175, result.index.count)
+            assertEquals(length.toDouble(), result.index.durationUs.toDouble(), 1000.0)
+            assertEquals((length / 40_000).toInt(), result.index.count)
             StillDecoder(result).use { new ->
                 StillDecoder(state.main!!.source).use { old ->
-                    for (n in listOf(3, 20, 40, 60, 74, 76, 120, 174)) {
+                    for (n in frames) {
                         val at = draft.timeline.frameAt(n * 40_000L + 20_000)
-                        val off = listOf(at - 1, at, at + 1).filter { it in draft.timeline.all }.minOf { difference(old.render(it), new.render(n)) }
+                        val shown = draft.timeline.sourceFrame(at).frame
+                        val off = listOf(at - 1, at, at + 1).filter { it in draft.timeline.all }.minOf { difference(old.render(draft.timeline.sourceFrame(it).frame), new.render(n)) }
                         assertTrue("frame $n: $off", off < 4)
                         // The number in the picture tells it from others.
-                        assertTrue("frame $n is not any one", difference(old.render((at + 60) % 150), new.render(n)) > off + 1)
+                        assertTrue("frame $n is not any one", difference(old.render((shown + 60) % 150), new.render(n)) > off + 1)
                     }
                 }
             }

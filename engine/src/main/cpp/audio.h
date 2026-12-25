@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "tempo.h"
+#include "glide.h"
 #include "sound.h"
 
 extern "C" {
@@ -63,6 +63,22 @@ private:
     bool inputDone_ = false, finished_ = false;
 };
 
+/** Reads a track from a place back to the start. */
+class BackwardReader {
+public:
+    /** Begins with what is heard before this time of the file, in nanoseconds. */
+    BackwardReader(std::shared_ptr<const Media> media, int track, int64_t from, const AudioFormat& format);
+    void read(float** planes, int offset, int count);
+
+private:
+    AudioReader reader_;
+    const int64_t from_;
+    const int rate_;
+    int64_t blocks_ = 0;  // seconds read so far
+    std::vector<std::vector<float>> block_;
+    int left_ = 0;  // of the block, read from its end
+};
+
 /**
  * The finished sound of an output track before encoding: cut, moved, mixed, resampled and with its gain. The
  * preview, the search for the peak and every export read this.
@@ -96,8 +112,12 @@ private:
     void take(float** planes, int offset, int count);
 
     std::unique_ptr<AudioReader> reader_;
-    std::unique_ptr<Tempo> tempo_;  // for a piece at another speed that keeps its pitch
+    std::unique_ptr<BackwardReader> backward_;  // instead of the reader for a piece that is reversed
+    // What makes another speed of what they read, if the reader cannot do it alone.
+    std::unique_ptr<Tempo> tempo_;
+    std::unique_ptr<Glide> glide_;
     int readerSpeed_ = 100;
+    bool reversing_ = false;
     bool ready_ = false;  // the reader is at at_
 };
 

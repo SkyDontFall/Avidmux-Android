@@ -15,8 +15,8 @@ public:
     /** Fills count samples for each channel, starting at offset in each plane. */
     using Reading = std::function<void(float** planes, int offset, int count)>;
 
-    /** speed is in percent. */
-    Tempo(int channels, int rate, int speed);
+    /** place says which sample of the source, counted from the first one that is read, a sample of the result shows. It must not go back. */
+    Tempo(int channels, int rate, std::function<int64_t(int64_t)> place);
     /** Takes from in as much as it needs, in order. */
     void read(float** planes, int offset, int count, const Reading& in);
 
@@ -28,7 +28,8 @@ private:
     int64_t bestStart(int64_t wished) const;
     const float* at(size_t channel, int64_t sample) const { return sound_[channel].data() + (sample - first_); }
 
-    int speed_, step_, reach_;
+    std::function<int64_t(int64_t)> place_;
+    int step_, reach_;
     std::vector<std::vector<float>> sound_;  // of the source, from first_ on
     std::vector<float> mix_;                 // all channels of it together, to compare
     int64_t first_ = 0;

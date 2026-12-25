@@ -258,6 +258,57 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals("undone", 80, draft.timeline.segments[0].speed.percent)
     }
 
+    @Test
+    fun rampsAndDirection() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        val motion = { draft.timeline.segments[0].motion }
+        pick("The same", "2×")
+        assertEquals(100 to 200, motion().speed.run { percent to ramp?.toPercent })
+        tap("Backwards")
+        assertEquals("the ramp stays where it is in the video", 100 to 200, motion().speed.run { percent to ramp?.toPercent })
+        assertEquals(true, motion().reversed)
+        pick("2×", "4×")
+        assertEquals("the first speed that is seen", 100 to 400, motion().speed.run { percent to ramp?.toPercent })
+        tap("Without its sound")
+        assertEquals(listOf("speed", "backwards", "no sound"), motion().names)
+        picture("effects_motion")
+        tap("Backwards")
+        pick("4×", "The same")
+        assertEquals(Speed.NORMAL, motion().speed)
+        tap("Without its sound")
+        assertEquals(true, motion().isUsual)
+    }
+
+    @Test
+    fun aFrameStays() {
+        open("h264_bf.mp4")
+        model.goTo(30)
+        press("Effects: none")
+        fun freeze(seconds: String, soundGoesOn: Boolean) {
+            tap("Freeze this frame…")
+            screen.onNode(hasSetTextAction() and isFocused()).performTextReplacement(seconds)
+            if (soundGoesOn) screen.onNodeWithText("The sound goes on").performClick()
+            picture("effects_freeze")
+            screen.onAllNodesWithText("Freeze").onLast().performClick()
+            screen.waitForIdle()
+        }
+        val before = draft.timeline.durationUs
+        freeze("2.5", soundGoesOn = false)
+        assertEquals(before + 2_500_000, draft.timeline.durationUs)
+        assertEquals(2_500_000L, draft.timeline.segments[1].motion.holdUs)
+        model.undo()
+        freeze("1", soundGoesOn = true)
+        assertEquals(before, draft.timeline.durationUs)
+        assertEquals(30, draft.timeline.segments[1].motion.still)
+        model.undo()
+        model.changeMotion(draft.timeline.all, null) { it.copy(reversed = true) }
+        val back = draft
+        freeze("1", soundGoesOn = true)
+        assertEquals("nothing changed", back, draft)
+        assertEquals("The sound can go on only in a part that is played forwards.", state.message)
+    }
+
     /** The first or the last frame is only the color, whatever is cut away later. */
     @Test
     fun fadesAtBothEnds() {

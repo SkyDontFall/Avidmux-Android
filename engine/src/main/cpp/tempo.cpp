@@ -11,8 +11,8 @@ constexpr int STEP_MS = 15;
 /** To both sides, together one wave of 80 Hz. */
 constexpr double REACH_MS = 6.25;
 
-Tempo::Tempo(int channels, int rate, int speed)
-    : speed_(speed), step_(std::max(16, rate * STEP_MS / 1000)), reach_(std::max(4, static_cast<int>(rate * REACH_MS / 1000))),
+Tempo::Tempo(int channels, int rate, std::function<int64_t(int64_t)> place)
+    : place_(std::move(place)), step_(std::max(16, rate * STEP_MS / 1000)), reach_(std::max(4, static_cast<int>(rate * REACH_MS / 1000))),
       sound_(channels), block_(channels, std::vector<float>(step_)), used_(step_), fade_(step_) {
     for (int i = 0; i < step_; i++) fade_[i] = static_cast<float>(0.5 - 0.5 * std::cos(std::numbers::pi * (i + 0.5) / step_));
 }
@@ -53,7 +53,7 @@ int64_t Tempo::bestStart(int64_t wished) const {
 
 void Tempo::nextBlock(const Reading& in) {
     // The middle of the new piece is at the end of this block.
-    const int64_t middle = (blocks_ + 1) * step_ * speed_ / 100, wished = std::max<int64_t>(0, middle - step_);
+    const int64_t middle = place_((blocks_ + 1) * step_), wished = std::max<int64_t>(0, middle - step_);
     const int64_t keep = std::min(next_, std::max<int64_t>(0, wished - reach_));
     if (keep - first_ > 1 << 14) {
         const auto gone = static_cast<long>(keep - first_);

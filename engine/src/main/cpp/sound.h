@@ -2,18 +2,32 @@
 #pragma once
 
 #include "effects.h"
+#include "motion.h"
 #include "source.h"
 
-/** Frames first..last of a source, inclusive, in display order. */
+/**
+ * Frames first..last of a source, inclusive, in display order. This is the one place that turns times of the source into
+ * times of the result.
+ */
 struct Segment {
     std::shared_ptr<const Source> source;
     int first, last;
     Effects effects = {};  // count only where frames are decoded for an output with a size of its own
-    int speed = 100;        // in percent, from 25 to 400
-    bool keepsPitch = true;  // of its own sound, at another speed
+    Motion motion = {};
 
-    /** The time base in which times of the source, counted from the first frame, are times of the result. */
-    AVRational inResult(AVRational base) const;
+    int count() const { return last - first + 1; }
+    /** The number in the source of the frame that is seen as number k. */
+    int shownAt(int k) const;
+    /** When that one begins, counted from the start of the segment. For the count of frames, how long the segment takes. */
+    int64_t begin(int k, AVRational base) const;
+    int64_t length(AVRational base) const { return begin(count(), base); }
+    double seconds() const { return double(length(NANO)) / 1e9; }
+    /** When this place of the source is seen or heard, counted in nanoseconds from the first frame and from the start of the segment. */
+    int64_t timeAt(int64_t place) const;
+    /** Where playing begins in the source, in nanoseconds since the first frame of all: at the end if it is reversed. */
+    int64_t startPlace() const;
+    /** In this one, the frames begin at whole numbers, if there is no ramp. */
+    AVRational timeBase() const;
 };
 
 /** An opened audio file, or the sound of a video of which nothing else is wanted. */
@@ -86,9 +100,6 @@ struct Layout {
     struct Part {
         Segment segment;
         int64_t out, length;
-
-        /** How long this time of the source takes here. */
-        int64_t scaled(int64_t nanoseconds) const { return av_rescale(nanoseconds, 100, segment.speed); }
     };
     std::vector<Part> parts;
     int64_t length = 0;
@@ -98,14 +109,14 @@ struct Layout {
     static Layout of(const std::vector<Segment>& segments, AVRational base, int64_t start = 0);
 };
 
-/** A run of sound without a cut: what the file has from `from` on goes to `out`. In nanoseconds. length is that of the result. */
+/** A run of sound without a cut: what the file has from `from` on goes to `out`, or if it is reversed, what comes before. In nanoseconds. length is that of the result. */
 struct Piece {
     int64_t out, length;
     std::shared_ptr<const Media> media;  // null is silence
     int track;
     int64_t from;
-    int speed = 100;
-    bool keepsPitch = true;
+    Motion motion = {};
+    int64_t place = 0;  // of from, counted as the motion does
 };
 
 /**

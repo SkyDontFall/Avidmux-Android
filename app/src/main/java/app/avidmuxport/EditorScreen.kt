@@ -479,11 +479,11 @@ fun NameEntry(name: String, isNew: Boolean, tight: Boolean, onDismiss: () -> Uni
     if (isNew) "Name this frame" else "Rename", "Name", if (isNew) "Add" else "Rename", tight, onDismiss, onName, initial = name,
 ) { text -> text.trim().ifEmpty { null } }
 
-/** One line to type into. [read] makes something of the text, or returns null while that is not possible. */
+/** One line to type into, with [more] to choose below it. [read] makes something of the text, or returns null while that is not possible. */
 @Composable
 fun <T : Any> TextEntry(
     title: String, label: String, action: String, tight: Boolean, onDismiss: () -> Unit, onDone: (T) -> Unit,
-    initial: String = "", help: String? = null, read: (String) -> T?,
+    initial: String = "", help: String? = null, more: @Composable () -> Unit = {}, read: (String) -> T?,
 ) {
     // All of it is selected, so that typing replaces it.
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
@@ -508,6 +508,7 @@ fun <T : Any> TextEntry(
             )
             if (tight) buttons()
         }
+        more()
         if (!tight) Row(Modifier.align(Alignment.End).padding(top = 16.dp)) { buttons() }
     }
 }

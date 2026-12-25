@@ -191,9 +191,10 @@ picture stay within 5 ms, and silent parts are found within 20 ms on a clip with
 One place turns the time of the output into the frame and time of the original, for picture, sound, subtitles, chapters and markers. It
 replaces the sums in `Timeline`, `Layout` and `FrameIndex` that count on normal speed.
 
-Decided for the speed (built):
+Decided and built:
 
-- It belongs to a segment, in percent (`Speed`). `Segment::inResult` in C++ and `Speed` in Kotlin are the only places that turn times.
+- It belongs to a segment, in percent. How a segment is played is its `Motion`: speed, ramp, direction, own sound, frozen frame. `Segment` and `Motion`,
+  in C++ and in Kotlin, are the only places that turn times.
 - Times of effects count in the original, so a fade of one second at double speed covers two seconds of it. The user sets and sees
   the time in the result.
 - Slow parts keep all their frames, which last longer. If a part is faster than normal and no frame rate is chosen, the result gets
@@ -203,6 +204,15 @@ Decided for the speed (built):
 - Added audio files keep their speed. Copying without encoding is not possible with a changed speed.
 - **Playing:** the times of the picture are changed on their way into the player (`ScaledSource`), whose own speed stays normal. So its
   sound is the same as in exports.
+- **Ramps** go through one segment, from the speed at its start to that at its end, evenly with the time that is seen. For points on the
+  timeline, the user splits the segment there. The ramp is kept with times of the original, so a later cut changes the speed of no frame.
+- **Reverse** turns each marked segment around in its place; their order stays. Effects stay with their frames. What the user sets for "the start"
+  (speed, fade, zoom) counts for what is seen first.
+- **Freeze** with a pause of the sound puts a segment of a single frame with its own length between the others. If the sound goes on, the
+  picture stays and then goes on where the sound is, at the latest at the end of the segment. That is not possible in a reversed one.
+  With a pause, the result gets the usual frame rate, as some players do not like a frame that stays for seconds.
+- **Playing cannot go backwards:** Android's player has no such function. The sound and the position on the timeline are right, but the first
+  picture stays until the segment ends. The app says so. Stills and exports show the right frames.
 
 **Part E is done when** sound and picture stay within 20 ms at every speed and through a ramp, a reversed segment has the same frames in the other
 order, also for a group larger than the limit, and memory stays below the limit.
@@ -285,7 +295,7 @@ smart cut, new frames between old ones, scripting, add-ons, accounts, ads, analy
 6. Parts A and B on the phone. **Ask the user which of Parts C to G they want now.** Mark the others as moved, here and in `ROADMAP.md`.
 7. Part C.
 8. Part D.
-9. Part E. The user wanted it before Part D (25 December 2026). E4 and the speed of E1 are built; ramps, E3 and E2 follow.
+9. Part E. The user wanted it before Part D (25 December 2026). Built; not yet tried on a phone.
 10. Part F without F5 and F7.
 11. F5: text and subtitles, with the new libraries.
 12. F7.

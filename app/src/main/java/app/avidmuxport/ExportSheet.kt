@@ -209,7 +209,7 @@ private fun NameField(now: String, onName: (String) -> Unit) {
 /** Why what this edit exports cannot be a copy, or null if effects do not matter. */
 val Draft.effectsProblem: String?
     get() {
-        val names = exportSegments.flatMap { it.effects.names }.distinct() + listOfNotNull("size".takeIf { canvas != null }, "frame rate".takeIf { rate != null }, "speed".takeIf { exportSegments.any { !it.speed.isNormal } },
+        val names = exportSegments.flatMap { it.effects.names + it.motion.names }.distinct() + listOfNotNull("size".takeIf { canvas != null }, "frame rate".takeIf { rate != null },
             "normal colors".takeIf { sdr && exportSegments.any { it.source.info.isHdr } })
         return if (names.isEmpty()) null
         else "Effects change the picture itself, so it has to be encoded again. This edit uses: ${names.joinToString()}."
@@ -400,9 +400,8 @@ fun Warning(text: String) =
 
 /** What raw streams of these segments lack. */
 private fun rawLimits(segments: List<Segment>, chosen: FrameRate?): String {
-    fun Segment.length(frame: Int) = speed.inResult(source.index.endUs(frame) - source.index.startUs(frame))
-    val first = segments[0].run { length(frames.first) }
-    val steady = chosen != null || segments.all { s -> s.frames.all { abs(s.length(it) - first) < 2_000 } }
+    val first = segments[0].beginUs(1)
+    val steady = chosen != null || segments.all { s -> (0..<s.count).all { abs(s.beginUs(it + 1) - s.beginUs(it) - first) < 2_000 } }
     val rate = chosen?.run { pictures.toDouble() / seconds } ?: (segments.sumOf { it.frames.count() } * 1e6 / segments.sumOf { it.durationUs })
     return "Only the picture, for other programs: no sound, no title, and nothing that says when each frame is shown. " +
         (if (steady) "The other program must be told the frame rate: ${plain((rate * 1000).roundToInt() / 1000.0)} frames per second."

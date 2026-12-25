@@ -922,7 +922,7 @@ std::string speeds(bool keeps) {
         for (int rate : {0, 30}) {
             const std::string name = std::to_string(speed) + "% " + (keeps ? "same pitch" : "as a tape") + (rate ? " 30/s" : "") + ": ";
             // Normal sound comes before and after it.
-            const std::vector<Segment> edit = {{s, 10, 59}, {s, 30, 139, {}, speed, keeps}, {s, 15, 69}};
+            const std::vector<Segment> edit = {{s, 10, 59}, {s, 30, 139, {}, {.speed = speed, .keepsPitch = keeps}}, {s, 15, 69}};
             Result r;
             r.path = TEMP + "/speed_" + std::to_string(getpid()) + (keeps ? "k" : "t") + ".mkv";
             const int fd = openFd(r.path, O_RDWR | O_CREAT | O_TRUNC);
@@ -936,7 +936,7 @@ std::string speeds(bool keeps) {
             Expected e;
             std::vector<std::pair<double, int>> shown;  // when each frame begins
             for (auto& g : edit) {
-                const double by = 100. / g.speed, from = g.first / 25., length = (g.last + 1 - g.first) / 25.;
+                const double by = 100. / g.motion.speed, from = g.first / 25., length = (g.last + 1 - g.first) / 25.;
                 for (double k = std::ceil(from - 1e-6); k < from + length - 1e-6; k++) e.beeps.push_back(e.length + (k - from) * by);
                 for (int n = g.first; n <= g.last; n++) shown.push_back({e.length + (n - g.first) / 25. * by, n});
                 e.cuts.push_back(e.length);
@@ -982,7 +982,7 @@ std::string speeds(bool keeps) {
             done(r);
         }
     // A copy cannot do this.
-    const auto problem = problemIn([&] { write({{s, 0, frames - 1, {}, 200}}, {}, Container::Mkv); });
+    const auto problem = problemIn([&] { write({{s, 0, frames - 1, {}, {.speed = 200}}}, {}, Container::Mkv); });
     require(problem.find("speed") != std::string::npos, "a copy at another speed: " + problem);
     return report(worst) + " (" + slowest.substr(0, slowest.find(':')) + ")";
 }
@@ -996,7 +996,7 @@ std::string longSpeed() {
     const auto s = load(CLIPS + "sounds/long.mp4");
     const int last = s->frameCount() - 1;
     for (bool keeps : {true, false}) {
-        const Segment g = {s, 0, last, {}, 333, keeps};
+        const Segment g = {s, 0, last, {}, {.speed = 333, .keepsPitch = keeps}};
         const Layout layout = Layout::of({g}, NANO);
         SoundTrack t = converted(SoundCodec::Pcm);
         SoundStream sound(t, layout);
@@ -1027,8 +1027,163 @@ std::string longSpeed() {
     return note;
 }
 
+/** Ramps, reversed parts and frozen frames, for the picture and the sound. The times are worked out here once more, step by step. */
+std::string motions() {
+    const auto s = load(CLIPS + "h264_nobf.mp4");
+    constexpr int64_t FRAME = SECOND / 25;
+    const auto ramp = [](int from, int to, bool keeps, bool reversed) {
+        Motion m;
+        m.speed = from, m.endSpeed = to, m.rampStart = 40 * FRAME, m.rampEnd = 100 * FRAME, m.keepsPitch = keeps, m.reversed = reversed;
+        return m;
+    };
+    std::vector<std::pair<std::string, std::vector<Segment>>> edits;
+    for (bool keeps : {true, false}) {
+        const std::string pitch = keeps ? "" : " as a tape";
+        for (auto [from, to] : {std::pair(100, 200), {400, 100}, {50, 100}, {25, 400}}) {
+            const std::string name = "ramp " + std::to_string(from) + "-" + std::to_string(to) + pitch;
+            edits.push_back({name, {{s, 5, 20}, {s, 30, 139, {}, ramp(from, to, keeps, false)}, {s, 15, 69}}});
+            // A cut inside of a ramp changes nothing.
+            edits.push_back({name + " cut", {{s, 30, 70, {}, ramp(from, to, keeps, false)}, {s, 71, 139, {}, ramp(from, to, keeps, false)}}});
+        }
+        edits.push_back({"reversed ramp" + pitch, {{s, 5, 20}, {s, 30, 139, {}, ramp(100, 200, keeps, true)}, {s, 15, 69}}});
+        edits.push_back({"reversed twice as fast" + pitch, {{s, 30, 139, {}, {.speed = 200, .keepsPitch = keeps, .reversed = true}}, {s, 15, 69}}});
+        edits.push_back({"reversed at half the speed" + pitch, {{s, 30, 139, {}, {.speed = 50, .keepsPitch = keeps, .reversed = true}}, {s, 15, 69}}});
+    }
+    edits.push_back({"reversed", {{s, 5, 20}, {s, 0, 149, {}, {.reversed = true}}, {s, 15, 69}}});
+    edits.push_back({"frozen", {{s, 0, 60}, {s, 60, 60, {}, {.hold = 1500 * MS}}, {s, 61, 149}}});
+    edits.push_back({"still with sound", {{s, 0, 60}, {s, 61, 99, {}, {.still = 61}}, {s, 100, 149}}});
+    double worst = 0;
+    std::string at;
+    for (auto& [name, edit] : edits) try {
+            Result r;
+            r.path = TEMP + "/motion_" + std::to_string(getpid()) + ".mkv";
+            const int fd = openFd(r.path, O_RDWR | O_CREAT | O_TRUNC);
+            VideoEncoding how;
+            how.encoder = Encoder::X264, how.effort = 0;
+            reencodeSegments(*s, edit, {converted(SoundCodec::Pcm)}, 0, Container::Mkv, fd, nullptr, {}, {}, how);
+            close(fd);
+            r.video = load(r.path);
+            // The place in the source for each tenth of a millisecond.
+            struct Moment {
+                double place, speed;
+                int segment;
+            };
+            std::vector<Moment> moments;
+            std::vector<std::pair<double, int>> shown;
+            std::vector<double> cuts = {0};
+            constexpr double STEP = 1e-4;
+            for (size_t i = 0; i < edit.size(); i++) {
+                const Segment& g = edit[i];
+                const Motion& m = g.motion;
+                const double first = g.first / 25., end = (g.last + 1) / 25., a = double(m.rampStart) / 1e9, b = double(m.rampEnd) / 1e9;
+                double place = m.reversed ? end : first, length = 0;
+                int last = -1;
+                while (m.hold ? length < double(m.hold) / 1e9 - STEP / 2 : m.reversed ? place > first + 1e-9 : place < end - 1e-9) {
+                    double speed = m.speed / 100.;
+                    // Even in time is this in space.
+                    if (m.hasRamp()) speed = place <= a ? m.speed / 100. : place >= b ? m.endSpeed / 100. : std::sqrt(speed * speed + (m.endSpeed * m.endSpeed / 1e4 - speed * speed) * (place - a) / (b - a));
+                    const int frame = m.still >= 0 ? m.still : m.hold ? g.first : std::clamp(int(m.reversed ? std::ceil(place * 25 - 1e-6) - 1 : std::floor(place * 25 + 1e-6)), g.first, g.last);
+                    if (frame != last) shown.push_back({cuts.back() + length, last = frame});
+                    moments.push_back({m.hold ? -1 : place, m.reversed ? -speed : speed, int(i)});
+                    if (!m.hold) place += (m.reversed ? -speed : speed) * STEP;
+                    length += STEP;
+                }
+                cuts.push_back(cuts.back() + length);
+            }
+            const double length = cuts.back(), tb = av_q2d(r.video->video()->time_base);
+            const double is = double(r.video->frameEnd(r.video->frameCount() - 1) - r.video->frame(0).pts) * tb;
+            require(std::abs(is - length) < 0.045, "it takes " + std::to_string(is) + " s instead of " + std::to_string(length));
+
+            auto numbers = codes(*r.video);
+            size_t k = 0;
+            for (size_t i = 0; i < numbers.size(); i++) {
+                if (i && numbers[i] == numbers[i - 1] && (k + 1 >= shown.size() || shown[k + 1].second != numbers[i])) continue;  // one that stays
+                if (i) k++;
+                require(k < shown.size() && numbers[i] == shown[k].second, "frame " + std::to_string(i) + " is " + std::to_string(numbers[i]));
+                const double when = double(r.video->frame(int(i)).pts - r.video->frame(0).pts) * tb;
+                require(std::abs(when - shown[k].first) < 0.003, "frame " + std::to_string(i) + " comes " + ms(when - shown[k].first) + " late");
+            }
+            require(k + 1 == shown.size(), "only " + std::to_string(k + 1) + " of " + std::to_string(shown.size()) + " frames");
+
+            // A beep is heard in the first tenth of each second of the source, so there has to be sound then and silence else.
+            const Decoded d = decode(*r.video, 0);
+            checkEnd(d, length, 0.06);
+            const auto& v = d.ch[0];
+            const int block = d.rate / 1000;
+            for (size_t i = 0; i < moments.size(); i += 10) {
+                const Moment& m = moments[i];
+                const double when = double(i) * STEP;
+                if (std::any_of(cuts.begin(), cuts.end(), [&](double c) { return std::abs(c - when) < 0.15; })) continue;
+                const size_t sample = size_t(when * d.rate);
+                if (sample + block > v.size()) break;
+                float loud = 0;
+                for (int j = 0; j < block; j++) loud = std::max(loud, std::abs(v[sample + j]));
+                const double part = m.place < 0 ? 0.5 : m.place - std::floor(m.place);
+                // How far this is inside of a beep, or of silence: in the time that is less strict of the source's and the result's.
+                const double inside = std::min(std::abs(part), std::abs(part - 0.1)), rest = std::min({inside, 1 - part});
+                const bool beeps = part < 0.1, isLoud = loud > 0.2, isQuiet = loud < 0.05;
+                if (beeps ? isLoud : isQuiet) continue;
+                const double off = rest / std::max(1., std::abs(m.speed));
+                if (off > worst) worst = off, at = name;
+                require(off < 0.02, std::string(beeps ? "silence" : "sound") + " at " + std::to_string(when) + " s, " + ms(off) + " from where that ends");
+            }
+            // The pitch, in the middle of the beeps.
+            for (auto& b : beepsOf(d)) {
+                const size_t i = size_t((b.at + 0.01) / STEP);
+                if (i >= moments.size() || std::any_of(cuts.begin(), cuts.end(), [&](double c) { return std::abs(c - b.at) < 0.5; })) continue;
+                const double speed = std::abs(moments[i].speed), hz = 1000 * (edit[size_t(moments[i].segment)].motion.keepsPitch ? 1 : speed);
+                require(std::abs(b.hz / hz - 1) < 0.12, "a beep of " + std::to_string(b.hz) + " Hz instead of " + std::to_string(hz));
+            }
+            done(r);
+        } catch (const std::exception& e) {
+            throw Error(name + ": " + e.what());
+        }
+    for (Motion m : {Motion{.reversed = true}, Motion{.silent = true}, Motion{.still = 0}, ramp(100, 200, true, false)})
+        require(!problemIn([&] { write({{s, 0, s->frameCount() - 1, {}, m}}, {}, Container::Mkv); }).empty(), "a copy cannot do this");
+    return report(worst) + " (" + at + "), " + std::to_string(edits.size()) + " edits";
+}
+
+/** Backwards through groups that are longer than what is kept of them, from formats with and without B-frames. */
+std::string backwards() {
+    std::string note;
+    for (const char* name : {"h264_bf.mp4", "h264_nobf.mkv", "hevc_bf.mov", "vp9.mkv", "sounds/long.mp4"}) {
+        const auto s = load(CLIPS + name);
+        const int last = std::min(s->frameCount() - 1, 499);
+        const int bytes = av_image_get_buffer_size(AV_PIX_FMT_YUV420P, s->videoParams()->width, s->videoParams()->height, 1);
+        FrameDecoder few(*s, int64_t(20) * bytes);
+        for (int n = last; n >= 0; n--) require(readBarcode(few.get(n)) == n, std::string(name) + ": frame " + std::to_string(n) + " is another one");
+        note += std::string(note.empty() ? "" : ", ") + name;
+    }
+    return note;
+}
+
+/** Playing jumps to any place, and what is heard there is what an export has. */
+std::string motionSeeks() {
+    const auto s = load(CLIPS + "h264_nobf.mp4");
+    double worst = 0;
+    for (Motion m : {Motion{.reversed = true}, Motion{.speed = 150, .keepsPitch = false}, Motion{.speed = 50, .keepsPitch = false, .reversed = true},
+                     Motion{.speed = 100, .keepsPitch = false, .rampStart = SECOND, .rampEnd = 5 * SECOND, .endSpeed = 300}}) {
+        const Layout layout = Layout::of({{s, 0, 9}, {s, 0, 149, {}, m}}, NANO);
+        SoundStream whole(converted(SoundCodec::Pcm), layout), part(converted(SoundCodec::Pcm), layout);
+        std::vector<float> all[2], some[2] = {std::vector<float>(4096), std::vector<float>(4096)};
+        for (auto& a : all) a.resize(size_t(whole.length()));
+        float *to[] = {all[0].data(), all[1].data()}, *into[] = {some[0].data(), some[1].data()};
+        whole.read(to, 0, int(whole.length()));
+        for (int64_t at : {whole.length() / 2, whole.length() / 5, whole.length() * 4 / 5, whole.length() / 3}) {
+            // Where there is a beep.
+            while (at + 4096 < whole.length() && std::abs(all[0][size_t(at)]) < 0.1f) at++;
+            at = std::max<int64_t>(0, std::min(at - 1000, whole.length() - 4096));
+            part.seek(at);
+            part.read(into, 0, 4096);
+            for (int i = 0; i < 4096; i++) worst = std::max(worst, double(std::abs(some[0][size_t(i)] - all[0][size_t(at + i)])));
+        }
+    }
+    require(worst < 0.02, "samples differ by " + std::to_string(worst));
+    return "largest difference " + std::to_string(worst);
+}
+
 const std::map<std::string, std::string (*)()> TESTS = {
-    {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed},
+    {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed}, {"motions", motions}, {"backwards", backwards}, {"motion_seeks", motionSeeks},
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
     {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},
     {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview},

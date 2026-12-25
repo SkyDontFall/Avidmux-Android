@@ -237,7 +237,7 @@ public:
 
     /** Returns the number of clipped samples. */
     int64_t run() {
-        for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last) * 100 / s.speed, count_ += s.last - s.first + 1;
+        for (auto& s : segments_) total_ += s.seconds(), count_ += s.count();
         if (hasRate()) count_ = framesAt(encoding_.rate);
         format_ = describe();
         out_.requireSpace(static_cast<int64_t>(double(format_.bitrate) / 8 * total_));
@@ -304,10 +304,10 @@ private:
         colors_.deep = target_.tenBit;
         const bool hdr = colors_.isHdr();
         std::vector<AVRational> bases;
-        for (auto& part : segments_) bases.push_back(part.inResult(part.source->video()->time_base));
+        for (auto& part : segments_) bases.push_back(part.timeBase());
         cutBase_ = commonTimeBase(bases);
         timeBase_ = hasRate() ? av_inv_q(encoding_.rate) : cutBase_;
-        double fps = (s.last - s.first + 1) / seconds(main_, s.first, s.last) * s.speed / 100, rate = double(encoding_.bitrate);
+        double fps = s.count() / s.seconds(), rate = double(encoding_.bitrate);
         // What the user chose is for all frames together.
         if (hasRate()) fps = av_q2d(encoding_.rate);
         if (rate) fps = count_ / total_;
@@ -442,9 +442,8 @@ private:
         int64_t made = 0;   // frames of the result, if it has a rate of its own
         for (auto& s : segments_) {
             const Source& src = *s.source;
-            FrameDecoder decoder(src, 1, encoding_.phoneDecoder);
-            const AVRational tb = s.inResult(src.video()->time_base);
-            const int64_t start = src.frame(s.first).pts, begin = clock;
+            FrameDecoder decoder(src, s.motion.reversed ? BACKWARD_CACHE : 1, encoding_.phoneDecoder);
+            const int64_t begin = clock;
             Fitter fitter(canvas_, src, &src == &main_, format);
             std::optional<Stage> stage;
             if (isStaged()) stage.emplace(src, decoder, s.effects, Size{canvas_.width, canvas_.height}, colors_);
@@ -453,17 +452,17 @@ private:
                 const AVFrame* decoded = decoder.get(n);
                 return fitter.fit(decoded, decoder.planes(), colors_.matrix, colors_.fullRange);
             };
-            for (int n = s.first; n <= s.last; n++) {
-                const int64_t shown = begin + av_rescale_q(src.frame(n).pts - start, tb, cutBase_);
-                clock = begin + av_rescale_q(src.frameEnd(n) - start, tb, cutBase_);
+            for (int k = 0; k < s.count(); k++) {
+                const int64_t shown = begin + s.begin(k, cutBase_);
+                clock = begin + s.begin(k + 1, cutBase_);
                 int64_t first = made;
                 if (hasRate()) {
                     // The next frame does not count yet at the middle of the times of these.
-                    const bool isLast = &s == &segments_.back() && n == s.last;
+                    const bool isLast = &s == &segments_.back() && k == s.count() - 1;
                     while (made < count_ && (isLast || av_compare_ts(2 * clock, cutBase_, 2 * made + 1, timeBase_) >= 0)) made++;
                     if (made == first) continue;
                 }
-                const FramePtr f = make(n);
+                const FramePtr f = make(s.shownAt(k));
                 f->pts = hasRate() ? first : shown;
                 f->duration = hasRate() ? 1 : clock - shown;
                 f->color_range = format_.range;
@@ -604,7 +603,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
     if (target.encoder == Encoder::PhoneH264 && encoding.bitrate) {
         // Measured on a phone: whatever it is asked for, it makes 0.035 to 0.04 bits for each pixel or more. Its HEVC encoder has no such limit.
         const Canvas size = canvasFor(main, container, encoding);
-        const double fps = encoding.rate.num > 0 ? av_q2d(encoding.rate) : (s.last - s.first + 1) / seconds(main, s.first, s.last) * s.speed / 100;
+        const double fps = encoding.rate.num > 0 ? av_q2d(encoding.rate) : s.count() / s.seconds();
         if (double(encoding.bitrate) < 0.04 * size.width * size.height * fps)
             v.push_back("The phone's H.264 encoder may not get down to this bitrate, so the file can get larger. HEVC, x264 or a smaller picture help.");
     }

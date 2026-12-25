@@ -403,6 +403,12 @@ def picker():
         press("Continue")
     wait(f"Locate {re.escape(picked)}", 30)
     press("Do not open")
+    # A tap while the question closes would go to the wrong place.
+    for _ in range(20):
+        if not matching("Do not open"):
+            break
+        time.sleep(0.5)
+    time.sleep(1)
     print("  ok: without access again, the app asks for the file", flush=True)
 
     shell(f"pm grant {PACKAGE} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")

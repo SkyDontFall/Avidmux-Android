@@ -96,7 +96,7 @@ fun SoundSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDismi
             if (videoTracks.isEmpty()) "These videos have no sound." else "All audio tracks are removed. Exports will have no sound.",
             color = if (videoTracks.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
         )
-        tracks.forEachIndexed { i, track -> TrackCard(state, draft, main, tracks, i, track, model) }
+        tracks.forEachIndexed { i, track -> TrackCard(state, draft, main, tracks, i, track, model, onDismiss) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             if (videoTracks.isNotEmpty()) Picker(
                 "Add video track", videoTracks.indices.toList(), { "Track ${it + 1}: ${describe(videoTracks[it])}" }, Modifier.weight(1f),
@@ -132,6 +132,7 @@ private fun describe(track: AudioTrack): String =
 @Composable
 private fun TrackCard(
     state: EditorState, draft: Draft, main: OpenVideo, tracks: List<SoundTrack>, i: Int, track: SoundTrack, model: EditorViewModel,
+    onExport: () -> Unit,
 ) {
     val segments = draft.timeline.segments
     val source = track.sourceTrack(main.source, segments)
@@ -171,7 +172,11 @@ private fun TrackCard(
             if (open) TrackSettings(draft, track, source, { model.normalize(i) }, ::change)
         }
     }
-    if (saving) SaveSoundSheet(state, draft, i, { edit, file -> saving = false; model.exportSound(edit, i, file) }) { saving = false }
+    if (saving) SaveSoundSheet(state, draft, i, { edit, file ->
+        saving = false
+        model.exportSound(edit, i, file)
+        onExport() // the editor below shows the progress and the outcome
+    }) { saving = false }
 }
 
 /** Where the sound comes from. */

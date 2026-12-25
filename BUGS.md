@@ -42,6 +42,8 @@ None.
 - [26](BUGS_FIXED.md#26-some-videos-play-without-a-picture-and-the-app-does-not-say-why). Some videos play without a picture and the app does not say why
 - [27](BUGS_FIXED.md#27-a-project-with-several-large-subtitle-files-is-saved-but-cannot-be-opened-again). A project with several large subtitle files is saved, but cannot be opened again
 - [28](BUGS_FIXED.md#28-with-large-text-on-a-small-phone-buttons-break-inside-words-and-texts-are-cut-off). With large text on a small phone, buttons break inside words and texts are cut off
+- [29](BUGS_FIXED.md#29-after-saving-an-audio-track-the-audio-sheet-hides-the-progress-and-the-outcome). After saving an audio track, the audio sheet hides the progress and the outcome
+- [30](BUGS_FIXED.md#30-the-page-about-and-licenses-hides-a-video-that-another-app-hands-over). The page "About and licenses" hides a video that another app hands over
 
 Not a bug: 19, the markers include the frame at the end marker, not as in Avidemux. That is the rule of the Phase 1
 brief. On 24 December 2026 the user decided to change the rule in Phase 4, Part A.

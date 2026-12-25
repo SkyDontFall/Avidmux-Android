@@ -383,6 +383,10 @@ class SoundScreenTest : ScreenTest() {
         val saved = finished()
         assertEquals("Music/AvidmuxPort/h264_bf_audio.m4a", saved.place)
         assertEquals("audio/mp4", saved.mimeType)
+        // The sheet would hide the progress and the outcome, which closes by itself.
+        screen.waitForIdle()
+        screen.onNodeWithText("Add audio file").assertDoesNotExist()
+        screen.onNodeWithText("Saved to Music/AvidmuxPort/h264_bf_audio.m4a").assertIsDisplayed()
         assertEquals("0", host.media.entries.values.single().values.getAsString(MediaStore.MediaColumns.IS_PENDING))
         read(saved, SoundSource::open).use { assertEquals(3_000_000.0, it.durationUs.toDouble(), 50_000.0) }
     }

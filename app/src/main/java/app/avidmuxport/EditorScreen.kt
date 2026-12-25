@@ -101,8 +101,15 @@ private const val MAX_CONTROLS = 0.62f
 @Composable
 fun EditorScreen(model: EditorViewModel) {
     var about by rememberSaveable { mutableStateOf(false) }
-    if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
+    if (about) {
+        // Another app can hand over a video meanwhile. Then the user has to see it, or the question or message about it.
+        val shown = state.origin to state.message
+        val before = remember { shown }
+        val asked = state.received.isNotEmpty()
+        LaunchedEffect(shown, asked) { if (asked || shown != before) about = false }
+        return AboutScreen { about = false }
+    }
     val onPicked = { picking: Picking, uris: List<Uri> ->
         when (picking) {
             Picking.Open -> model.open(uris)

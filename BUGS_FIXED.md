@@ -326,6 +326,26 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   line, and so do the texts. With text above 120 %, the time jumps take two rows.
 - **Test:** `LargeTextTest`, which failed before the fix. It opens the screens in both directions with text of 150 % and looks at every text on them
 
+### 29. After saving an audio track, the audio sheet hides the progress and the outcome
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** While exporting, the app shows the progress and "Cancel", and then where the file is.
+- **Steps:** Open "Audio", choose "Save as audio file…" for a track and tap "Save".
+- **Expected:** The progress with "Cancel", then "Saved to Music/AvidmuxPort/…".
+- **Actual:** The audio sheet stays open above both. The message closes itself after 6 seconds, so the user may never see where the file is.
+- **Cause:** Only the dialog was closed when the export started. Now the sheet closes with it, like the export sheet.
+- **Test:** `SoundScreenTest.onlyTheSoundIsSaved`, which failed before the fix, and L16 of the landscape list
+
+### 30. The page "About and licenses" hides a video that another app hands over
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** Another app can hand over videos with "Open with" and "Share". With unsaved work, the app asks what to do with them.
+- **Steps:** Open "About and licenses". Go to a gallery and open a video with this app.
+- **Expected:** The video, or the question whether it replaces the edit.
+- **Actual:** The page stays, as if nothing had happened. The video or the question is behind it.
+- **Cause:** The page was drawn in place of the editor, whatever happened there. Now it closes when a video opens, or a question or message appears.
+- **Test:** `LayoutTest.theInformationGivesWayToWhatOpens`, which failed before the fix
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

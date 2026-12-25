@@ -175,7 +175,21 @@ These change only the sound, so the picture can still be copied. The preview pla
 - **D3. Find silent parts** by a loudness limit and a shortest length. They are marked on the timeline, with how much would go. Nothing is
   removed until the user confirms, and that is one undo step. The cuts then move to keyframes as always, and the app shows it.
 
-The brief for this part is made more exact when it starts: ranges, defaults, and how close a measured result must be.
+Made exact when the part started (25 December 2026):
+
+- **All of it belongs to an audio track of the result** (`SoundTrack`), as its level does, except the fades of D2. The order is: mix and
+  map the channels, pitch, bands, compression, level (gain or normalizing), volume curve, fades. Normalizing measures after the compression.
+- **D1. Compression:** off, light, medium or strong. With `acompressor`: threshold -18, -24, -30 dB; ratio 2, 4, 8; attack 20, 10, 5 ms;
+  release 250, 200, 150 ms; knee 2.8; no makeup gain (normalizing does that). **Bands:** bass (shelf at 100 Hz), middle (peak at 1 kHz, one
+  octave wide), treble (shelf at 8 kHz), each -12 to +12 dB in steps of 1. One filter graph per track. After a seek it starts 200 ms earlier,
+  and those samples are dropped, so playing from a place gives the same samples as an export within -60 dB.
+- **D2. Pitch** of a track: -12 to +12 semitones, the length stays (resampling, then our own `Tempo`, as `atempo` was not exact enough in
+  Part E). **Tempo** only of an added file, 25 to 400 %, with its pitch: the videos' own sound follows the speed of the picture (E1). **Fades
+  of the sound:** a fade of a segment's picture (B8) fades its sound too, unless the user turns that off; a track can fade in at the start
+  and out at the end of the export, 0 to 10 s. **Volume curve:** points of a track at times of the edited video, -40 to +12 dB, straight in
+  dB between them, the first and the last value before and after them. They stay at their time when segments change.
+- **D3. Silent parts:** quieter than a limit (-60 to -20 dBFS, -40 as default) for at least a length (0.3 to 5 s, 1 s as default), in the
+  track that is heard, all channels together. 0.1 s at each end stays, so words are not cut.
 
 **Part D is done when** each filter gives what a calculation expects on test tones, the picture of a copy is still identical, sound and
 picture stay within 5 ms, and silent parts are found within 20 ms on a clip with known gaps.

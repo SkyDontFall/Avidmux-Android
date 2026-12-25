@@ -30,6 +30,8 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import app.avidmuxport.engine.Channels
+import app.avidmuxport.engine.SoundShape
+import app.avidmuxport.engine.Compression
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Encoding
@@ -282,6 +284,34 @@ class SoundScreenTest : ScreenTest() {
         shows("The edit has changed since, so the peak is measured again when exporting.")
         model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Reencode, tracks = draft.sound), Container.Mkv)
         assertTrue(finished().note!!.startsWith("Track 1 had changed and was measured again: "))
+    }
+
+    /** Normalizing measures after them, so a change asks for a new measurement. */
+    @Test
+    fun compressionAndBands() {
+        open("sounds/loud.mp4")
+        openAudio()
+        tap("Settings")
+        tap("Normalize")
+        waitFor("measured") { state.measuring == null && (state.soundTracks.single().level as? Level.Normalized)?.measured != null }
+        val plain = (state.soundTracks.single().level as Level.Normalized).measured!!.db!!
+        tap("Off")
+        tap("Strong")
+        assertEquals(Compression.Strong, state.soundTracks.single().shape.compression)
+        assertNull("measured again", (state.soundTracks.single().level as Level.Normalized).measured)
+        screen.onAllNodesWithText("As it is").onFirst().performScrollTo().performClick()
+        screen.waitForIdle()
+        screen.onAllNodesWithText("+6 dB").onLast().performScrollTo().performClick()
+        screen.waitForIdle()
+        assertEquals(SoundShape(Compression.Strong, bassDb = 6), state.soundTracks.single().shape)
+        shows("Its settings change the sound itself, so it cannot be copied.")
+        picture("audio_shape")
+        tap("Measure again")
+        waitFor("measured again") { state.measuring == null && (state.soundTracks.single().level as Level.Normalized).measured != null }
+        val compressed = (state.soundTracks.single().level as Level.Normalized).measured!!.db!!
+        assertTrue("$plain and $compressed dBFS", compressed < plain - 3)
+        model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
+        assertNull(finished().note)
     }
 
     @Test

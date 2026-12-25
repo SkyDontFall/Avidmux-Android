@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "shaper.h"
 #include "effects.h"
 #include "motion.h"
 #include "source.h"
@@ -91,6 +92,7 @@ struct SoundTrack {
     int inputs = 0;        // channels that map refers to
     std::vector<int> map;  // the input for each channel, or -1 for silence; empty mixes as usual
     double gain = 1;
+    Shape shape;  // before the gain
     int64_t bitrate = 0;
     int bits = 16;
 };

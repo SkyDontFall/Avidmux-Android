@@ -224,7 +224,7 @@ std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ra
 }
 
 /** What NativeTracks in Kotlin holds. */
-constexpr int LONGS = 3, INTS = 15;
+constexpr int LONGS = 3, INTS = 19;
 
 std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages) {
     const jsize n = env->GetArrayLength(gains);
@@ -256,6 +256,7 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         t.inputs = b[7];
         t.map.assign(b + 9, b + 9 + b[8]);
         t.gain = g[k];
+        t.shape = {b[15], b[16], b[17], b[18]};
         auto text = static_cast<jstring>(env->GetObjectArrayElement(languages, k));
         t.language = textOf(env, text);
         env->DeleteLocalRef(text);

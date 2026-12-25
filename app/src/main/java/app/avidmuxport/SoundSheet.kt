@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.AudioTrack
 import app.avidmuxport.engine.Channels
+import app.avidmuxport.engine.Compression
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
@@ -63,6 +64,7 @@ import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundCodec
+import app.avidmuxport.engine.SoundShape
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundFrom
 import app.avidmuxport.engine.SoundTrack
@@ -238,6 +240,18 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
     }
     if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.exportSegments)))
 
+    val shape = track.shape
+    fun shaped(edit: (SoundShape) -> SoundShape) = change { it.copy(shape = edit(it.shape)) }
+    Setting("Compression") { Picker(shape.compression.label, Compression.entries, Compression::label) { c -> shaped { it.copy(compression = c) } } }
+    Small("Brings loud and quiet parts closer together, for speech or a noisy place. It comes before the volume and normalizing. The waveform shows the sound without it and the bands.")
+    @Composable
+    fun band(name: String, db: Int, set: (SoundShape, Int) -> SoundShape) = Setting(name) {
+        Picker(dbName(db), SoundShape.BAND.reversed().toList(), ::dbName) { v -> shaped { set(it, v) } }
+    }
+    band("Bass", shape.bassDb) { it, v -> it.copy(bassDb = v) }
+    band("Middle", shape.middleDb) { it, v -> it.copy(middleDb = v) }
+    band("Treble", shape.trebleDb) { it, v -> it.copy(trebleDb = v) }
+
     val codec = track.encoding?.codec
     val many = source != null && source.channels > 6
     Setting("Channels") {
@@ -299,6 +313,8 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
         change { it.copy(channels = Channels.Map(inputs)) }
     }
 }
+
+private fun dbName(db: Int) = if (db == 0) "As it is" else if (db > 0) "+$db dB" else "−${-db} dB"
 
 private fun normalText(level: Level.Normalized, stale: Boolean): String {
     val peak = level.measured ?: return "The peak is measured when exporting."

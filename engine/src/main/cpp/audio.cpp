@@ -207,6 +207,7 @@ SoundStream::SoundStream(const SoundTrack& track, const Layout& layout, const AV
     else av_channel_layout_default(&format_.layout, track.channels);
     if (!track.map.empty() && int(track.map.size()) != format_.layout.nb_channels) throw Error("The channel settings do not fit.");
     length_ = sampleAt(layout.length);
+    if (!track.shape.isNone()) shaper_ = std::make_unique<Shaper>(track.shape, format_.rate, format_.layout);
 }
 
 void SoundStream::seek(int64_t sample) {
@@ -302,6 +303,31 @@ void SoundStream::take(float** planes, int offset, int count) {
 }
 
 void SoundStream::read(float** planes, int offset, int count) {
+    if (shaper_ && at_ != shaperAt_) {
+        // The filters remember what came before. So after a seek they hear the 200 ms before it, which gives what playing up to there gives.
+        const int64_t target = at_, from = std::max<int64_t>(0, target - format_.rate / 5);
+        shaper_->reset();
+        if (from < target) {
+            std::vector<std::vector<float>> before(format_.layout.nb_channels, std::vector<float>(size_t(target - from)));
+            std::vector<float*> to;
+            for (auto& b : before) to.push_back(b.data());
+            seek(from);
+            readPieces(to.data(), 0, int(target - from));
+            shaper_->process(to.data(), 0, int(target - from));
+        }
+        shaperAt_ = target;
+    }
+    readPieces(planes, offset, count);
+    if (shaper_) shaper_->process(planes, offset, count), shaperAt_ = at_;
+    if (gain_ != 1)
+        for (int c = 0; c < format_.layout.nb_channels; c++)
+            for (float *v = planes[c] + offset, *stop = v + count; v < stop; v++) {
+                *v *= gain_;
+                if (gain_ > 1 && std::abs(*v) > 1) clipped_++, *v = *v > 0 ? 1.f : -1.f;
+            }
+}
+
+void SoundStream::readPieces(float** planes, int offset, int count) {
     while (count > 0) {
         while (piece_ < pieces_.size() && at_ >= sampleAt(pieces_[piece_].out + pieces_[piece_].length)) piece_++, ready_ = false;
         if (piece_ == pieces_.size()) {
@@ -314,12 +340,6 @@ void SoundStream::read(float** planes, int offset, int count) {
         if (!ready_) start(p);
         const int n = static_cast<int>(std::min<int64_t>(count, end - at_));
         take(planes, offset, n);
-        if (gain_ != 1)
-            for (int c = 0; c < format_.layout.nb_channels; c++)
-                for (float *v = planes[c] + offset, *stop = v + n; v < stop; v++) {
-                    *v *= gain_;
-                    if (gain_ > 1 && std::abs(*v) > 1) clipped_++, *v = *v > 0 ? 1.f : -1.f;
-                }
         at_ += n;
         offset += n;
         count -= n;

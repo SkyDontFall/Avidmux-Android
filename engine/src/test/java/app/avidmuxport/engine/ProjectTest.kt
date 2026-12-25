@@ -121,7 +121,8 @@ class ProjectTest {
 
     private val music = FakeSound("music", 2, 123_456_789)
     private val processed = draft.copy(sound = listOf(
-        SoundTrack(SoundFrom.Added(music, 1), "fra", true, -1500, Level.Gain(-3.5), 44100, Channels.Map(listOf(1, null)), Encoding(SoundCodec.Mp3, 256)),
+        SoundTrack(SoundFrom.Added(music, 1), "fra", true, -1500, Level.Gain(-3.5), 44100, Channels.Map(listOf(1, null)), Encoding(SoundCodec.Mp3, 256),
+            SoundShape(Compression.Medium, 3, -12, 12)),
         SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, draft.exportSegments)), channels = Channels.Mix(6)),
         SoundTrack(SoundFrom.Videos(0), level = Level.Normalized(Peak(null, draft.exportSegments)), encoding = Encoding(SoundCodec.Flac, bits = 24)),
         SoundTrack(SoundFrom.Videos(0), level = Level.Normalized()),
@@ -156,6 +157,7 @@ class ProjectTest {
         for (text in listOf<JSONObject.() -> Unit>(
             { put("sound", 1) }, { put("track", -1) }, { put("gainDb", 31) }, { put("rate", 1) }, { put("language", "x") }, { remove("shiftMs") },
             { getJSONObject("convert").put("codec", "midi") }, { put("map", org.json.JSONArray(listOf(1, 2, 3))) },
+            { getJSONObject("shape").put("compression", "loud") }, { getJSONObject("shape").put("bass", 13) }, { getJSONObject("shape").remove("treble") },
         ).map(::changedTrack)) assertEquals(text, "This project file is damaged.", failure(text))
     }
 

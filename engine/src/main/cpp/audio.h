@@ -94,6 +94,8 @@ public:
     void seek(int64_t sample);
     /** Fills count samples per channel, starting at offset in each plane. After the end there is silence. */
     void read(float** planes, int offset, int count);
+    /** The same before the shape and the gain. */
+    void readPieces(float** planes, int offset, int count);
     /** Samples so far that the gain pushed past the highest value there is. */
     int64_t clipped() const { return clipped_; }
 
@@ -105,6 +107,8 @@ private:
     std::vector<Piece> pieces_;
     AudioFormat format_;
     float gain_;
+    std::unique_ptr<Shaper> shaper_;
+    int64_t shaperAt_ = 0;  // the sample the shaper goes on with
     int64_t length_, at_ = 0, clipped_ = 0;
     size_t piece_ = 0;
     /** Gets ready to read a piece from the current place on. */

@@ -1182,7 +1182,97 @@ std::string motionSeeks() {
     return "largest difference " + std::to_string(worst);
 }
 
+/** Bands and compression on tones, as calculated: the bands by where they act, compression by its threshold and ratio on the RMS level. */
+std::string shapes() {
+    constexpr int RATE = 48000;
+    AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
+    // The level in dB that a tone of this amplitude has after the shape.
+    const auto after = [&](const Shape& shape, double hz, double amplitude) {
+        Shaper shaper(shape, RATE, mono);
+        Decoded d;
+        d.rate = RATE;
+        d.ch.assign(1, std::vector<float>(size_t(3) * RATE));
+        for (size_t i = 0; i < d.ch[0].size(); i++) d.ch[0][i] = float(amplitude * sin(2 * M_PI * hz * double(i) / RATE));
+        float* planes[] = {d.ch[0].data()};
+        // In pieces of different sizes, as playing reads them.
+        for (int at = 0, n = 1; at < int(d.ch[0].size()); at += n, n = n * 3 % 5000 + 1) shaper.process(planes, at, std::min(n, int(d.ch[0].size()) - at));
+        return 20 * log10(tone(d, 0, hz, 1.5, 3) / amplitude);
+    };
+    std::string notes;
+    const auto expect = [&](const std::string& what, double is, double want, double within) {
+        require(std::abs(is - want) <= within, what + ": " + std::to_string(is) + " dB instead of " + std::to_string(want));
+        notes += what + " " + std::to_string(std::lround(is * 10) / 10.0).substr(0, 5) + ", ";
+    };
+    for (int g : {6, -9}) {
+        expect("bass " + std::to_string(g) + " at 20 Hz", after({.bass = g}, 20, 0.3), g, 0.6);
+        expect("bass at 100 Hz", after({.bass = g}, 100, 0.3), g / 2.0, 1);
+        expect("bass at 5 kHz", after({.bass = g}, 5000, 0.3), 0, 0.3);
+        expect("middle " + std::to_string(g) + " at 1 kHz", after({.middle = g}, 1000, 0.3), g, 0.2);
+        expect("middle at 100 Hz", after({.middle = g}, 100, 0.3), 0, 0.5);
+        expect("middle at 10 kHz", after({.middle = g}, 10000, 0.3), 0, 0.5);
+        expect("treble " + std::to_string(g) + " at 20 kHz", after({.treble = g}, 20000, 0.3), g, 0.8);
+        expect("treble at 8 kHz", after({.treble = g}, 8000, 0.3), g / 2.0, 1);
+        expect("treble at 300 Hz", after({.treble = g}, 300, 0.3), 0, 0.3);
+    }
+    // Compression, calculated sample by sample as acompressor describes it: the square of each sample is followed quickly when it rises
+    // (attack) and slowly when it falls (release); above the threshold, the level grows by only 1/ratio. So a tone counts nearly by its peaks.
+    const double thresholds[] = {-18, -24, -30}, ratios[] = {2, 4, 8}, attacks[] = {20, 10, 5}, releases[] = {250, 200, 150};
+    for (int c = 1; c <= 3; c++) {
+        Decoded d;
+        d.rate = RATE;
+        d.ch.assign(1, std::vector<float>(size_t(3) * RATE));
+        const double threshold = log(pow(10.0, thresholds[c - 1] / 20)), kneeStop = threshold + log(sqrt(2.8));
+        const double attack = std::min(1.0, 4000 / (attacks[c - 1] * RATE)), release = std::min(1.0, 4000 / (releases[c - 1] * RATE));
+        double follow = 0, lowest = 1e9;
+        for (size_t i = 0; i < d.ch[0].size(); i++) {
+            const double x = 0.7 * sin(2 * M_PI * 440 * double(i) / RATE), square = x * x;
+            follow += (square - follow) * (square > follow ? attack : release);
+            const double level = 0.5 * log(follow);
+            if (i > size_t(RATE)) lowest = std::min(lowest, level);
+            d.ch[0][i] = float(x * (level > kneeStop ? exp((level - threshold) / ratios[c - 1] + threshold - level) : 1));
+        }
+        require(lowest > kneeStop, "the calculation does not cover the knee");
+        expect("compression " + std::to_string(c), after({.compression = c}, 440, 0.7), 20 * log10(tone(d, 0, 440, 1.5, 3) / 0.7), 0.2);
+        expect("below its threshold", after({.compression = c}, 440, 0.004), 0, 0.1);
+    }
+    return notes;
+}
+
+/** With a shape, a seek still gives the samples of an export. */
+std::string shapeSeeks() {
+    const auto a = load(CLIPS + "pairs/h264_first.mp4"), b = load(CLIPS + "insert.mp4");
+    const auto layout = Layout::of({{a, 13, 61}, {b, 5, 50}, {a, 0, 99}}, NANO);
+    SoundTrack t = converted(SoundCodec::Pcm);
+    t.shape = {.compression = 3, .bass = 12, .middle = -5, .treble = 7};
+    t.gain = 0.5;
+    SoundStream all(t, layout), some(t, layout);
+    const auto n = static_cast<int>(all.length());
+    std::vector<std::vector<float>> full(2, std::vector<float>(n)), part(2, std::vector<float>(5000));
+    float *whole[2] = {full[0].data(), full[1].data()}, *piece[2] = {part[0].data(), part[1].data()};
+    for (int at = 0; at < n; at += 4096) all.read(whole, at, std::min(4096, n - at));
+    double worst = 0, loudest = 0;
+    std::mt19937 random(2);
+    for (int i = 0; i < 40; i++) {
+        const int at = i == 0 ? 0 : int(random() % unsigned(n - 5000));
+        some.seek(at);
+        some.read(piece, 0, 5000);
+        for (int c = 0; c < 2; c++)
+            for (int k = 0; k < 5000; k++) worst = std::max(worst, double(std::abs(part[c][k] - full[c][at + k]))), loudest = std::max(loudest, double(std::abs(full[c][at + k])));
+    }
+    require(loudest > 0.05, "nothing to hear");
+    require(worst < 0.001, "after a seek, samples differ by " + std::to_string(worst));
+    std::string path;
+    FilePtr f;
+    const Decoded d = save(t, layout, Container::Wav, &path, &f);
+    require(int(d.ch[0].size()) == n, "the export has another length");
+    for (int k = 0; k < n; k++) require(std::abs(d.ch[1][k] - full[1][k]) < 1.01 / 32768, "the export differs at sample " + std::to_string(k));
+    f.reset();
+    remove(path.c_str());
+    return "after a seek, samples differ by up to " + std::to_string(worst);
+}
+
 const std::map<std::string, std::string (*)()> TESTS = {
+    {"shapes", shapes}, {"shape_seeks", shapeSeeks},
     {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed}, {"motions", motions}, {"backwards", backwards}, {"motion_seeks", motionSeeks},
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
     {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},

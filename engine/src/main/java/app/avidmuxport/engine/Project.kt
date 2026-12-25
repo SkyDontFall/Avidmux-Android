@@ -208,6 +208,7 @@ data class Project(
                 is Channels.Mix -> put("mix", c.count)
                 is Channels.Map -> put("map", JSONArray(c.inputs.map { it ?: -1 }))
             }
+            if (!s.shape.isNone) put("shape", JSONObject().put("compression", s.shape.compression.name.lowercase()).put("bass", s.shape.bassDb).put("middle", s.shape.middleDb).put("treble", s.shape.trebleDb))
             s.encoding?.let { put("convert", JSONObject().put("codec", it.codec.name.lowercase()).put("kbps", it.kbps).put("bits", it.bits)) }
         }
 
@@ -227,11 +228,15 @@ data class Project(
                 val codec = SoundCodec.entries.find { it.name.lowercase() == getString("codec") } ?: throw JSONException("unknown codec")
                 Encoding(codec, number("kbps"), number("bits"))
             }
+            val shape = optJSONObject("shape")?.run {
+                val compression = Compression.entries.find { it.name.lowercase() == getString("compression") } ?: throw JSONException("unknown compression")
+                SoundShape(compression, getInt("bass"), getInt("middle"), getInt("treble"))
+            } ?: SoundShape.NONE
             return ProjectTrack(
                 number("sound"),
                 SoundTrack(
                     SoundFrom.Videos(getInt("track")), getString("language"), getBoolean("default"), getInt("shiftMs"), level,
-                    number("rate"), channels, encoding,
+                    number("rate"), channels, encoding, shape,
                 ),
             )
         }

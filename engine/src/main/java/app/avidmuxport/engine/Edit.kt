@@ -391,7 +391,7 @@ internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
             // While nobody has changed the tracks, the file's own language is kept, whatever it is.
             t.from.track, if (tracks == null) 1 else 0, if (t.isDefault) 1 else 0, format?.run { codec.ordinal + 1 } ?: 0,
             format?.rate ?: 0, format?.channels ?: 0, format?.bits ?: 0, source?.channels ?: 0, map.size,
-        ) + List(6) { map.getOrElse(it) { -1 } }
+        ) + List(6) { map.getOrElse(it) { -1 } } + t.shape.run { listOf(compression.ordinal, bassDb, middleDb, trebleDb) }
     }.toIntArray(),
     DoubleArray(plan.size) { i -> plan[i].track.level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) } },
     Array(plan.size) { plan[it].track.language },

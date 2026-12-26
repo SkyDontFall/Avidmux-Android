@@ -357,6 +357,17 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   did not notice a text that ends after its last allowed line. Now the label is "Language or code".
 - **Test:** `LargeTextTest.typingInLandscape`, which failed before the fix, and L15 of the landscape list
 
+### 32. In landscape, the end of a long question cannot be read
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** No text is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text larger than normal. Save a project, move its video to another folder, hold the phone in landscape and open the project.
+- **Expected:** The whole question "Locate …", which ends with "Please choose the original file."
+- **Actual:** The text stops in the middle of the reason, and cannot be scrolled. Both buttons can be used.
+- **Cause:** The text of the questions had no scrolling, unlike the longer dialogs of the app. Now all three have it: "Locate …", "Open the new file?", and the one that
+  asks before saving a JPEG picture and before an export whose result will differ.
+- **Test:** `LargeTextTest.questionsInLandscape`, which failed before the fix, and L25 of the landscape list
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

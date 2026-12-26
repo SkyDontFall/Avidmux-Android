@@ -642,11 +642,11 @@ private fun SaveFrameButton(info: VideoInfo, enabled: Boolean, modifier: Modifie
 
 /** New videos came in while there are changes that would be lost. */
 @Composable
-private fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
+fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
     onDismissRequest = { onAnswer(EditorViewModel.Received.Ignore) },
     title = { Text(if (count == 1) "Open the new file?" else "Open the $count new files?") },
     text = {
-        Text(
+        QuestionText(
             if (editing) "Opening replaces your current edit, which has not been saved. You can also add to it."
             else "Your last edit was not saved. Opening something else discards it.",
         )
@@ -660,13 +660,13 @@ private fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorView
 
 /** Never guesses: a project only opens with the very videos it was made from. */
 @Composable
-private fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
+fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
     val files = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) onAnswer(it) }
     val folders = rememberLauncherForActivityResult(OpenDocumentTree()) { if (it != null) onAnswer(missing.series!!.copy(folder = it).uri) }
     AlertDialog(
         onDismissRequest = {},
         title = { Text("Locate ${missing.name}") },
-        text = { Text("${missing.problem}\n\nPlease choose the ${if (missing.series == null) "original file" else "folder with the original pictures"}.") },
+        text = { QuestionText("${missing.problem}\n\nPlease choose the ${if (missing.series == null) "original file" else "folder with the original pictures"}.") },
         confirmButton = {
             if (missing.series == null) TextButton({ files.launch(arrayOf("*/*")) }) { Text("Choose file") }
             else TextButton({ folders.launch(null) }) { Text("Choose folder") }
@@ -675,11 +675,15 @@ private fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
     )
 }
 
+/** Can be scrolled: on a low screen, a dialog has little room between its title and its buttons. */
+@Composable
+private fun QuestionText(text: String) = Text(text, Modifier.verticalScroll(rememberScrollState()))
+
 @Composable
 fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(
     onDismissRequest = onNo,
     title = { Text(title) },
-    text = { Text(text) },
+    text = { QuestionText(text) },
     confirmButton = { TextButton(onYes) { Text(yes) } },
     dismissButton = { TextButton(onNo) { Text("Cancel") } },
 )

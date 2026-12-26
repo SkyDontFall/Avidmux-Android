@@ -115,6 +115,18 @@ class LargeTextTest : ScreenTest() {
         show("language") { LanguageEntry(true, {}) {} }
     }
 
+    /** On a low screen, a long question must be readable to its end. */
+    private fun questions(where: String) {
+        fun show(what: String, content: @Composable () -> Unit) {
+            screen.runOnUiThread { screen.activity.setContent { MaterialTheme { content() } } }
+            look("$what $where")
+        }
+        val gone = "holiday.mp4 could not be opened. The file could not be read: java.io.FileNotFoundException: No item at content://media/external/video/media/12345"
+        show("locate a video") { LocateQuestion(MissingVideo("holiday.mp4", gone, null)) {} }
+        show("new files") { ReceivedQuestion(2, true) {} }
+        show("question") { Question("Save as JPEG?", "$gone $gone", "Save JPEG", {}, {}) }
+    }
+
     private fun whole() = assertEquals("words that are broken", "", broken.joinToString("\n"))
 
     @Test fun editorInPortrait() { editor("portrait"); whole() }
@@ -126,4 +138,6 @@ class LargeTextTest : ScreenTest() {
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun audioInLandscape() { soundSheet("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun listInLandscape() { picker("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun typingInLandscape() { typing("landscape"); whole() }
+    /** Android makes dialogs narrow in landscape, the desktop does not. So the whole screen is as large as a dialog on the phone. */
+    @Test @Config(qualifiers = "w360dp-h339dp-land-340dpi", fontScale = 1.5f) fun questionsInLandscape() { questions("landscape"); whole() }
 }

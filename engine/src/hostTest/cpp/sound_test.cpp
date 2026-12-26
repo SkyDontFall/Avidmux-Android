@@ -1337,6 +1337,48 @@ std::string pitches() {
     return notes + "beeps moved by up to " + ms(worst);
 }
 
+/** Silent parts of a tone with known gaps: true silence, a short gap and a quiet hum, found where they are, with 0.1 s left at each end. */
+std::string silences() {
+    const auto s = load(CLIPS + "h264_nobf.mp4");
+    const auto gaps = wavOf("gaps", 6, [](double t) {
+        if (t >= 1.0 && t < 2.5) return 0.0;
+        if (t >= 3.0 && t < 3.6) return 0.0;
+        if (t >= 4.2 && t < 5.4) return 0.003 * sin(2 * M_PI * 440 * t);  // -50 dBFS
+        return 0.3 * sin(2 * M_PI * 440 * t);
+    });
+    SoundTrack t = converted(SoundCodec::Pcm);
+    t.file = gaps;
+    const auto found = [&](double limitDb, double shortest, int64_t startUs = 0) {
+        const auto layout = Layout::of({whole(s)}, NANO, startUs * 1000);
+        return silencesOf(t, layout, pow(10, limitDb / 20), std::llrint(shortest * 1e6), 100000, nullptr);
+    };
+    double worst = 0;
+    const auto expect = [&](const std::vector<std::pair<int64_t, int64_t>>& got, std::vector<std::pair<double, double>> wanted, const std::string& what) {
+        std::string list;
+        for (auto& [a, b] : got) list += " " + std::to_string(a) + "-" + std::to_string(b);
+        require(got.size() == wanted.size(), what + ": found" + list);
+        for (size_t i = 0; i < got.size(); i++)
+            for (auto [is, should] : {std::pair{got[i].first, wanted[i].first}, std::pair{got[i].second, wanted[i].second}}) {
+                worst = std::max(worst, std::abs(double(is) / 1e6 - should));
+                require(std::abs(double(is) / 1e6 - should) < 0.020, what + ": found" + list);
+            }
+    };
+    expect(found(-40, 1), {{1.1, 2.4}, {4.3, 5.3}}, "-40 dB, 1 s");
+    expect(found(-60, 1), {{1.1, 2.4}}, "-60 dB, 1 s");
+    expect(found(-40, 0.5), {{1.1, 2.4}, {3.1, 3.5}, {4.3, 5.3}}, "-40 dB, 0.5 s");
+    expect(found(-20, 5), {}, "-20 dB, 5 s");
+    // From 1.5 s in the file on, the times are those of the result, and after the file there is silence.
+    expect(found(-40, 0.3, 1500000), {{0.1, 0.9}, {1.6, 2.0}, {2.8, 3.8}, {4.6, 5.9}}, "from 1.5 s, where the file ends at 4.5 s");
+    bool refused = false;
+    try {
+        found(-40, 0.2);
+    } catch (const Error&) {
+        refused = true;
+    }
+    require(refused, "a length shorter than both margins is taken");
+    return "found within " + ms(worst);
+}
+
 /** An added file at another tempo: its beeps come sooner or later, and stay as high. */
 std::string tempos() {
     const auto s = load(CLIPS + "h264_nobf.mp4");
@@ -1452,7 +1494,7 @@ std::string pitchSeeks() {
 }
 
 const std::map<std::string, std::string (*)()> TESTS = {
-    {"pitches", pitches}, {"tempos", tempos}, {"envelopes", envelopes}, {"pitch_seeks", pitchSeeks},
+    {"silences", silences}, {"pitches", pitches}, {"tempos", tempos}, {"envelopes", envelopes}, {"pitch_seeks", pitchSeeks},
     {"shapes", shapes}, {"shape_seeks", shapeSeeks},
     {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed}, {"motions", motions}, {"backwards", backwards}, {"motion_seeks", motionSeeks},
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},

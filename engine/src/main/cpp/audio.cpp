@@ -470,3 +470,38 @@ double peakOf(const SoundTrack& track, const Layout& layout, const Progress& pro
     report(progress, 1);
     return peak;
 }
+
+std::vector<std::pair<int64_t, int64_t>> silencesOf(const SoundTrack& track, const Layout& layout, double limit, int64_t shortestUs,
+                                                     int64_t keepUs, const Progress& progress) {
+    if (!(limit > 0 && limit < 1) || shortestUs <= 2 * keepUs || keepUs < 0) throw Error("The limit or the length of silence is not possible.");
+    SoundStream sound(track, layout);
+    const int rate = sound.format().rate;
+    const int64_t shortest = av_rescale(shortestUs, rate, 1000000), keep = av_rescale(keepUs, rate, 1000000);
+    const auto us = [&](int64_t sample) { return av_rescale(sample, 1000000, rate); };
+    constexpr int BLOCK = 8192;
+    std::vector<std::vector<float>> block(sound.format().layout.nb_channels, std::vector<float>(BLOCK));
+    std::vector<float*> planes;
+    for (auto& b : block) planes.push_back(b.data());
+    std::vector<std::pair<int64_t, int64_t>> found;
+    int64_t quietSince = 0;  // the first sample of the quiet stretch that goes on up to here
+    const auto ended = [&](int64_t at) {
+        if (at - quietSince >= shortest) found.emplace_back(us(quietSince + keep), us(at - keep));
+    };
+    const auto lim = static_cast<float>(limit);
+    for (int64_t done = 0; done < sound.length(); done += BLOCK) {
+        const int n = static_cast<int>(std::min<int64_t>(BLOCK, sound.length() - done));
+        sound.read(planes.data(), 0, n);
+        for (int i = 0; i < n; i++) {
+            bool loud = false;
+            for (auto& b : block) loud |= std::abs(b[i]) >= lim;
+            if (loud) {
+                ended(done + i);
+                quietSince = done + i + 1;
+            }
+        }
+        report(progress, double(done) / double(sound.length()));
+    }
+    ended(sound.length());
+    report(progress, 1);
+    return found;
+}

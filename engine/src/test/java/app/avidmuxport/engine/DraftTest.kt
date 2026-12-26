@@ -88,6 +88,32 @@ class DraftTest {
     }
 
     @Test
+    fun deleteSeveralPartsAtOnce() {
+        val named = start.goTo(5).withName("five").goTo(35).withName("gone").goTo(60).withName("sixty")
+        val d = named.goTo(32).deleteAll(listOf(10..19, 20..20, IntRange.EMPTY, 30..39, 90..99))!!
+        assertEquals(listOf("a0..9", "a21..29", "a40..89"), d.parts())
+        assertEquals("the frame after the part it was in", 19, d.frame)
+        assertEquals(listOf(NamedMarker(5, "five"), NamedMarker(39, "sixty")), d.named)
+        assertTrue(d.allMarked)
+        assertEquals("a frame that stays keeps what it shows", 9, named.goTo(9).deleteAll(listOf(10..19))!!.frame)
+        assertEquals(50, named.goTo(60).deleteAll(listOf(10..19))!!.frame)
+        assertNull("nothing", start.deleteAll(listOf(IntRange.EMPTY)))
+        assertNull("everything", start.deleteAll(listOf(0..49, 50..99)))
+        assertThrows(IllegalArgumentException::class.java) { start.deleteAll(listOf(30..39, 10..19)) }
+        assertThrows(IllegalArgumentException::class.java) { start.deleteAll(listOf(90..100)) }
+    }
+
+    @Test
+    fun theFramesWithinATime() {
+        val t = start.timeline
+        assertEquals(10..19, start.framesWithin(t.startUs(10)..<t.startUs(20)))
+        assertEquals("only whole frames", 11..18, start.framesWithin(t.startUs(10) + 1..<t.startUs(20) - 1))
+        assertEquals(IntRange.EMPTY.count(), start.framesWithin(t.startUs(10) + 1..<t.startUs(11) + 1).count())
+        assertEquals(90..99, start.framesWithin(t.startUs(90)..<t.durationUs))
+        assertTrue(start.framesWithin(LongRange.EMPTY).isEmpty())
+    }
+
+    @Test
     fun keepOnlyTheMarkedPart() {
         val d = start.mark(20..39).goTo(25).keepMarked()!!
         assertEquals(listOf("a20..39"), d.parts())

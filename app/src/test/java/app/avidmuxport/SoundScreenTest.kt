@@ -73,6 +73,12 @@ class SoundScreenTest : ScreenTest() {
         screen.waitForIdle()
     }
 
+    /** Without scrolling, for dialogs and the row below the timeline. */
+    private fun click(text: String) {
+        screen.onAllNodesWithText(text).onFirst().performClick()
+        screen.waitForIdle()
+    }
+
     private fun shows(text: String) = screen.onAllNodesWithText(text, substring = true).onFirst().performScrollTo()
 
     private fun finished(): ExportState.Saved {
@@ -331,6 +337,54 @@ class SoundScreenTest : ScreenTest() {
         timeline.performTouchInput { down(Offset(centerX + 100.dp.toPx(), height - 20.dp.toPx())); up() }
         assertEquals("without the curve, the waveform moves the position again", 1, state.soundTracks.single().curve.size)
         assertTrue(draft.frame != position)
+    }
+
+    /** Silent parts are marked with how much would go, and go only when the user says so, as one undo step. */
+    @Test
+    fun silentPartsAreFoundAndRemoved() {
+        // A beep of 0.1 s each second: 0.9 s of silence after each, of which 0.1 s stays at each end.
+        open("h264_bf.mp4")
+        val frames = draft.timeline.frameCount
+        choose("Go to…")
+        tap("Find silent parts…")
+        screen.onAllNodesWithText("In track 1, which you hear, in all of the video.", substring = true).onFirst().assertExists()
+        click("0.5 s")
+        picture("silences_dialog")
+        click("Find")
+        waitFor("found") { state.searching == null }
+        val found = state.silences!!
+        assertEquals(6, found.parts.size)
+        for ((k, part) in found.parts.withIndex()) {
+            val t = draft.timeline
+            assertEquals("start of $k", k + 0.2, t.startUs(part.first) / 1e6, 0.045)
+            assertEquals("end of $k", k + 0.9, t.endUs(part.last) / 1e6, 0.045)
+        }
+        picture("silences_found")
+        screen.onAllNodesWithText("6 silent parts: ${formatSeconds(found.goneUs)} would go.", substring = true).onFirst().assertExists()
+        assertEquals("nothing is removed yet", frames, draft.timeline.frameCount)
+        click("Remove")
+        assertNull(state.silences)
+        assertEquals(frames - found.parts.sumOf { it.count() }, draft.timeline.frameCount)
+        model.undo()
+        assertEquals("one undo step", frames, draft.timeline.frameCount)
+
+        // At least 1 s, as the default is, finds none of the gaps of 0.9 s.
+        assertTrue("the panel closed for the timeline", screen.onAllNodesWithText("Find silent parts…").fetchSemanticsNodes().isEmpty())
+        choose("Go to…")
+        tap("Find silent parts…")
+        click("Find")
+        waitFor("looked") { state.searching == null }
+        assertNull(state.silences)
+        screen.onAllNodesWithText("There is no silent part of at least 1 s below −40 dB.", substring = true).onFirst().assertExists()
+        click("OK") // the message lies over the lowest buttons
+        choose("Go to…")
+        tap("Find silent parts…")
+        click("0.5 s")
+        click("Find")
+        waitFor("found") { state.searching == null && state.silences != null }
+        click("Keep")
+        assertNull("kept", state.silences)
+        assertEquals(frames, draft.timeline.frameCount)
     }
 
     /** Normalizing measures after them, so a change asks for a new measurement. */

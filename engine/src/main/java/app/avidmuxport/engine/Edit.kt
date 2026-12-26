@@ -285,6 +285,18 @@ object Exporter {
     }
 
     /**
+     * The parts of the edit where [track], as it is heard, stays below [limitDb] dBFS in all channels for at least [shortestUs], in
+     * microseconds of the edit. [KEPT_OF_SILENCE_US] of each end stays, so that words are not cut.
+     */
+    fun silences(edit: Edit, track: SoundTrack, limitDb: Int, shortestUs: Long, progress: Progress? = null): List<LongRange> {
+        require(limitDb in SILENCE_LIMITS && shortestUs in SHORTEST_SILENCES) { "bad limit $limitDb or length $shortestUs" }
+        val source = track.sourceTrack(edit.main, edit.segments)
+        val times = edit.flat(listOf(PlannedTrack(track, source, track.formatFor(source ?: SILENT))))
+            .run { Native.silences(sources, ranges, start, longs, ints, gains, languages, 10.0.pow(limitDb / 20.0), shortestUs, KEPT_OF_SILENCE_US, progress) }
+        return (times.indices step 2).map { times[it]..<times[it + 1] }
+    }
+
+    /**
      * Writes the edit to an empty file opened for reading and writing, with the sound as [planSound] says. Blocks until
      * finished; throws [EngineException] on failure and CancellationException when [progress] returns false. Encoding in
      * two passes and to a size needs an empty folder for [notes], which the caller deletes in the end. [onTry] hears the number of each

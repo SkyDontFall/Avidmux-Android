@@ -62,6 +62,11 @@ internal object Native {
         sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, progress: Progress?,
     ): Double
+    /** The silent parts of the first track as it is heard, in microseconds of the result: the start and the end of each. */
+    external fun silences(
+        sources: LongArray, ranges: LongArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, limit: Double, shortestUs: Long, keepUs: Long, progress: Progress?,
+    ): LongArray
     /** What all these tracks have in packets if they are copied. */
     external fun soundBytes(sources: LongArray, ranges: LongArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>): Long
     external fun exportCopy(

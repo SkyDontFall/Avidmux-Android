@@ -128,6 +128,7 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
     var touched by remember { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<Dragged?>(null) }
     val curving by rememberUpdatedState(state.curving && state.heardTrack != null)
+    val silences = state.silences?.takeIf { it.timeline == draft.timeline }
     val curve by rememberUpdatedState(state.heardTrack?.curve.orEmpty())
     val withPictures by rememberUpdatedState(pictures)
     // A point of the volume curve that the finger moves: its number, and where it is now.
@@ -316,8 +317,12 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                 },
         ) {
             val shown = moving?.let { (i, p) -> curve.toMutableList().also { if (i in it.indices) it[i] = p } } ?: curve
-            drawTimeline(draft, state.videos.keys, zoom.view, colors, pictures, made, wave?.takeIf { it.window.timeline == timeline && it.window.track == sound }, dragged, shown, curving)
+            drawTimeline(
+                draft, state.videos.keys, zoom.view, colors, pictures, made, wave?.takeIf { it.window.timeline == timeline && it.window.track == sound }, dragged, shown, curving,
+                silences?.parts.orEmpty(),
+            )
         }
+        silences?.let { SilencesFound(it, model, Modifier.padding(horizontal = Inset)) }
         if (curving) Row(Modifier.padding(horizontal = Inset), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "Volume curve of track ${state.heardNumber + 1}: tap the waveform to add a point, drag a point to move it, tap a point to remove it.",
@@ -360,7 +365,7 @@ private const val COLUMNS = 64
 private fun DrawScope.drawTimeline(
     draft: Draft, sources: Collection<Footage>, view: Viewport, colors: ColorScheme,
     withPictures: Boolean, pictures: Map<SourceFrame, ImageBitmap>, wave: Wave?, dragged: Dragged?,
-    curve: List<CurvePoint> = emptyList(), curving: Boolean = false,
+    curve: List<CurvePoint> = emptyList(), curving: Boolean = false, silences: List<IntRange> = emptyList(),
 ) {
     val timeline = draft.timeline
     val left = Inset.toPx()
@@ -414,6 +419,9 @@ private fun DrawScope.drawTimeline(
             for (p in curve) drawCircle(color, (if (curving) 5 else 3).dp.toPx(), Offset(x(p.atUs), y(p.db)))
         }
     }
+
+    // Silent parts that would go.
+    for (part in silences) box(colors.error.copy(alpha = 0.4f), timeline.startUs(part.first), timeline.endUs(part.last), top, tall)
 
     // Which file each part comes from, when there are several.
     if (sources.size > 1) for (i in shownSegments) {

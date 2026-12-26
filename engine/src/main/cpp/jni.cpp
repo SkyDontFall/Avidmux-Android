@@ -537,6 +537,22 @@ JNI(jdouble, peak)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jobject progress) {
     });
 }
 
+/** The silent parts of the first track as it is heard, in microseconds of the result: start and end of each, one after the other. */
+JNI(jlongArray, silences)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jdouble limit, jlong shortestUs, jlong keepUs, jobject progress) {
+    return guard(env, [&]() -> jlongArray {
+        const auto track = tracksFrom(env, longs, ints, gains, languages).at(0);
+        const auto layout = Layout::of(segmentsFrom(env, sources, ranges), NANO, start);
+        std::vector<jlong> times;
+        for (const auto& [from, to] : silencesOf(track, layout, limit, shortestUs, keepUs, progressFrom(env, progress))) {
+            times.push_back(from);
+            times.push_back(to);
+        }
+        jlongArray out = env->NewLongArray(static_cast<jsize>(times.size()));
+        if (out) env->SetLongArrayRegion(out, 0, static_cast<jsize>(times.size()), times.data());
+        return out;
+    });
+}
+
 JNI(jlong, soundBytes)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
     return guard(env, [&] {
         const Layout layout = Layout::of(segmentsFrom(env, sources, ranges), NANO, start);

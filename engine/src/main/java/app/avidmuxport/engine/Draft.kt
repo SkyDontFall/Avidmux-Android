@@ -270,6 +270,30 @@ data class Draft(
         }
     }
 
+    /** The frames that lie wholly in this time of the edit, in microseconds. Empty if there are none. */
+    fun framesWithin(timesUs: LongRange): IntRange {
+        if (timesUs.isEmpty()) return IntRange.EMPTY
+        val first = timeline.frameAt(timesUs.first).let { if (timeline.startUs(it) < timesUs.first) it + 1 else it }
+        val last = timeline.frameAt(timesUs.last).let { if (timeline.endUs(it) > timesUs.last + 1) it - 1 else it }
+        return first..last
+    }
+
+    /**
+     * Without all these frames, which do not overlap and are in order, as one change. The current frame stays with what it shows,
+     * or goes to what follows. Null if nothing would go, or everything.
+     */
+    fun deleteAll(gone: List<IntRange>): Draft? {
+        val parts = gone.filter { !it.isEmpty() }
+        require(parts.zipWithNext().all { (a, b) -> a.last < b.first } && parts.all { it.first >= 0 && it.last <= timeline.lastFrame }) { "bad parts $gone" }
+        if (parts.isEmpty()) return null
+        val rest = parts.asReversed().fold(timeline as Timeline?) { t, part -> t?.without(part) } ?: return null
+        fun before(frame: Int) = parts.filter { it.last < frame }.sumOf { it.count() }
+        fun moved(frame: Int): Int? = if (parts.any { frame in it }) null else frame - before(frame)
+        // In a part that goes, the frame after it.
+        val now = moved(frame) ?: parts.first { frame in it }.first.let { it - before(it) }
+        return Draft(rest, frame = now.coerceIn(0, rest.lastFrame), sound = sound, named = named.moved(::moved), subtitles = subtitles, canvas = canvas, rate = rate, sdr = sdr)
+    }
+
     /** Only the marked part. Null if nothing is marked. */
     fun keepMarked(): Draft? {
         val kept = markers.frames

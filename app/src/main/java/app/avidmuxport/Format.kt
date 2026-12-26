@@ -73,3 +73,6 @@ fun fileName(text: String): String {
     }
     return name.toString()
 }
+
+/** Such as "0.3 s" or "12.5 s", to a tenth of a second. */
+fun formatSeconds(us: Long): String = "${plain((us + 50_000) / 100_000 / 10.0)} s"

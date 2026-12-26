@@ -92,6 +92,8 @@ data class EditorState(
     val searchingFor: String = "",
     /** The scene changes that were found, until the user has said what to do with them. */
     val scenes: Scenes? = null,
+    /** The silent parts that were found, until the user has said what to do with them. */
+    val silences: Silences? = null,
     /** What the user sets on the picture now, if anything. */
     val adjusting: Adjusting? = null,
     /** 0..1 while looking for the highest peak of an audio track, else null. */
@@ -276,7 +278,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         _state.update {
             it.copy(
-                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, curving = false, picture = null, pictureFrame = null, pictureProblem = null,
+                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, curving = false, silences = null, picture = null, pictureFrame = null, pictureProblem = null,
             )
         }
         show(History(draft))
@@ -918,6 +920,44 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(searching = null) }
             }
         }
+    }
+
+    /** Looks for silent parts of the track that is heard, in the marked part, or in all if nothing is marked. */
+    fun findSilences(limitDb: Int, shortestUs: Long) {
+        pause()
+        val s = state.value
+        val draft = s.draft ?: return
+        val track = s.heardTrack ?: return
+        if (searchJob?.isActive == true) return
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, searchingFor = "Looking for silent parts…", message = null, silences = null) }
+            try {
+                val edit = draft.exportSegments.let { part ->
+                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(track), startUs = draft.exportStartUs)
+                }
+                val times = withContext(Dispatchers.Default) {
+                    Exporter.silences(edit, track, limitDb, shortestUs) { value ->
+                        _state.update { it.copy(searching = value.toFloat()) }
+                        isActive
+                    }
+                }
+                val start = draft.exportStartUs
+                val parts = times.map { draft.framesWithin(it.first + start..it.last + start) }.filter { !it.isEmpty() }
+                if (parts.isEmpty()) _state.update { it.copy(message = "There is no silent part of at least ${formatSeconds(shortestUs)} below −${-limitDb} dB.") }
+                else _state.update { it.copy(silences = Silences(draft.timeline, parts)) }
+            } catch (e: EngineException) {
+                _state.update { it.copy(message = e.message) }
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
+    /** Removes the silent parts that were found, as one step, or with false only forgets them. */
+    fun useSilences(remove: Boolean) {
+        val found = state.value.silences ?: return
+        _state.update { it.copy(silences = null) }
+        if (remove && found.timeline == state.value.draft?.timeline) edit { it.deleteAll(found.parts) }
     }
 
     /** Marks these starts of scenes, or none, and forgets what was found. */

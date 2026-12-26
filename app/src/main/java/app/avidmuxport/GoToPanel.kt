@@ -34,12 +34,14 @@ import kotlin.math.abs
 
 /** Every place one can jump to. It stays open, so that the user can jump several times in a row. */
 @Composable
-fun GoToPanel(draft: Draft, model: EditorViewModel, scenes: Scenes?, onClose: () -> Unit) {
+fun GoToPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
+    val scenes = state.scenes
     val timeline = draft.timeline
     val frame = draft.frame
     var typing by rememberSaveable { mutableStateOf(false) }
     /** The frame that is getting a name. */
     var naming by rememberSaveable { mutableStateOf<Int?>(null) }
+    var silent by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Go to", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -63,7 +65,10 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, scenes: Scenes?, onClose: ()
             Place("Previous black frame", frame > 0, Modifier.weight(1f)) { model.findBlack(backward = true) }
             Place("Next black frame", frame < timeline.lastFrame, Modifier.weight(1f)) { model.findBlack(backward = false) }
         }
-        Place("Find scene changes…", timeline.frameCount > 1, Modifier.fillMaxWidth()) { model.findScenes() }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Place("Find scene changes…", timeline.frameCount > 1, Modifier.weight(1f)) { model.findScenes() }
+            Place("Find silent parts…", state.heardTrack != null, Modifier.weight(1f)) { model.pause(); silent = true }
+        }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Place("Time…", true, Modifier.weight(1f)) { typing = true }
             Place("Name this frame…", draft.named.none { it.frame == frame }, Modifier.weight(1f)) { model.pause(); naming = frame }
@@ -78,6 +83,12 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, scenes: Scenes?, onClose: ()
         }
     }
     scenes?.let { ScenesFound(it, model) }
+    if (silent) FindSilencesDialog(state, draft, { silent = false }) { limit, shortest ->
+        silent = false
+        // The timeline shows what is found, and this panel can lie over it.
+        onClose()
+        model.findSilences(limit, shortest)
+    }
     if (typing) TypingDialog({ typing = false }) { tight ->
         TimeEntry(timeline.durationUs, tight, { typing = false }) { typing = false; model.goToTime(it) }
     }

@@ -163,3 +163,10 @@ private:
 
 /** The highest absolute sample value of the track before its gain, 1 being full scale. */
 double peakOf(const SoundTrack& track, const Layout& layout, const Progress& progress);
+
+/**
+ * The silent parts of the track as it is heard, in microseconds of the result: where no sample of any channel reaches [limit] (1 being
+ * full scale) for at least [shortestUs]. [keepUs] stays at each end of each part. In order, start inclusive, end exclusive.
+ */
+std::vector<std::pair<int64_t, int64_t>> silencesOf(const SoundTrack& track, const Layout& layout, double limit, int64_t shortestUs,
+                                                     int64_t keepUs, const Progress& progress);

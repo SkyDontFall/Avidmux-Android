@@ -308,3 +308,14 @@ fun Footage.trackFor(track: Int): Int? = if (info.audio.isEmpty()) null else min
 
 /** Whether a fade of the picture of this segment fades its own sound too. */
 val Segment.fadesSound: Boolean get() = effects.fadeIn?.sound == true || effects.fadeOut?.sound == true
+
+/** How quiet silence is, in dBFS, as the user can choose it. */
+val SILENCE_LIMITS = -60..-20
+const val SILENCE_LIMIT = -40
+
+/** How long silence lasts at least, as the user can choose it. */
+val SHORTEST_SILENCES = 300_000L..5_000_000L
+const val SHORTEST_SILENCE_US = 1_000_000L
+
+/** What stays of each end of a silent part, so that words are not cut. */
+const val KEPT_OF_SILENCE_US = 100_000L

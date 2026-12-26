@@ -315,7 +315,7 @@ cut, scripting, add-ons, accounts, ads, analytics and network access. Burned-in 
 13. Part C: measure the phone's encoder and the size of each new one, then the encoders and controls (C1 to C4, C7).
 14. Part C: target size and comparing (C5, C6).
 15. Part D: measure, then build it or leave it out.
-16. Full test run on the phone, `docs/phase-4-checks.md`, README, version 0.4.0.
+16. The phone tests that are due ("What to test" in `docs/phase-check.md`), `docs/phase-4-checks.md`, README, version 0.4.0.
 17. The design check in `docs/design-check.md`. It also takes up decisions 20 and 31, which wait for a measurement.
 18. The phase check in `docs/phase-check.md`, the last step of every phase, with both APKs. Only this check marks the
     phase as done in `ROADMAP.md`. Then ask the user before pushing, merging and releasing.

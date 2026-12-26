@@ -3,8 +3,8 @@
 The requirements are those of the Phase 4 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
 desktop. **Status: in work, started 24 December 2026.**
 
-**Phone results from before the fix of [bug 28](../BUGS_FIXED.md) no longer count.** The [design check](design-decisions.md) and that fix changed Kotlin code of the app after them. All phone tests
-and all checks by hand are done again on the last commit.
+**Which results count.** A pass counts until a later change can affect it, as "[What to test](phase-check.md#what-to-test)" says since 26 December 2026.
+After such a change, only the related tests and checks by hand are done again.
 
 ## Measured before the work started
 

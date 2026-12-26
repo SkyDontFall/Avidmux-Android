@@ -11,7 +11,7 @@ Written by the [design check](design-check.md).
 - **Start of the improvement:** `a3d5cd9`
 - **Improvement:** complete on 25 December 2026. The user was asked about every proposed change and every open question. 45 and 57 were chosen and are done. 20 and 31 were measured on two phones and stay as they are.
 - **Last commit that changed code:** `3a25acd`. All tests that need no phone passed on it, see part 5.
-- **Phone results from before this commit no longer count,** as Kotlin code in the app changed. [phase-4-checks.md](phase-4-checks.md) says so too, and the phase check runs every phone test again.
+- **Phone results from before this commit no longer count,** as Kotlin code in the app changed. [phase-4-checks.md](phase-4-checks.md) says so too, and all phone tests ran again on later commits. Since 26 December 2026, the phase check runs only the tests that a change can affect ([What to test](phase-check.md#what-to-test)).
 
 The review has 60 decisions: 58 `keep`, 2 `change`, 0 `measure first`, 0 `removed`.
 Of the 42 decisions of Phase 3, none is gone. Those whose text says more or something else now are 2, 3, 4, 6, 7, 8, 11, 13, 17 to 20, 24, 26, 28 to 31, 33, 35, 38 and 40 to 42.

@@ -25,6 +25,8 @@
 #include "reencode.h"
 #include "remux.h"
 #include "render.h"
+#include "images.h"
+#include "looks.h"
 #include "stage.h"
 
 extern "C" {
@@ -437,6 +439,23 @@ JNI(void, finishFrames)(JNIEnv* env, jobject, jlong decoder, jlong main, jstring
         d->stage.reset();
         if (width) d->stage = std::make_unique<Stage>(*d->source, *d->decoder, Effects::parse(textOf(env, effects)), Size{width, height},
                                                       Colors::of(*sourceAt(main)).converted(static_cast<Colors::Convert>(colors)));
+    });
+}
+JNI(jstring, lutProblem)(JNIEnv* env, jobject, jstring path) {
+    return guard(env, [&] {
+        std::string problem;
+        try {
+            Cube::read(textOf(env, path));
+        } catch (const Error& e) {
+            problem = e.what();
+        }
+        return env->NewStringUTF(problem.c_str());
+    });
+}
+JNI(jintArray, pictureSize)(JNIEnv* env, jobject, jstring path) {
+    return guard(env, [&] {
+        const FramePtr f = readPicture(textOf(env, path));
+        return toInts(env, std::vector<int>{f->width, f->height});
     });
 }
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {

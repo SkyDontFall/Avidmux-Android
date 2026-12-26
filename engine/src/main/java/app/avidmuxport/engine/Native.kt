@@ -32,6 +32,10 @@ internal object Native {
     /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main] after this [Conversion]. With no size, the frames as they are. */
     external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int, conversion: Int)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
+    /** Why this file cannot be used as a LUT, or empty. */
+    external fun lutProblem(path: String): String
+    /** Width and height of a picture file, upright; throws if it cannot be used. */
+    external fun pictureSize(path: String): IntArray
 
     external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
     external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray

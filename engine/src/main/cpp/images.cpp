@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <unistd.h>
 
 #include "render.h"
@@ -313,4 +315,31 @@ FramePtr Images::fit(FramePtr f) const {
     f->chroma_location = look_->chroma_location;
     f->sample_aspect_ratio = {1, 1};
     return f;
+}
+
+FramePtr readPicture(const std::string& path) {
+    const std::string name = path.substr(path.find_last_of("/\\") + 1);
+    std::ifstream file(path, std::ios::binary);
+    const std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (!file.good() && !file.eof()) throw Error("The picture “" + name + "” cannot be read.");
+    if (data.empty()) throw Error("The picture “" + name + "” is missing or empty.");
+    const AVCodecID kind = kindOf(reinterpret_cast<const uint8_t*>(data.data()), static_cast<int>(data.size()));
+    const AVCodec* codec = kind == AV_CODEC_ID_NONE ? nullptr : avcodec_find_decoder(kind);
+    if (!codec) throw Error("“" + name + "” is not a picture that can be used: PNG, JPEG or WebP.");
+    CodecPtr c(avcodec_alloc_context3(codec));
+    if (!c) throw std::bad_alloc();
+    check(avcodec_open2(c.get(), codec, nullptr), "Opening a picture");
+    PacketPtr packet = newPacket();
+    check(av_new_packet(packet.get(), static_cast<int>(data.size())), "Picture");
+    memcpy(packet->data, data.data(), data.size());
+    FramePtr f = newFrame();
+    if (avcodec_send_packet(c.get(), packet.get()) < 0 || (avcodec_send_packet(c.get(), nullptr), avcodec_receive_frame(c.get(), f.get())) < 0)
+        throw Error("The picture “" + name + "” could not be decoded.");
+    stateRange(f.get());
+    FramePtr rgba = converted(f.get(), AV_PIX_FMT_RGBA, f->width, f->height);
+    if (const int32_t* m = directionOf(f.get()))
+        if (FramePtr upright = turned(rgba.get(), m, 4)) rgba = std::move(upright);
+    rgba->color_range = AVCOL_RANGE_JPEG;
+    rgba->colorspace = AVCOL_SPC_RGB;
+    return rgba;
 }

@@ -51,6 +51,95 @@ class EffectsTest {
         }
     }
 
+    /** A hidden area stays on what it hides: where the picture is turned, it is turned with it, as turnedArea() in C++ does it. */
+    @Test
+    fun hiddenAreasTurnWithThePicture() {
+        val area = Area(0.1, 0.2, 0.3, 0.25, Hiding.Fill)
+        // The middle of the area, in shares of the stored picture, is seen there after the effects.
+        val middle = 0.25 to 0.325
+        for (turn in 0..270 step 90) for (mirrored in listOf(false, true)) for (flipped in listOf(false, true)) {
+            val e = Effects(turn, mirrored, flipped)
+            val t = area.turned(e)
+            var (x, y) = when (turn) {
+                90 -> 1 - middle.second to middle.first
+                180 -> 1 - middle.first to 1 - middle.second
+                270 -> middle.second to 1 - middle.first
+                else -> middle
+            }
+            if (mirrored) x = 1 - x
+            if (flipped) y = 1 - y
+            assertEquals("$e", x, t.left + t.width / 2, 1e-9)
+            assertEquals("$e", y, t.top + t.height / 2, 1e-9)
+            assertEquals(area.how, t.how)
+            val back = t.unturned(e)
+            for ((a, b) in listOf(area.left to back.left, area.top to back.top, area.width to back.width, area.height to back.height)) assertEquals("$e", a, b, 1e-9)
+        }
+    }
+
+    @Test
+    fun partFReachesTheEngine() {
+        val lut = EffectFile("0123456789abcdef0123456789abcdef.cube", "Warm film.cube")
+        val logo = EffectFile("fedcba9876543210fedcba9876543210.png", "logo.png")
+        val e = Effects(
+            grade = Grade(10, -20, 30, -40, lut), denoise = 25, sharpen = 50, hidden = listOf(Area(0.1, 0.2, 0.3, 0.4, Hiding.Pixelate)),
+            pictures = listOf(Overlay(logo, 2.0, 0.5, 0.25, 0.2, 80, Span(1_000_000, null))),
+            drawings = listOf(Drawing(Figure.Free, listOf(Point(0.1, 0.2), Point(0.3, 0.4), Point(0.5, 0.25)), 0xE53935, 16, Span(null, 2_000_000))),
+        )
+        assertEquals(
+            listOf(
+                "denoise 25", "sharpen 50", "look 10 -20 30 -40", "lut ${lut.file.path}", "hide 1 0.1 0.2 0.3 0.4",
+                "picture 80 1000000 -1 0.5 0.25 0.2 ${logo.file.path}", "draw 4 ${0xE53935} 16 -1 2000000 0.1 0.2 0.3 0.4 0.5 0.25",
+            ),
+            e.toNative().lines(),
+        )
+        assertEquals(listOf("denoise", "hidden areas", "colors", "LUT", "sharpen", "pictures on top", "drawings"), e.names)
+        assertEquals(e, Effects.fromJson(e.toJson()))
+        assertEquals("not more than this", 1, Effects(grade = Grade(lut = lut)).names.size)
+        assertThrows(IllegalArgumentException::class.java) { EffectFile("../../secret.cube", "x") }
+        assertThrows(IllegalArgumentException::class.java) { Area(0.9, 0.0, 0.2, 0.5) }
+        assertThrows(IllegalArgumentException::class.java) { Drawing(Figure.Line, listOf(Point(0.0, 0.0), Point(1.0, 1.0), Point(0.5, 0.5))) }
+        assertThrows(IllegalArgumentException::class.java) { Span(2, 1) }
+        assertEquals(0.2 * 1920 / 1080 / 2.0, e.pictures[0].heightIn(PictureSize(1920, 1080)), 1e-12)
+    }
+
+    /** The colors as one matrix, for playing: what C++ calculates for each sample, before it keeps them within 0 and 1. */
+    @Test
+    fun colorsAsOneMatrix() {
+        val identity = Grade.NONE.matrix()
+        for (i in 0..15) assertEquals(if (i % 5 == 0) 1f else 0f, identity[i], 1e-6f)
+        val g = Grade(brightness = 20, contrast = 30, saturation = -40, warmth = 50)
+        val m = g.matrix()
+        val c = doubleArrayOf(0.3, 0.5, 0.7)
+        c[0] += 0.05
+        c[2] -= 0.05
+        val k = Math.pow(4.0, 0.3)
+        for (i in 0..2) c[i] = (c[i] + 0.1 - 0.5) * k + 0.5
+        val y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        for (i in 0..2) c[i] = y + (c[i] - y) * 0.6
+        val rgb = floatArrayOf(0.3f, 0.5f, 0.7f, 1f)
+        for (row in 0..2) assertEquals(c[row].toFloat(), (0..3).sumOf { (m[it * 4 + row] * rgb[it]).toDouble() }.toFloat(), 1e-5f)
+    }
+
+    /** A file is kept once, by what it holds, under a name that the engine can read. */
+    @Test
+    fun filesAreKeptByWhatTheyHold() {
+        val folder = kotlin.io.path.createTempDirectory("effects").toFile()
+        val before = EffectFile.folder
+        try {
+            EffectFile.folder = folder
+            val one = EffectFile.store("LUT_3D_SIZE 2".byteInputStream(), "Film.CUBE")
+            val two = EffectFile.store("LUT_3D_SIZE 2".byteInputStream(), "copy of film.cube")
+            assertEquals(one.name, two.name)
+            assertTrue(one.name.endsWith(".cube"))
+            assertEquals("LUT_3D_SIZE 2", one.file.readText())
+            assertEquals(listOf(one.name), folder.list()!!.toList())
+            assertTrue(EffectFile.store("x".byteInputStream(), "no extension").name.endsWith(".bin"))
+        } finally {
+            EffectFile.folder = before
+            folder.deleteRecursively()
+        }
+    }
+
     @Test
     fun theSizeThatIsSeen() {
         fun size(width: Int, height: Int, aspect: Double, rotation: Int = 0) = info.copy(width = width, height = height, pixelAspect = aspect, rotation = rotation).seenSize.toString()

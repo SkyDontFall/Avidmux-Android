@@ -43,6 +43,8 @@ struct Colors {
     bool isHdr() const { return ::isHdr(curve); }
     /** The samples that show this RGB color of a normal picture. HDR shows its white as bright as a sheet of paper. */
     std::array<int, 3> samplesOf(uint32_t rgb) const;
+    /** The same for r, g and b from 0 to 1, not rounded. */
+    std::array<double, 3> levelsOf(double r, double g, double b) const;
 };
 
 /**
@@ -53,11 +55,17 @@ Size seenSize(const Source& source);
 
 /** Makes whole pictures of interlaced ones, one for each, with the frames before and after it. */
 class Deinterlacer;
+/** One of FFmpeg's filters for pictures, each from those around it (atadenoise) or alone (unsharp). */
+class PictureFilter;
+class ColorChange;
+class Layer;
 
 /**
  * Makes the finished frames of a segment with effects. Everything that shows or stores them gets them from here, so the
- * still picture is what an export holds before it is encoded. The order: HDR to normal colors, deinterlace, turn, change of sides, straighten, crop,
- * zoom, fit into the output, fades. Turning, cutting and moving alone keep every sample as it is; the rest is calculated once, not step by step.
+ * still picture is what an export holds before it is encoded. The order: HDR to normal colors, deinterlace, denoise, turn, change of sides, hidden
+ * areas, colors, straighten, crop, zoom, fit into the output, sharpen, pictures and drawings, fades. Hidden areas and colors keep their place
+ * after the turn, which only moves samples. Turning, cutting and moving alone keep every sample as it is; straightening, cropping, zooming and
+ * fitting are calculated once, not step by step.
  * Not thread-safe.
  */
 class Stage {
@@ -72,6 +80,9 @@ public:
 private:
     struct Place;
     FramePtr whole(int n);
+    FramePtr plain(int n);
+    FramePtr denoised(int n);
+    FramePtr own(FramePtr f);
     FramePtr inColors(const AVFrame* f);
     FramePtr upright(FramePtr f);
     Place placeOf(int width, int height, Effects::Fill fill, Size size, const Effects::Zoom::Part& part) const;
@@ -89,6 +100,9 @@ private:
     SwsPtr sws_;
     int width_ = 0, height_ = 0, format_ = -1;  // of the frames that sws_ is for
     std::unique_ptr<Deinterlacer> deinterlacer_;
+    std::unique_ptr<PictureFilter> denoiser_, sharpener_;
+    std::unique_ptr<ColorChange> look_;
+    std::vector<Layer> layers_;
     std::unique_ptr<ToneMapper> tones_;  // for an HDR video in a normal output
     struct Lines {
         Weights across[2], down[2];  // for brightness and for color

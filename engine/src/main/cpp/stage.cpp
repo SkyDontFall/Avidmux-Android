@@ -4,9 +4,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <locale>
+#include <sstream>
 
 #include "crew.h"
 #include "images.h"
+#include "layers.h"
+#include "looks.h"
 #include "output.h"
 
 extern "C" {
@@ -166,14 +170,14 @@ Colors Colors::converted(Convert how) const {
     return {AVCOL_SPC_BT709, how == Convert::Picture ? AVCOL_TRC_IEC61966_2_1 : AVCOL_TRC_BT709, false, false};
 }
 
-std::array<int, 3> Colors::samplesOf(uint32_t rgb) const {
-    double c[3] = {(rgb >> 16 & 255) / 255., (rgb >> 8 & 255) / 255., (rgb & 255) / 255.};
+std::array<double, 3> Colors::levelsOf(double r, double g, double b) const {
+    double c[3] = {r, g, b};
     if (isHdr()) {
         for (double& v : c) v = toLinear(v);
         // From the primaries of BT.709 to those of BT.2020.
-        const double r = 0.627404 * c[0] + 0.329283 * c[1] + 0.043313 * c[2], g = 0.069097 * c[0] + 0.919540 * c[1] + 0.011362 * c[2],
-                     b = 0.016391 * c[0] + 0.088013 * c[1] + 0.895595 * c[2];
-        c[0] = r, c[1] = g, c[2] = b;
+        const double r2 = 0.627404 * c[0] + 0.329283 * c[1] + 0.043313 * c[2], g2 = 0.069097 * c[0] + 0.919540 * c[1] + 0.011362 * c[2],
+                     b2 = 0.016391 * c[0] + 0.088013 * c[1] + 0.895595 * c[2];
+        c[0] = r2, c[1] = g2, c[2] = b2;
         for (double& v : c) v = curve == AVCOL_TRC_SMPTE2084 ? toPq(v) : toHlg(v);
     }
     const AVLumaCoefficients* k = av_csp_luma_coeffs_from_avcsp(matrix);
@@ -181,9 +185,16 @@ std::array<int, 3> Colors::samplesOf(uint32_t rgb) const {
     const double kr = av_q2d(k->cr), kb = av_q2d(k->cb), y = kr * c[0] + (1 - kr - kb) * c[1] + kb * c[2];
     const double u = (c[2] - y) / (2 * (1 - kb)), v = (c[0] - y) / (2 * (1 - kr));
     const int most = deep ? 1023 : 255, unit = deep ? 4 : 1;
-    const auto level = [&](double x) { return std::clamp(int(std::lround(x)), 0, most); };
-    if (fullRange) return {level(y * most), level(u * most + 128 * unit), level(v * most + 128 * unit)};
-    return {level((16 + 219 * y) * unit), level((128 + 224 * u) * unit), level((128 + 224 * v) * unit)};
+    if (fullRange) return {y * most, u * most + 128 * unit, v * most + 128 * unit};
+    return {(16 + 219 * y) * unit, (128 + 224 * u) * unit, (128 + 224 * v) * unit};
+}
+
+std::array<int, 3> Colors::samplesOf(uint32_t rgb) const {
+    const auto l = levelsOf((rgb >> 16 & 255) / 255., (rgb >> 8 & 255) / 255., (rgb & 255) / 255.);
+    const int most = deep ? 1023 : 255;
+    std::array<int, 3> s;
+    for (int i = 0; i < 3; i++) s[i] = std::clamp(int(std::lround(l[i])), 0, most);
+    return s;
 }
 
 Size seenSize(const Source& source) {
@@ -238,6 +249,68 @@ private:
     int64_t count_ = 0;
 };
 
+class PictureFilter {
+public:
+    /** For frames like this one. The filter must take their format, or it would be changed. */
+    PictureFilter(const AVFrame* like, const char* name, const std::string& options, const char* what) : graph_(avfilter_graph_alloc()), what_(what) {
+        if (!graph_) throw std::bad_alloc();
+        const std::string format = "video_size=" + std::to_string(like->width) + "x" + std::to_string(like->height) + ":pix_fmt=" + std::to_string(like->format) +
+                                   ":time_base=1/100:pixel_aspect=1/1";
+        AVFilterContext* filter = nullptr;
+        add(&in_, "buffer", format.c_str());
+        add(&filter, name, options.c_str());
+        add(&out_, "buffersink", nullptr);
+        check(avfilter_link(in_, 0, filter, 0), what_);
+        check(avfilter_link(filter, 0, out_, 0), what_);
+        check(avfilter_graph_config(graph_.get(), nullptr), what_);
+        if (av_buffersink_get_format(out_) != like->format) throw Error(std::string(name) + " cannot keep the format of the picture.");
+    }
+
+    /** Gives it a frame, which it may keep, and returns the last one that came out then, or null. */
+    FramePtr next(AVFrame* f, int64_t pts) {
+        f->pts = pts;
+        // The filter does not need to know where the colors lie, and would complain that it changes.
+        const AVChromaLocation place = f->chroma_location;
+        f->chroma_location = AVCHROMA_LOC_UNSPECIFIED;
+        const int sent = av_buffersrc_add_frame_flags(in_, f, AV_BUFFERSRC_FLAG_KEEP_REF);
+        f->chroma_location = place;
+        check(sent, what_);
+        FramePtr last;
+        for (FramePtr out = newFrame();; out = newFrame()) {
+            const int err = av_buffersink_get_frame(out_, out.get());
+            if (err == AVERROR(EAGAIN)) {
+                if (last) last->chroma_location = place;
+                return last;
+            }
+            check(err, what_);
+            last = std::move(out);
+        }
+    }
+
+    int wanted = -1;   // the frame of the source that comes out next
+    int radius = 0;    // how many frames before and after it count
+    int64_t pts = 0;  // of the frame that went in last
+
+private:
+    void add(AVFilterContext** c, const char* name, const char* options) {
+        const AVFilter* f = avfilter_get_by_name(name);
+        if (!f) throw Error(std::string("This build has no ") + name + " filter.");
+        check(avfilter_graph_create_filter(c, f, name, options, nullptr, graph_.get()), what_);
+    }
+
+    std::unique_ptr<AVFilterGraph, PtrPtrDeleter<avfilter_graph_free>> graph_;
+    AVFilterContext *in_ = nullptr, *out_ = nullptr;
+    const char* what_;
+};
+
+/** Options of FFmpeg filters with numbers that have a point, whatever the language of the phone. */
+static std::string options(std::initializer_list<std::pair<const char*, double>> values) {
+    std::ostringstream s;
+    s.imbue(std::locale::classic());
+    for (const auto& [name, value] : values) s << (s.tellp() > 0 ? ":" : "") << name << "=" << value;
+    return s.str();
+}
+
 static Size turned(Size s, int degrees) { return degrees % 180 ? Size{s.height, s.width} : s; }
 
 Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects, Size size, const Colors& colors)
@@ -253,18 +326,91 @@ Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects
     }
     for (const auto& p : {effects.zoom.start, effects.zoom.end})
         if (!(p.size >= 0.01 && p.left >= 0 && p.top >= 0 && p.left + p.size <= 1.0001 && p.top + p.size <= 1.0001)) throw Error("The zoom is not valid.");
+    if (effects.denoise < 0 || effects.denoise > 100 || effects.sharpen < 0 || effects.sharpen > 100) throw Error("Denoise and sharpen go from 0 to 100.");
+    for (const auto& a : effects.hidden)
+        if (!(a.left >= -1 && a.top >= -1 && a.left + a.width <= 2 && a.top + a.height <= 2)) throw Error("An area to hide is not valid.");
+    for (const auto& d : effects.drawings)
+        for (const auto& [x, y] : d.points)
+            if (!(std::abs(x) <= 10 && std::abs(y) <= 10)) throw Error("A drawing is not valid.");
+    if (effects.look.on()) look_ = std::make_unique<ColorChange>(effects.look, colors);
+    for (const auto& p : effects.pictures) layers_.push_back(Layer::picture(p, size, colors));
+    for (const auto& d : effects.drawings) layers_.push_back(Layer::drawing(d, size, colors));
 }
 
 Stage::~Stage() = default;
 
 FramePtr Stage::get(int n) {
     const int64_t time = av_rescale_q(source_.frame(n).pts - source_.frame(0).pts, source_.video()->time_base, {1, 1000000});
-    FramePtr f = faded(fitted(upright(effects_.deinterlaced ? whole(n) : inColors(decoder_.get(n))), time), time);
+    FramePtr f = upright(effects_.denoise ? denoised(n) : plain(n));
+    if (!effects_.hidden.empty() || look_) {
+        f = own(std::move(f));
+        if (!effects_.hidden.empty()) hideAreas(f.get(), effects_.hidden, effects_.turn, effects_.mirrored, effects_.flipped);
+        if (look_) look_->apply(f.get());
+    }
+    f = fitted(std::move(f), time);
+    if (effects_.sharpen) {
+        if (!sharpener_)
+            sharpener_ = std::make_unique<PictureFilter>(f.get(), "unsharp", options({{"lx", 5}, {"ly", 5}, {"la", effects_.sharpen / 50.}, {"cx", 5}, {"cy", 5}, {"ca", 0}}), "Sharpening");
+        FramePtr out = sharpener_->next(f.get(), sharpener_->pts++);
+        if (!out) throw Error("Sharpening gave no picture.");
+        out->chroma_location = f->chroma_location;
+        f = std::move(out);
+    }
+    bool drawn = false;
+    for (const Layer& layer : layers_)
+        if (layer.span.has(time)) {
+            if (!drawn) f = own(std::move(f)), drawn = true;
+            layer.put(f.get());
+        }
+    f = faded(std::move(f), time);
     f->colorspace = colors_.matrix;
     f->color_range = colors_.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
     f->color_trc = colors_.curve;
     f->sample_aspect_ratio = {1, 1};
     return f;
+}
+
+FramePtr Stage::plain(int n) { return effects_.deinterlaced ? whole(n) : inColors(decoder_.get(n)); }
+
+/** The frame itself, if nothing else uses its samples, or a copy that can be changed. */
+FramePtr Stage::own(FramePtr f) {
+    if (av_frame_is_writable(f.get())) return f;
+    FramePtr copy = pool_.get(static_cast<AVPixelFormat>(f->format), f->width, f->height);
+    copy->chroma_location = f->chroma_location;
+    check(av_frame_copy(copy.get(), f.get()), "Video frame");
+    return copy;
+}
+
+/**
+ * Frame n made smooth with the same places of the frames around it (atadenoise), which depends only on them, wherever the user came
+ * from. Before the first frame and after the last one, these come again, as the filter does it at the start. A new filter starts
+ * a few frames earlier; what it makes of those is not wanted and only copied, as it then counts as off.
+ */
+FramePtr Stage::denoised(int n) {
+    const int last = source_.frameCount() - 1;
+    int radius = 4;
+    if (!denoiser_ || denoiser_->wanted != n) {
+        denoiser_.reset();
+        const int start = std::max(0, n - radius);
+        FramePtr first = plain(start);
+        // 4K frames would need too much memory with the usual nine.
+        if (int64_t(first->width) * first->height > 1920 * 1088) radius = 2;
+        const double a = effects_.denoise * 0.0008;
+        std::string how = options({{"s", 2 * radius + 1}, {"0a", a}, {"0b", 2 * a}, {"1a", a}, {"1b", 2 * a}, {"2a", a}, {"2b", 2 * a}}) + ":enable=gte(t\\,0)";
+        denoiser_ = std::make_unique<PictureFilter>(first.get(), "atadenoise", how, "Denoising");
+        // The frame after the last one that it needs makes it come out.
+        const int sends = n - start + radius + 2;
+        FramePtr out;
+        for (int i = 0; i < sends; i++) out = denoiser_->next(i ? plain(std::min(start + i, last)).get() : first.get(), i - (sends - 1));
+        denoiser_->wanted = n + 1, denoiser_->radius = radius;
+        if (!out) throw Error("Denoising gave no picture.");
+        return out;
+    }
+    radius = denoiser_->radius;
+    FramePtr out = denoiser_->next(plain(std::min(n + radius + 1, last)).get(), ++denoiser_->pts);
+    denoiser_->wanted = n + 1;
+    if (!out) throw Error("Denoising gave no picture.");
+    return out;
 }
 
 /** Frame n without lines of two times. It depends on this frame, the one before and the one after, wherever the user came from. */
@@ -493,12 +639,7 @@ FramePtr Stage::faded(FramePtr f, int64_t time) {
         const double done = std::clamp(double(time - fade.from) / double(fade.to - fade.from), 0., 1.);
         const int share = int(std::lround((in ? done : 1 - done) * 65536));
         if (share == 65536) return;
-        if (!av_frame_is_writable(f.get())) {
-            FramePtr own = pool_.get(static_cast<AVPixelFormat>(f->format), f->width, f->height);
-            own->chroma_location = f->chroma_location;
-            check(av_frame_copy(own.get(), f.get()), "Video frame");
-            f = std::move(own);
-        }
+        f = own(std::move(f));
         const auto color = colors_.samplesOf(fade.color);
         if (colors_.deep) blend<uint16_t>(f.get(), color, share);
         else blend<uint8_t>(f.get(), color, share);

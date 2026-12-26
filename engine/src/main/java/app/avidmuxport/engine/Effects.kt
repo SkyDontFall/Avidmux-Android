@@ -6,6 +6,11 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -138,9 +143,167 @@ data class Fade(val startUs: Long, val endUs: Long, val color: Int = BLACK, val 
 }
 
 /**
+ * A file that an effect uses, such as a LUT or a picture: a copy in the app's own folder, named by its contents, so that it stays
+ * as it was when the user chose it. [label] is the name that the user knows.
+ */
+data class EffectFile(val name: String, val label: String) {
+    init {
+        require(name.matches(Regex("[0-9a-f]{16,64}\\.[a-z0-9]{1,5}"))) { "bad file name $name" }
+    }
+
+    val file: File get() = File(folder, name)
+
+    /** Why it cannot be used as a LUT, or null. */
+    fun lutProblem(): String? = Native.lutProblem(file.path).ifEmpty { null }
+
+    /** The size of the picture in it, upright. Throws an [EngineException] that says why it cannot be used. */
+    fun pictureSize(): PictureSize = Native.pictureSize(file.path).let { PictureSize(it[0], it[1]) }
+
+    companion object {
+        /** Where the copies are. The app sets it when it starts. */
+        @Volatile var folder: File = File(System.getProperty("java.io.tmpdir") ?: ".")
+
+        /** Keeps what [input] holds, a file that the user calls [label], unless the same is kept already. */
+        fun store(input: InputStream, label: String): EffectFile {
+            val extension = label.substringAfterLast('.', "").lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,5}")) } ?: "bin"
+            folder.mkdirs()
+            val temporary = File.createTempFile("new", ".part", folder)
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                temporary.outputStream().use { out ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                        out.write(buffer, 0, n)
+                    }
+                }
+                val name = digest.digest().take(16).joinToString("") { "%02x".format(it) } + ".$extension"
+                val kept = File(folder, name)
+                if (!kept.exists() && !temporary.renameTo(kept)) throw IOException("cannot keep $label")
+                return EffectFile(name, label)
+            } finally {
+                temporary.delete()
+            }
+        }
+    }
+}
+
+/** Changes of the colors, each from -100 to 100, and a 3D LUT (a .cube file), which comes first. The same as Effects::Look in C++. */
+data class Grade(val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val warmth: Int = 0, val lut: EffectFile? = null) {
+    init {
+        require(listOf(brightness, contrast, saturation, warmth).all { it in -100..100 }) { "bad look $this" }
+    }
+
+    val isNone: Boolean get() = this == NONE
+
+    /**
+     * Warmth, brightness, contrast and saturation as one change of RGB (from 0 to 1): rgb · m + add, by columns as a 4 × 4
+     * matrix. The same as adjust() in C++; Rec. 709 decides the weights of the colors in the brightness.
+     */
+    fun matrix(): FloatArray {
+        fun adjust(c: DoubleArray) {
+            val warm = warmth / 100.0 * 0.1
+            val bright = brightness / 200.0
+            val k = Math.pow(4.0, contrast / 100.0)
+            val s = 1 + saturation / 100.0
+            c[0] += warm
+            c[2] -= warm
+            for (i in 0..2) c[i] = (c[i] + bright - 0.5) * k + 0.5
+            val y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+            for (i in 0..2) c[i] = y + (c[i] - y) * s
+        }
+        val zero = DoubleArray(3).also(::adjust)
+        return FloatArray(16).also { m ->
+            for (i in 0..2) {
+                val one = DoubleArray(3).also { it[i] = 1.0 }.also(::adjust)
+                for (j in 0..2) m[i * 4 + j] = (one[j] - zero[j]).toFloat()
+                m[12 + i] = zero[i].toFloat()
+            }
+            m[15] = 1f
+        }
+    }
+
+    companion object {
+        val NONE = Grade()
+    }
+}
+
+/** How an area is hidden. The order matches the native enum. */
+enum class Hiding(val label: String) { Blur("Blur"), Pixelate("Squares"), Fill("Fill from the edges") }
+
+/** A part of the picture that nobody shall see, in shares of the picture as players show it, before the user turns it. */
+data class Area(val left: Double, val top: Double, val width: Double, val height: Double, val how: Hiding = Hiding.Blur) {
+    init {
+        require(width >= SMALLEST && height >= SMALLEST && left >= -0.00001 && top >= -0.00001 && left + width <= 1.00001 && top + height <= 1.00001) { "bad area $this" }
+    }
+
+    /** Where it lies in the picture after the effects' turn and change of sides, as [Effects.wholeSize]. The same as turnedArea() in C++. */
+    fun turned(effects: Effects): Area = rotated(effects.turn).let { if (effects.mirrored) it.mirrored() else it }.let { if (effects.flipped) it.flipped() else it }
+
+    /** The area that [turned] makes this one. */
+    fun unturned(effects: Effects): Area = (if (effects.flipped) flipped() else this).let { if (effects.mirrored) it.mirrored() else it }.rotated((360 - effects.turn) % 360)
+
+    private fun rotated(turn: Int) = when (turn) {
+        90 -> copy(left = (1 - top - height).coerceAtLeast(0.0), top = left, width = height, height = width)
+        180 -> copy(left = (1 - left - width).coerceAtLeast(0.0), top = (1 - top - height).coerceAtLeast(0.0))
+        270 -> copy(left = top, top = (1 - left - width).coerceAtLeast(0.0), width = height, height = width)
+        else -> this
+    }
+    private fun mirrored() = copy(left = (1 - left - width).coerceAtLeast(0.0))
+    private fun flipped() = copy(top = (1 - top - height).coerceAtLeast(0.0))
+
+    companion object {
+        const val SMALLEST = 0.01
+    }
+}
+
+/** The times of the video in which something is seen: from the frame that starts at [startUs] to the one at [endUs]. Null is the start or the end of the segment. */
+data class Span(val startUs: Long? = null, val endUs: Long? = null) {
+    init {
+        require((startUs ?: 0) >= 0 && (endUs ?: Long.MAX_VALUE) >= (startUs ?: 0)) { "bad span $this" }
+    }
+
+    fun has(timeUs: Long) = timeUs >= (startUs ?: Long.MIN_VALUE) && timeUs <= (endUs ?: Long.MAX_VALUE)
+
+    companion object {
+        val ALWAYS = Span()
+    }
+}
+
+/** A picture on top, such as a logo, with its place and width in shares of the output. It keeps the shape [aspect] (width / height) of the picture. */
+data class Overlay(val file: EffectFile, val aspect: Double, val left: Double, val top: Double, val width: Double, val opacity: Int = 100, val span: Span = Span.ALWAYS) {
+    init {
+        require(aspect > 0 && width in 0.01..4.0 && left in -4.0..4.0 && top in -4.0..4.0 && opacity in 0..100) { "bad picture $this" }
+    }
+
+    /** Its height in shares of an output of this shape. */
+    fun heightIn(size: PictureSize) = width * size.width / size.height / aspect
+}
+
+/** What is drawn. The order matches the native enum. */
+enum class Figure(val label: String) { Line("Line"), Arrow("Arrow"), Box("Box"), Oval("Oval"), Free("By hand") }
+
+/** A point on the output, in shares of its width and height. */
+data class Point(val x: Double, val y: Double)
+
+/** A line, an arrow, a box, an oval or a line by hand on the output, which stays editable. [thickness] is in thousandths of its shorter side. */
+data class Drawing(val figure: Figure, val points: List<Point>, val color: Int = Fade.WHITE, val thickness: Int = 8, val span: Span = Span.ALWAYS) {
+    init {
+        require(points.size in 2..MOST_POINTS && points.all { it.x in -1.0..2.0 && it.y in -1.0..2.0 } && color in 0..Fade.WHITE && thickness in 1..100) { "bad drawing" }
+        require(figure == Figure.Free || points.size == 2) { "bad drawing" }
+    }
+
+    companion object {
+        const val MOST_POINTS = 500
+    }
+}
+
+/**
  * What is done to the picture of a segment. All times are those of its video, so a cut never changes how a frame looks. The
- * order is always the same, whatever the user sets first: deinterlace, turn, change of sides, straighten, crop, zoom, fit into
- * the output, fades.
+ * order is always the same, whatever the user sets first: deinterlace, denoise, hidden areas, colors, turn, change of sides,
+ * straighten, crop, zoom, fit into the output, sharpen, pictures and drawings, fades.
  */
 data class Effects(
     /** Clockwise, in addition to what players do: 0, 90, 180 or 270. After that, left and right or top and bottom change places. */
@@ -154,10 +317,17 @@ data class Effects(
     val zoom: Zoom? = null,
     /** Makes whole pictures of interlaced ones. */
     val deinterlaced: Boolean = false,
+    val grade: Grade = Grade.NONE,
+    /** How strong, from 0 for none to 100. */
+    val denoise: Int = 0, val sharpen: Int = 0,
+    val hidden: List<Area> = emptyList(),
+    val pictures: List<Overlay> = emptyList(),
+    val drawings: List<Drawing> = emptyList(),
 ) {
     init {
         require(turn in 0..270 && turn % 90 == 0) { "bad turn $turn" }
         require(tilt in -MOST_TILT..MOST_TILT && border in 0..Fade.WHITE) { "bad tilt $tilt or border $border" }
+        require(denoise in 0..100 && sharpen in 0..100 && hidden.size <= MOST_ITEMS && pictures.size <= MOST_ITEMS && drawings.size <= MOST_ITEMS) { "bad effects" }
     }
 
     /** The picture before the crop. */
@@ -202,6 +372,13 @@ data class Effects(
             if (deinterlaced) add("deinterlace")
             if (fill != Fill.Borders) add("fit")
             if (fadeIn != null || fadeOut != null) add("fade")
+            if (denoise > 0) add("denoise")
+            if (hidden.isNotEmpty()) add("hidden areas")
+            if (grade.copy(lut = null) != Grade.NONE) add("colors")
+            if (grade.lut != null) add("LUT")
+            if (sharpen > 0) add("sharpen")
+            if (pictures.isNotEmpty()) add("pictures on top")
+            if (drawings.isNotEmpty()) add("drawings")
         }
 
     /**
@@ -243,6 +420,14 @@ data class Effects(
         if (fill != Fill.Borders) add("fill ${fill.ordinal}")
         fadeIn?.run { add("fadein $startUs $endUs $color") }
         fadeOut?.run { add("fadeout $startUs $endUs $color") }
+        if (denoise > 0) add("denoise $denoise")
+        if (sharpen > 0) add("sharpen $sharpen")
+        grade.run { if (copy(lut = null) != Grade.NONE) add("look $brightness $contrast $saturation $warmth") }
+        grade.lut?.let { add("lut ${it.file.path}") }
+        for (a in hidden) add("hide ${a.how.ordinal} ${a.left} ${a.top} ${a.width} ${a.height}")
+        fun Span.native() = "${startUs ?: -1} ${endUs ?: -1}"
+        for (p in pictures) add("picture ${p.opacity} ${p.span.native()} ${p.left} ${p.top} ${p.width} ${p.file.file.path}")
+        for (d in drawings) add("draw ${d.figure.ordinal} ${d.color} ${d.thickness} ${d.span.native()} " + d.points.joinToString(" ") { "${it.x} ${it.y}" })
     }.joinToString("\n")
 
     /** Only what is not as usual. */
@@ -259,11 +444,46 @@ data class Effects(
         zoom?.let { put("zoom", JSONObject().put("start", it.start.toJson()).put("end", it.end.toJson()).put("startUs", it.startUs).put("endUs", it.endUs)) }
         fadeIn?.let { put("fadeIn", it.toJson()) }
         fadeOut?.let { put("fadeOut", it.toJson()) }
+        if (!grade.isNone) put("grade", JSONObject().apply {
+            grade.run {
+                if (brightness != 0) put("brightness", brightness)
+                if (contrast != 0) put("contrast", contrast)
+                if (saturation != 0) put("saturation", saturation)
+                if (warmth != 0) put("warmth", warmth)
+                lut?.let { put("lut", it.toJson()) }
+            }
+        })
+        if (denoise != 0) put("denoise", denoise)
+        if (sharpen != 0) put("sharpen", sharpen)
+        if (hidden.isNotEmpty()) put("hidden", JSONArray(hidden.map {
+            JSONObject().put("left", it.left).put("top", it.top).put("width", it.width).put("height", it.height).put("how", it.how.name.lowercase())
+        }))
+        if (pictures.isNotEmpty()) put("pictures", JSONArray(pictures.map {
+            JSONObject().put("file", it.file.toJson()).put("aspect", it.aspect).put("left", it.left).put("top", it.top).put("width", it.width).put("opacity", it.opacity).putSpan(it.span)
+        }))
+        if (drawings.isNotEmpty()) put("drawings", JSONArray(drawings.map { d ->
+            JSONObject().put("figure", d.figure.name.lowercase()).put("color", d.color).put("thickness", d.thickness).putSpan(d.span)
+                .put("points", JSONArray(d.points.flatMap { listOf(it.x, it.y) }))
+        }))
     }
 
     companion object {
         val NONE = Effects()
         const val MOST_TILT = 450
+        /** Of hidden areas, pictures and drawings each. */
+        const val MOST_ITEMS = 50
+
+        private fun EffectFile.toJson() = JSONObject().put("name", name).put("label", label)
+        private fun JSONObject.toFile() = EffectFile(getString("name"), getString("label"))
+        private fun JSONObject.putSpan(span: Span) = apply {
+            span.startUs?.let { put("startUs", it) }
+            span.endUs?.let { put("endUs", it) }
+        }
+        private fun JSONObject.span() = Span(if (has("startUs")) getLong("startUs") else null, if (has("endUs")) getLong("endUs") else null)
+        private inline fun <reified E : Enum<E>> JSONObject.enumOf(key: String): E =
+            enumValues<E>().find { it.name.lowercase() == getString(key) } ?: throw JSONException("unknown $key")
+        private fun <T> JSONObject.list(key: String, item: JSONObject.() -> T): List<T> =
+            optJSONArray(key)?.let { a -> List(a.length()) { a.getJSONObject(it).item() } } ?: emptyList()
 
         private val Fill.id get() = name.lowercase()
         private fun ZoomPart.toJson() = JSONObject().put("left", left).put("top", top).put("size", size)
@@ -281,6 +501,15 @@ data class Effects(
                     Zoom(part("start"), part("end"), getLong("startUs"), getLong("endUs"))
                 },
                 optBoolean("deinterlaced"),
+                optJSONObject("grade")?.run { Grade(optInt("brightness"), optInt("contrast"), optInt("saturation"), optInt("warmth"), optJSONObject("lut")?.toFile()) } ?: Grade.NONE,
+                optInt("denoise"), optInt("sharpen"),
+                list("hidden") { Area(getDouble("left"), getDouble("top"), getDouble("width"), getDouble("height"), enumOf("how")) },
+                list("pictures") { Overlay(getJSONObject("file").toFile(), getDouble("aspect"), getDouble("left"), getDouble("top"), getDouble("width"), getInt("opacity"), span()) },
+                list("drawings") {
+                    val numbers = getJSONArray("points")
+                    if (numbers.length() % 2 != 0) throw JSONException("odd points")
+                    Drawing(enumOf("figure"), List(numbers.length() / 2) { Point(numbers.getDouble(2 * it), numbers.getDouble(2 * it + 1)) }, getInt("color"), getInt("thickness"), span())
+                },
             )
         }
     }

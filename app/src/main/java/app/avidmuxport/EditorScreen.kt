@@ -138,7 +138,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model, onAbout) } }
     val picture = remember(model) {
         movableContentOf<EditorState, Modifier, (() -> Unit)?, (() -> Unit)?> { s, modifier, onTap, onFullScreen ->
-            Picture(s, model.player, zoom, modifier, onTap, onFullScreen, model::setPart)
+            Picture(s, model.player, zoom, modifier, onTap, onFullScreen, model::setPart, model::addDrawing)
         }
     }
     val side = remember(model) {

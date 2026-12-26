@@ -27,7 +27,8 @@ import kotlin.math.roundToInt
  * ExoPlayer's own effects for playing an edit with effects, as the engine makes them (A3 in BUILD_PROMPT.md): turn, change of sides,
  * straightening, crop, zoom, fit into the output and fades, for each frame those of its segment. The player gives each frame the time
  * of the edit since the place where playing started, which [startUs] holds. Borders of another color than black, blurred borders,
- * deinterlacing and the conversion of HDR are not shown; [notShown] names them.
+ * deinterlacing, denoising, hidden areas, LUTs, sharpening, pictures on top, drawings and the conversion of HDR are not shown;
+ * [notShown] names them. The other changes of the colors are shown.
  */
 @OptIn(UnstableApi::class)
 class PlayingEffects(private val timeline: Timeline, private val output: OutputPicture) {
@@ -59,6 +60,12 @@ class PlayingEffects(private val timeline: Timeline, private val output: OutputP
             val effects = segments.map { it.effects }
             if (effects.any { it.border != Fade.BLACK || it.blurred }) add("the color of the borders")
             if (effects.any { it.deinterlaced }) add("deinterlacing")
+            if (effects.any { it.denoise > 0 }) add("denoising")
+            if (effects.any { it.hidden.isNotEmpty() }) add("hidden areas")
+            if (effects.any { it.grade.lut != null }) add("the LUT")
+            if (effects.any { it.sharpen > 0 }) add("sharpening")
+            if (effects.any { it.pictures.isNotEmpty() }) add("pictures on top")
+            if (effects.any { it.drawings.isNotEmpty() }) add("drawings")
             if (segments.any { it.source.info.isHdr } && !output.isHdr) add("normal colors of HDR video")
         }
     }
@@ -124,7 +131,7 @@ internal fun placeOf(segment: Segment, timeUs: Long, size: PictureSize): PlayedP
         setScale(toW.toFloat() / size.width, toH.toFloat() / size.height)
         postTranslate((placeLeft + toW / 2f) / size.width * 2 - 1, 1 - (placeTop + toH / 2f) / size.height * 2)
     }
-    return PlayedPlace(visible, placed, fadedAt(effects, timeUs))
+    return PlayedPlace(visible, placed, times(fadedAt(effects, timeUs), effects.grade.matrix()))
 }
 
 /** As Effects::Zoom::at() in C++. */
@@ -154,4 +161,11 @@ private fun fadedAt(effects: Effects, timeUs: Long): FloatArray {
         }
         it[15] = 1f
     }
+}
+
+/** First [b], then [a]: both 4 × 4 by columns. */
+private fun times(a: FloatArray, b: FloatArray) = FloatArray(16) { i ->
+    val column = i / 4
+    val row = i % 4
+    (0..3).sumOf { k -> (a[k * 4 + row] * b[column * 4 + k]).toDouble() }.toFloat()
 }

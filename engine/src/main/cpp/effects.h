@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 /** Width and height of a picture. */
 struct Size {
@@ -21,6 +22,54 @@ struct Effects {
 
     /** FFmpeg's bwdif makes a whole picture of each two half ones, before everything else. */
     bool deinterlaced = false;
+
+    /** FFmpeg's atadenoise with the frames around each one, and unsharp after the fit: how strong, from 0 for none to 100. */
+    int denoise = 0, sharpen = 0;
+
+    /** A part of the picture that nobody shall see, in shares of the picture as players show it, before it is turned. */
+    struct Area {
+        double left = 0, top = 0, width = 0, height = 0;
+        /** Blurred, in large squares of one color, or filled from its edges, which suits logos. */
+        enum class How { Blur, Pixelate, Fill } how = How::Blur;
+        bool operator==(const Area&) const = default;
+    };
+    std::vector<Area> hidden;
+
+    /** Changes of the colors, from -100 to 100, and a 3D table of a .cube file, which comes first. */
+    struct Look {
+        int brightness = 0, contrast = 0, saturation = 0, warmth = 0;
+        std::string lut;  // the path of the file
+        bool on() const { return *this != Look{}; }
+        bool operator==(const Look&) const = default;
+    } look;
+
+    /** The times of the source in which something is seen, from and to the frame that starts there. -1 is the start or the end of all. */
+    struct Span {
+        int64_t from = -1, to = -1;
+        bool has(int64_t time) const { return (from < 0 || time >= from) && (to < 0 || time <= to); }
+        bool operator==(const Span&) const = default;
+    };
+
+    /** A picture on top, such as a logo: its place and width in shares of the output, with the shape of the picture. */
+    struct Picture {
+        std::string file;
+        double left = 0, top = 0, width = 0;
+        int opacity = 100;  // percent
+        Span span;
+        bool operator==(const Picture&) const = default;
+    };
+    std::vector<Picture> pictures;
+
+    /** A line, an arrow, a box, an oval or a free line on the output: points in shares of its width and height. */
+    struct Drawing {
+        enum class Kind { Line, Arrow, Box, Oval, Free } kind = Kind::Line;
+        uint32_t color = 0;  // RGB
+        int thickness = 5;   // thousandths of the shorter side of the output
+        Span span;
+        std::vector<std::pair<double, double>> points;
+        bool operator==(const Drawing&) const = default;
+    };
+    std::vector<Drawing> drawings;
 
     /** Straightens the picture: clockwise around its middle, in tenths of a degree. What lies outside of it then is a border. */
     int tilt = 0;

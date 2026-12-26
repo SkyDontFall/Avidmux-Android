@@ -2,6 +2,7 @@
 package app.avidmuxport
 
 import android.app.Application
+import app.avidmuxport.engine.EffectFile
 import java.io.File
 
 class App : Application() {
@@ -13,5 +14,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         log.watchForCrashes()
+        EffectFile.folder = File(filesDir, "effects")
     }
 }

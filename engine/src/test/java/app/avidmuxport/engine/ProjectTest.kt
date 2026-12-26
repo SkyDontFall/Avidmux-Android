@@ -92,7 +92,11 @@ class ProjectTest {
     fun effectsComeBackTheSame() {
         assertEquals(3, JSONObject(project.toJson()).getInt("version"))
         val effects = Effects(90, mirrored = true, crop = Crop(2, 4, 200, 100), fill = Fill.Cut, fadeOut = Fade(0, 1_000_000, Fade.WHITE),
-            tilt = -123, border = 0x1565C0, blurred = true, zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(1.5), 40_000, 900_000), deinterlaced = true)
+            tilt = -123, border = 0x1565C0, blurred = true, zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(1.5), 40_000, 900_000), deinterlaced = true,
+            grade = Grade(5, 6, -7, 8, EffectFile("00112233445566778899aabbccddeeff.cube", "a.cube")), denoise = 100, sharpen = 25,
+            hidden = listOf(Area(0.0, 0.5, 0.5, 0.5), Area(0.2, 0.2, 0.1, 0.1, Hiding.Fill)),
+            pictures = listOf(Overlay(EffectFile("00112233445566778899aabbccddeeff.png", "logo.png"), 1.5, -0.1, 0.9, 0.3, 50, Span(0, 900_000))),
+            drawings = listOf(Drawing(Figure.Oval, listOf(Point(0.1, 0.1), Point(0.9, 0.8)), Fade.BLACK, 4)))
         for (changed in listOf(draft.withEffects(5..14) { effects }, draft.copy(canvas = PictureSize(1080, 1920)), draft.copy(rate = FrameRate(30000, 1001)), draft.copy(sdr = true),
             draft.withSpeed(5..14, null, 150), draft.withSpeed(5..14, null, 25, 400, keepsPitch = false),
             draft.withMotion(5..14, null) { Motion(reversed = true, silent = true) }, draft.freeze(2_000_000, false)!!, draft.freeze(200_000, true)!!)) {
@@ -109,6 +113,15 @@ class ProjectTest {
         assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").put("tilt", 451) })
         assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).getJSONObject("effects").getJSONObject("zoom").getJSONObject("end").put("size", 0) })
         assertEquals("This project file is damaged.", broken { getJSONArray("segments").getJSONObject(1).put("motion", JSONObject().put("speed", 401).put("keepsPitch", true).put("reversed", false).put("silent", false).put("hold", 0)) })
+        fun effectsOf(o: JSONObject) = o.getJSONArray("segments").getJSONObject(1).getJSONObject("effects")
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONObject("grade").put("contrast", 101) })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONObject("grade").getJSONObject("lut").put("name", "../x.cube") })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).put("sharpen", -1) })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONArray("hidden").getJSONObject(0).put("width", 0) })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONArray("hidden").getJSONObject(0).put("how", "melt") })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONArray("pictures").getJSONObject(0).put("opacity", 101) })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONArray("drawings").getJSONObject(0).put("figure", "star") })
+        assertEquals("This project file is damaged.", broken { effectsOf(this).getJSONArray("drawings").getJSONObject(0).getJSONArray("points").put(0.5) })
         assertEquals("This project file is damaged.", broken { put("rate", "0/1") })
         assertEquals("This project file is damaged.", broken { put("sdr", "perhaps") })
     }

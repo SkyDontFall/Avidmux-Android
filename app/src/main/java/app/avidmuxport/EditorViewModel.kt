@@ -13,7 +13,9 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.CurvePoint
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.EffectFile
 import app.avidmuxport.engine.Effects
+import app.avidmuxport.engine.Overlay
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
@@ -595,6 +597,51 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun changeFadeSound(frames: IntRange, only: Footage?, isIn: Boolean, sound: Boolean) = edit { it.withFadeSound(frames, only, isIn, sound) }
 
     fun changeZoom(frames: IntRange, only: Footage?, start: ZoomPart, end: ZoomPart) = edit { it.withZoom(frames, only, start, end) }
+
+    /** Keeps a copy of a file that the user chose in the app's own folder, and [use]s it if [check] finds no problem. */
+    private fun keepFile(uri: Uri, check: (EffectFile) -> String?, use: (EffectFile) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val (file, problem) = withContext(Dispatchers.IO) {
+                    val label = loader.displayName(uri)
+                    val kept = getApplication<App>().contentResolver.openInputStream(uri)?.use { EffectFile.store(it, label) } ?: throw IOException("nothing to read")
+                    kept to check(kept)
+                }
+                if (problem != null) say(problem) else use(file)
+            } catch (e: Exception) {
+                log.error("Keeping a file for an effect", e)
+                when (e) {
+                    is EngineException -> say(explain(e))
+                    is IOException, is SecurityException, is IllegalArgumentException -> say("This file cannot be read.")
+                    else -> throw e
+                }
+            }
+        }
+    }
+
+    /** Gives these frames the colors of a LUT file, if it is one that can be used. */
+    fun chooseLut(uri: Uri, frames: IntRange, only: Footage?) = keepFile(uri, { it.lutProblem()?.let { p -> "This LUT cannot be used. $p" } }) { file ->
+        changeEffects(frames, only) { it.effects.copy(grade = it.effects.grade.copy(lut = file)) }
+    }
+
+    /** Puts a picture over the middle of the frames that [reach] means, and lets the user place it. */
+    fun addPicture(uri: Uri, reach: Reach) {
+        var size = PictureSize(1, 1)
+        keepFile(uri, { size = it.pictureSize(); null }) { file ->
+            val s = state.value
+            val draft = s.draft ?: return@keepFile
+            val (frames, only) = draft.framesIn(reach)
+            val output = draft.canvas ?: draft.usualSize(s.main!!.source)
+            val aspect = size.width.toDouble() / size.height
+            var width = 0.3
+            val high = { width * output.width / output.height / aspect }
+            if (high() > 0.6) width *= 0.6 / high()
+            val overlay = Overlay(file, aspect, (1 - width) / 2, (1 - high()) / 2, width)
+            val index = draft.timeline.run { segments[segmentAt(if (draft.frame in frames) draft.frame else frames.first)] }.effects.pictures.size
+            changeEffects(frames, only) { it.effects.copy(pictures = (it.effects.pictures + overlay).takeLast(Effects.MOST_ITEMS)) }
+            adjust(Adjusting(Adjust.Picture, reach, index = index))
+        }
+    }
 
     /** Lets the user set this on the picture, or no longer anything. */
     fun adjust(how: Adjusting?) {

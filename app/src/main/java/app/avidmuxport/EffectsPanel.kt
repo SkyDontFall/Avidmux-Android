@@ -78,7 +78,16 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
 
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(state.adjusting?.run { if (what == Adjust.Crop) "Crop and straighten" else "Zoom" } ?: "Effects", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            val title = state.adjusting?.run {
+                when (what) {
+                    Adjust.Crop -> "Crop and straighten"
+                    Adjust.Area -> "Hide an area"
+                    Adjust.Picture -> "Picture on top"
+                    Adjust.Draw -> "Draw"
+                    else -> "Zoom"
+                }
+            }
+            Text(title ?: "Effects", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             IconAction(R.drawable.ic_undo, "Undo", state.history!!.canUndo) { model.undo() }
             IconAction(R.drawable.ic_redo, "Redo", state.history.canRedo) { model.redo() }
             IconAction(R.drawable.ic_close, "Close") { onClose() }
@@ -170,6 +179,8 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
             if (fade != null) FilterChip(fade.sound, { model.changeFadeSound(frames, only, isIn, !fade.sound) }, { Text("The sound fades too") })
         }
 
+        GradeSettings(draft, model, segment, frames, only, reach)
+
         Setting("Interlaced video") {
             FilterChip(now.deinterlaced, { change { it.copy(deinterlaced = !now.deinterlaced) } }, { Text("Deinterlace") })
         }
@@ -240,6 +251,7 @@ val Draft.rateText: String?
 /** What the user sets on the picture, with the numbers for it. */
 @Composable
 private fun Adjustments(how: Adjusting, now: Effects, info: VideoInfo, frames: IntRange, only: Footage?, model: EditorViewModel) {
+    if (how.what == Adjust.Area || how.what == Adjust.Picture || how.what == Adjust.Draw) return GradeAdjustments(how, now, model, frames, only)
     if (how.what != Adjust.Crop) {
         Small("Drag the frame on the picture. It moves evenly from the start to the end.")
         Chips(listOf(Adjust.ZoomStart, Adjust.ZoomEnd), how.what, { it.label }) { model.adjust(how.copy(what = it)) }

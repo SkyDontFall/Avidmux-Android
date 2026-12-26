@@ -20,7 +20,11 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Conversion
 import app.avidmuxport.engine.Crop
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.EffectFile
 import app.avidmuxport.engine.Effects
+import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.Figure
+import app.avidmuxport.engine.Hiding
 import app.avidmuxport.engine.Effort
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Fade
@@ -35,6 +39,7 @@ import app.avidmuxport.engine.ZoomPart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** The panel in which the user chooses effects. */
@@ -120,6 +125,71 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals(listOf(0..39, 60..69, 70..89, 90..<first), draft.timeline.segments.dropLast(1).map { it.frames })
         assertEquals(listOf(false, false, true, false, false), effects.map { it.mirrored })
         picture("effects_segments")
+    }
+
+    /** Part F on the screen: colors, sharpen, an area to hide and a drawing, each one undo step, and the still picture shows them. */
+    @Test
+    fun colorsAreasAndDrawings() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        screen.onNodeWithContentDescription("Brightness").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
+        screen.waitForIdle()
+        assertEquals(40, effects[0].grade.brightness)
+        screen.onNodeWithText("Sharpen").performScrollTo()
+        pick("None", "Medium", 3)
+        assertEquals(50, effects[0].sharpen)
+        tap("Hide an area…")
+        assertEquals(Adjust.Area, state.adjusting?.what)
+        waitFor("the picture without the area") { state.pictureFrame == state.wantedPicture }
+        val area = screen.onNodeWithContentDescription("The hidden area. Drag its corners, sides or middle")
+        // The middle to the left: it stays within the picture.
+        area.performTouchInput { down(Offset(width / 2f, height / 2f)); repeat(10) { moveBy(Offset(-width / 10f, 0f)) }; up() }
+        screen.waitForIdle()
+        assertEquals(0.0, effects[0].hidden.single().left, 0.01)
+        tap("Squares")
+        assertEquals(Hiding.Pixelate, effects[0].hidden.single().how)
+        tap("Done")
+        tap("Draw…")
+        tap("Box")
+        waitFor("the picture to draw on") { state.pictureFrame == state.wantedPicture }
+        screen.onNodeWithContentDescription("Draw: drag a finger over the picture")
+            .performTouchInput { down(Offset(width * 0.2f, height * 0.2f)); repeat(10) { moveBy(Offset(width / 20f, height / 20f)) }; up() }
+        screen.waitForIdle()
+        val box = effects[0].drawings.single()
+        assertEquals(Figure.Box, box.figure)
+        assertEquals(0.2, box.points[0].x, 0.02)
+        assertEquals(0.7, box.points[1].y, 0.02)
+        tap("Done")
+        waitFor("the finished picture") { state.pictureFrame == state.wantedPicture && state.picture != null }
+        assertNull(state.pictureProblem)
+        picture("effects_part_f")
+        screen.onNodeWithText("Remove drawing 1").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Remove drawing 1").performScrollTo().performClick()
+        screen.waitForIdle()
+        assertEquals(emptyList<Any>(), effects[0].drawings)
+        press("Undo")
+        assertEquals(listOf(box), effects[0].drawings)
+        assertEquals(listOf("hidden areas", "colors", "sharpen", "drawings"), effects[0].names)
+    }
+
+    /** Files for effects: the engine says why a LUT cannot be used, and how large a picture is. */
+    @Test
+    fun filesForEffects() {
+        val folder = kotlin.io.path.createTempDirectory("effects").toFile()
+        val before = EffectFile.folder
+        try {
+            EffectFile.folder = folder
+            val good = EffectFile.store("LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n".byteInputStream(), "good.cube")
+            assertNull(good.lutProblem())
+            assertEquals("This is a 1D LUT. Only 3D LUTs can be used.", EffectFile.store("LUT_1D_SIZE 2\n0 0 0\n".byteInputStream(), "one.cube").lutProblem())
+            val picture = java.io.File(clips, "images/png_alpha").listFiles()!!.first { it.name.endsWith(".png") }
+            val kept = picture.inputStream().use { EffectFile.store(it, picture.name) }
+            assertNotEquals(0, kept.pictureSize().width)
+            assertThrows(EngineException::class.java) { good.pictureSize() }
+        } finally {
+            EffectFile.folder = before
+            folder.deleteRecursively()
+        }
     }
 
     @Test

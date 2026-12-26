@@ -37,6 +37,33 @@ around it. At least 25 dB is needed; a wrong place or shape gave 4 to 8 dB.
 The desktop test `PlayingEffectsTest` checks the same places by numbers. Playing does not show a border color other than black,
 blurred borders, deinterlacing and the normal colors of HDR; it says so above the picture.
 
+## Part F without F5 and F7 (milestone 10)
+
+Desktop, 26 December 2026: `effects_test` on all 124 clips passed. Each effect is compared with a picture that the test calculates
+in its own way:
+
+| Effect | Calculated picture | Allowed difference |
+|---|---|---|
+| Brightness, contrast, saturation, warmth | YUV to RGB, the formula, back, for each sample | 3 levels, 0.3 on average |
+| LUT (.cube, 3D) | A LUT whose colors are straight, so tetrahedral interpolation keeps them | 3 levels, 0.3 on average |
+| Bad LUT files (1D, 66 points, too few colors, no size, a word instead of a number) | Refused, and the reason names the fault | – |
+| Sharpen | FFmpeg's `unsharp` on the finished frame | none |
+| Denoise | FFmpeg's `atadenoise` on the four frames before and after, also at both ends, one after the other and after stepping back | none |
+| Hidden area: squares, filled from the edges, blurred | Mean of each square; weights 1/distance of the four edges; the box blur written plainly | none |
+| Hidden area on a turned picture | The same area of the picture, turned | 1 level |
+| Picture on top (PNG with transparency, half opacity, a time) | The blend of each sample by its cover; before its time, the frame without it | none |
+| Line | Cover by the distance of each pixel's middle to the line | none |
+| Arrow, box, oval, line by hand | Drawn where they should be, and nowhere else | – |
+
+10 bits stay 10 bits: with colors, sharpen, denoise and an area together, a 10-bit video gives 10-bit frames with fine levels.
+The export holds the still pictures exactly, with the new effects in the segments, with the software decoder and the phone's decoder
+path.
+
+Decisions: a color table in YUV was quicker but wrong by up to 6 levels near the edges of the RGB colors, so the colors are calculated for each
+sample. FFmpeg's `lut3d` reads only files and works in RGB, so the LUT is read by the engine and used in the same calculation; `lut3d`
+stays in the build. Denoise looks at nine frames (five above 1080p, for memory). Hidden areas, pictures and drawings are our own code,
+as `delogo` has only 8 bits.
+
 ## All phone tests
 
 (P) `testclips/phone_tests.py`, 26 December 2026, on the third test phone (Android 16), on `1221cc0` with nothing uncommitted: all

@@ -49,7 +49,7 @@ class EffectTimesTest {
             val examined = System.nanoTime()
             video.examineShake(0..29)
             lines += "$name, examining the shake: %.1f ms for each frame".format((System.nanoTime() - examined) / 1e6 / 30)
-            val moves = EffectFile.store((0..60).joinToString("") { "${video.index.startUs(it)} 0.01 -0.005 0.002 3\n" }.byteInputStream(), "moves.stab")
+            val moves = EffectFile.store((0 until video.index.count).joinToString("") { "${video.index.startUs(it)} 0.01 -0.005 0.002 3\n" }.byteInputStream(), "moves.stab")
             val cases = linkedMapOf(
                 "nothing" to Effects.NONE,
                 "crop, turn, resize, fade (the usual ones)" to Effects(turn = 180, crop = Crop(0, 0, size.width - 240, size.height - 136), fadeIn = Fade(0, 10_000_000)),

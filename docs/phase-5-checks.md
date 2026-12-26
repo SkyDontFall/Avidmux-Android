@@ -183,10 +183,14 @@ and 0.6 degrees in each frame.
 
 The unit test `stabilizer` examines a real clip from the panel: one move for each frame, and the still picture shows it.
 
-**G3.** The GPU only for filters that need more than 125 ms for a 1080p frame. See the times of Part F above and the stabilizer below:
-none comes near 125 ms, so this is left out.
+(P) `EffectTimesTest`, 27 December 2026, on the third test phone (Android 16), on `210267d`: the stabilizer works there, changes the
+picture and gives the same picture after stepping back. Examining takes 20.8 ms for each 1080p frame (26.9 ms with 10 bits, HLG), so a
+minute at 30 frames per second takes about 40 seconds. Moving a stabilized frame takes 52.5 ms more than a frame without effects (56.7 ms
+with 10 bits). In the same run: LUT 45.2 ms, denoise 18.1 ms, colors 17.3 ms, the rest at most 15 ms (all with 8 bits; 10 bits similar).
 
-Not yet tested on a phone.
+**G3.** The GPU only for filters that need more than 125 ms for a 1080p frame. The slowest is the stabilizer, with 52.5 to 56.7 ms on the
+third test phone, so this is left out. The times were measured on the third test phone: the second phone, the faster one, was not
+available, and the first one belongs to Phase 4. A phone that is less than half as fast could pass 125 ms with the stabilizer.
 
 ## All phone tests
 

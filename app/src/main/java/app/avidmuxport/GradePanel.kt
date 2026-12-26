@@ -81,6 +81,11 @@ fun GradeSettings(draft: Draft, model: EditorViewModel, segment: Segment, frames
             TextButton({ model.adjust(Adjusting(Adjust.Area, reach, index = i)) }) { Text("Place") }
             IconAction(R.drawable.ic_close, "Remove area ${i + 1}") { change { e -> e.copy(hidden = e.hidden.filterIndexed { j, _ -> j != i }) } }
         }
+        if (hereUs != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Text(if (area.path.isEmpty()) "Stands still" else "Follows something", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton({ model.followArea(i, segment, frames, only) }) { Text("Follow from here") }
+            if (area.path.isNotEmpty()) TextButton({ model.stopFollowing(i, segment, frames, only) }) { Text("Stop following") }
+        }
     }
     if (now.hidden.size < Effects.MOST_ITEMS) TextButton({
         change { it.copy(hidden = it.hidden + Area(0.35, 0.35, 0.3, 0.3)) }

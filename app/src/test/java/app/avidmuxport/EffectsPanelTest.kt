@@ -209,6 +209,29 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals(listOf("hidden areas", "colors", "sharpen", "drawings"), effects[0].names)
     }
 
+    /** A hidden area follows what it covers (F7), and stands still again on request. */
+    @Test
+    fun areaFollowsSomething() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        tap("Hide an area…")
+        tap("Done")
+        screen.onNodeWithText("Stands still").assertExists()
+        tap("Follow from here")
+        waitFor("followed") { state.searching == null && state.message != null }
+        val area = effects[0].hidden.single()
+        val message = state.message!!
+        assert(message == "The area follows it to the end of the part." || message.startsWith("Lost it at ")) { message }
+        assertEquals(0L, area.path.first().us)
+        assertEquals("one step for each frame up to the end or where it lost it", message.startsWith("Lost"), area.path.size < draft.timeline.lastFrame + 1)
+        assertEquals(listOf("hidden areas"), effects[0].names)
+        model.dismissMessage()
+        screen.waitForIdle()
+        screen.onNodeWithText("Follows something").assertExists()
+        tap("Stop following")
+        assertEquals(area.at(0), effects[0].hidden.single())
+    }
+
     /** Files for effects: the engine says why a LUT cannot be used, and how large a picture is. */
     @Test
     fun filesForEffects() {

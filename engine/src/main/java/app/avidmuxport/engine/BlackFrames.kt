@@ -30,6 +30,18 @@ internal fun Timeline.findIn(
     return null
 }
 
+/** Where an area went that followed something: its [path], and the time where it lost it, or null. */
+data class Following(val path: List<PathStep>, val lostUs: Long?)
+
+/**
+ * Follows what lies in [area] in the first of these frames, as far as the filter is sure where it is (F7: MOSSE, our own code).
+ * Throws CancellationException when [progress] returns false.
+ */
+fun VideoSource.follow(frames: IntRange, area: Area, progress: Progress? = null): Following {
+    val v = Native.followArea(handle, frames.first, frames.last, area.left, area.top, area.width, area.height, progress)
+    return Following(List((v.size - 1) / 3) { PathStep(v[1 + 3 * it].toLong(), v[2 + 3 * it], v[3 + 3 * it]) }, v[0].takeIf { it >= 0 }?.toLong())
+}
+
 /**
  * The part inside of the black borders of these frames of a video, after it is turned as [effects] say, or null if there are
  * none. Throws CancellationException when [progress] returns false.

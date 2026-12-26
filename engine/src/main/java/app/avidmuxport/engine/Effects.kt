@@ -233,10 +233,34 @@ data class Grade(val brightness: Int = 0, val contrast: Int = 0, val saturation:
 /** How an area is hidden. The order matches the native enum. */
 enum class Hiding(val label: String) { Blur("Blur"), Pixelate("Squares"), Fill("Fill from the edges") }
 
-/** A part of the picture that nobody shall see, in shares of the picture as players show it, before the user turns it. */
-data class Area(val left: Double, val top: Double, val width: Double, val height: Double, val how: Hiding = Hiding.Blur) {
+/** Where the middle of an area that follows something is at the time [us] of its video, in shares of the picture. */
+data class PathStep(val us: Long, val x: Double, val y: Double)
+
+/**
+ * A part of the picture that nobody shall see, in shares of the picture as players show it, before the user turns it. With a
+ * [path], it follows something that moves: at each time it stands where the last step before says, and before the first step
+ * at the first one.
+ */
+data class Area(val left: Double, val top: Double, val width: Double, val height: Double, val how: Hiding = Hiding.Blur, val path: List<PathStep> = emptyList()) {
     init {
         require(width >= SMALLEST && height >= SMALLEST && left >= -0.00001 && top >= -0.00001 && left + width <= 1.00001 && top + height <= 1.00001) { "bad area $this" }
+        require(path.zipWithNext().all { (a, b) -> a.us < b.us } && path.all { it.x in -1.0..2.0 && it.y in -1.0..2.0 }) { "bad path" }
+    }
+
+    /** Where it is at the time [us] of its video, without its path. The same as Area::at() in C++. */
+    fun at(us: Long): Area {
+        if (path.isEmpty()) return this
+        val step = path.lastOrNull { it.us <= us } ?: path.first()
+        return copy(left = (step.x - width / 2).coerceIn(0.0, 1 - width), top = (step.y - height / 2).coerceIn(0.0, 1 - height), path = emptyList())
+    }
+
+    /** The area after the user put it at [box] at the time [us]: its path moves with it. */
+    fun placed(us: Long, box: Area): Area {
+        if (path.isEmpty()) return box.copy(how = how)
+        val now = at(us)
+        val dx = box.left + box.width / 2 - (now.left + now.width / 2)
+        val dy = box.top + box.height / 2 - (now.top + now.height / 2)
+        return box.copy(how = how, path = path.map { it.copy(x = (it.x + dx).coerceIn(-1.0, 2.0), y = (it.y + dy).coerceIn(-1.0, 2.0)) })
     }
 
     /** Where it lies in the picture after the effects' turn and change of sides, as [Effects.wholeSize]. The same as turnedArea() in C++. */
@@ -461,6 +485,7 @@ data class Effects(
         grade.run { if (copy(lut = null) != Grade.NONE) add("look $brightness $contrast $saturation $warmth") }
         grade.lut?.let { add("lut ${it.file.path}") }
         for (a in hidden) add("hide ${a.how.ordinal} ${a.left} ${a.top} ${a.width} ${a.height}")
+        hidden.forEachIndexed { i, a -> if (a.path.isNotEmpty()) add("path $i " + a.path.joinToString(" ") { "${it.us} ${it.x} ${it.y}" }) }
         fun Span.native() = "${startUs ?: -1} ${endUs ?: -1}"
         for (p in pictures) add("picture ${p.opacity} ${p.span.native()} ${p.left} ${p.top} ${p.width} ${p.file.file.path}")
         for (d in drawings) add("draw ${d.figure.ordinal} ${d.color} ${d.thickness} ${d.span.native()} " + d.points.joinToString(" ") { "${it.x} ${it.y}" })
@@ -497,6 +522,7 @@ data class Effects(
         if (sharpen != 0) put("sharpen", sharpen)
         if (hidden.isNotEmpty()) put("hidden", JSONArray(hidden.map {
             JSONObject().put("left", it.left).put("top", it.top).put("width", it.width).put("height", it.height).put("how", it.how.name.lowercase())
+                .apply { if (it.path.isNotEmpty()) put("path", JSONArray(it.path.flatMap { s -> listOf(s.us, s.x, s.y) })) }
         }))
         if (pictures.isNotEmpty()) put("pictures", JSONArray(pictures.map {
             JSONObject().put("file", it.file.toJson()).put("aspect", it.aspect).put("left", it.left).put("top", it.top).put("width", it.width).put("opacity", it.opacity).putSpan(it.span)
@@ -548,7 +574,12 @@ data class Effects(
                 optBoolean("deinterlaced"),
                 optJSONObject("grade")?.run { Grade(optInt("brightness"), optInt("contrast"), optInt("saturation"), optInt("warmth"), optJSONObject("lut")?.toFile()) } ?: Grade.NONE,
                 optInt("denoise"), optInt("sharpen"),
-                list("hidden") { Area(getDouble("left"), getDouble("top"), getDouble("width"), getDouble("height"), enumOf("how")) },
+                list("hidden") {
+                    val steps = optJSONArray("path") ?: JSONArray()
+                    if (steps.length() % 3 != 0) throw JSONException("bad path")
+                    Area(getDouble("left"), getDouble("top"), getDouble("width"), getDouble("height"), enumOf("how"),
+                        List(steps.length() / 3) { PathStep(steps.getLong(3 * it), steps.getDouble(3 * it + 1), steps.getDouble(3 * it + 2)) })
+                },
                 list("pictures") { Overlay(getJSONObject("file").toFile(), getDouble("aspect"), getDouble("left"), getDouble("top"), getDouble("width"), getInt("opacity"), span()) },
                 list("drawings") {
                     val numbers = getJSONArray("points")

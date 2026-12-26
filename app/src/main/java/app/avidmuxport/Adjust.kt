@@ -62,6 +62,9 @@ data class Adjusting(
 
 private val EditorState.segment: Segment get() = draft!!.timeline.run { segments[segmentAt(draft!!.frame)] }
 
+/** The time of the shown frame in its video: an area that follows something stands there where its path says. */
+private val EditorState.hereUs: Long get() = draft!!.timeline.sourceFrame(draft!!.frame).let { it.source.index.startUs(it.frame) }
+
 /** The size of the picture that the user chooses a part of. */
 private fun EditorState.wholeOf(what: Adjust): PictureSize = segment.run {
     when {
@@ -79,7 +82,7 @@ private fun EditorState.partOf(what: Adjust): Crop {
         Adjust.Crop -> effects.crop ?: Crop.of(whole)
         Adjust.ZoomStart -> effects.zoom?.start.toCrop(whole)
         Adjust.ZoomEnd -> effects.zoom?.end.toCrop(whole)
-        Adjust.Area -> effects.hidden.getOrNull(adjusting!!.index)?.turned(effects)?.run { sharesToCrop(left, top, width, height, whole) } ?: Crop.of(whole)
+        Adjust.Area -> effects.hidden.getOrNull(adjusting!!.index)?.at(hereUs)?.turned(effects)?.run { sharesToCrop(left, top, width, height, whole) } ?: Crop.of(whole)
         Adjust.Picture -> effects.pictures.getOrNull(adjusting!!.index)?.run { sharesToCrop(left, top, width, heightIn(whole), whole) } ?: Crop.of(whole)
         Adjust.Draw -> Crop.of(whole)
     }
@@ -145,7 +148,7 @@ fun EditorViewModel.setPart(part: Crop) {
         val e = segment.effects
         e.copy(hidden = e.hidden.mapIndexed { i, a ->
             if (i != how.index) a
-            else Area(part.left.toDouble() / whole.width, part.top.toDouble() / whole.height, part.width.toDouble() / whole.width, part.height.toDouble() / whole.height, a.how).unturned(e)
+            else a.placed(s.hereUs, Area(part.left.toDouble() / whole.width, part.top.toDouble() / whole.height, part.width.toDouble() / whole.width, part.height.toDouble() / whole.height, a.how).unturned(e))
         })
     } else if (how.what == Adjust.Picture) changeEffects(frames, only) { segment ->
         val e = segment.effects

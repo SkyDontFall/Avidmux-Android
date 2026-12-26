@@ -119,6 +119,35 @@ Sans, also when it names another font. Letters that Noto Sans does not have (Chi
 long lines break only at spaces. Subtitle files count their times as an added subtitle track does. Playing does not show text yet; the
 app says so.
 
+## F7: an area that follows something (milestone 12)
+
+**Code:** our own MOSSE correlation filter (Bolme and others, 2010) in `engine/src/main/cpp/follow.cpp`, on libavutil's Fourier
+transform (`av_tx`); no new library. It works on a copy of each frame of at most 640 pixels, on a 64×64 patch of 1.5 times the area. The
+filter learns from eight slightly turned and scaled copies of the first patch, and then from each frame with a share of 0.125. Its sureness
+is the peak-to-sidelobe ratio (PSR); below 7, or when the middle leaves the picture, the object is lost: the path stops at the frame before.
+
+Desktop, 26 December 2026: `follow_test` writes its own lossless clip (640×360, 90 frames), in which a square with a pattern moves on a
+curve over a background with a pattern of its own.
+
+| What | Check | Result |
+|---|---|---|
+| In the open, from frame 5 to the end | The middle of the area in every frame, against the square's calculated middle; at most 3 pixels | at most 0.96 pixels; 1.58 ms for each frame |
+| Behind a gray wall from frame 64 | Lost there (not before the square reaches the wall), no steps after it, right in each frame before | lost in frame 64; at most 1.04 pixels before |
+| The path in the picture | A filled area at each time stands where its last step says, also near the edge | as calculated |
+
+`effects_test` (124 clips) still passes, and so do the unit tests `areaThatFollows` (the path as the engine reads it, in the project
+file, and where the area stands at each time, as in C++) and `areaFollowsSomething` (the buttons, on a real clip).
+
+How it is used: each hidden area has "Follow from here". It follows from the shown frame to the end of the segment, and the message says
+"The area follows it to the end of the part." or "Lost it at …". Where the user moves the area at a frame, its whole path moves with it.
+"Stop following" lets it stand still where it is at the shown frame.
+
+Decisions: the area keeps its size; MOSSE follows only the place. After the object is lost, the area stays where it was last seen; it
+never guesses on. Steps before the shown frame stay, so that the user can follow again from where it was lost. Playing does not show hidden
+areas, as before.
+
+Not yet tested on a phone.
+
 ## All phone tests
 
 (P) `testclips/phone_tests.py`, 26 December 2026, on the third test phone (Android 16), on `1221cc0` with nothing uncommitted: all

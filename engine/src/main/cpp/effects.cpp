@@ -13,6 +13,16 @@ Effects::Zoom::Part Effects::Zoom::at(int64_t time) const {
     return {between(start.left, end.left), between(start.top, end.top), between(start.size, end.size)};
 }
 
+Effects::Area Effects::Area::at(int64_t time) const {
+    if (path.empty()) return *this;
+    auto step = std::upper_bound(path.begin(), path.end(), time, [](int64_t t, const Step& s) { return t < s.time; });
+    if (step != path.begin()) --step;
+    Area moved = *this;
+    moved.left = std::clamp(step->x - width / 2, 0., 1 - width), moved.top = std::clamp(step->y - height / 2, 0., 1 - height);
+    moved.path.clear();
+    return moved;
+}
+
 /** The rest of the line without the space in front, such as the path of a file, which may have spaces. */
 static std::string rest(std::istringstream& in) {
     std::string s;
@@ -78,7 +88,17 @@ Effects Effects::parse(const std::string& text) {
             d.kind = static_cast<Drawing::Kind>(kind);
             e.drawings.push_back(std::move(d));
         }
-        else if (name == "text") {
+        else if (name == "path") {
+            // path AREA TIME X Y TIME X Y ...: for the hidden area of that number, which comes before.
+            size_t index = 0;
+            in >> index;
+            std::vector<Area::Step> steps;
+            for (Area::Step st; in >> st.time >> st.x >> st.y;) steps.push_back(st);
+            if (in.eof() && !in.bad()) in.clear();
+            const bool ordered = std::is_sorted(steps.begin(), steps.end(), [](const Area::Step& a, const Area::Step& b) { return a.time < b.time; });
+            if (in.fail() || index >= e.hidden.size() || steps.empty() || !ordered) throw Error("This path cannot be read: " + line.substr(0, 60));
+            e.hidden[index].path = std::move(steps);
+        } else if (name == "text") {
             Text t;
             int edge = -1;
             in >> t.align >> t.x >> t.y >> t.size >> t.color >> edge >> t.span.from >> t.span.to;

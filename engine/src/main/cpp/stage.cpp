@@ -329,7 +329,9 @@ Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects
         if (!(p.size >= 0.01 && p.left >= 0 && p.top >= 0 && p.left + p.size <= 1.0001 && p.top + p.size <= 1.0001)) throw Error("The zoom is not valid.");
     if (effects.denoise < 0 || effects.denoise > 100 || effects.sharpen < 0 || effects.sharpen > 100) throw Error("Denoise and sharpen go from 0 to 100.");
     for (const auto& a : effects.hidden)
-        if (!(a.left >= -1 && a.top >= -1 && a.left + a.width <= 2 && a.top + a.height <= 2)) throw Error("An area to hide is not valid.");
+        if (!(a.left >= -1 && a.top >= -1 && a.left + a.width <= 2 && a.top + a.height <= 2) ||
+            std::any_of(a.path.begin(), a.path.end(), [](const Effects::Area::Step& st) { return !(std::abs(st.x - 0.5) <= 1.5 && std::abs(st.y - 0.5) <= 1.5); }))
+            throw Error("An area to hide is not valid.");
     for (const auto& d : effects.drawings)
         for (const auto& [x, y] : d.points)
             if (!(std::abs(x) <= 10 && std::abs(y) <= 10)) throw Error("A drawing is not valid.");
@@ -346,7 +348,11 @@ FramePtr Stage::get(int n) {
     FramePtr f = upright(effects_.denoise ? denoised(n) : plain(n));
     if (!effects_.hidden.empty() || look_) {
         f = own(std::move(f));
-        if (!effects_.hidden.empty()) hideAreas(f.get(), effects_.hidden, effects_.turn, effects_.mirrored, effects_.flipped);
+        if (!effects_.hidden.empty()) {
+            std::vector<Effects::Area> now;
+            for (const auto& area : effects_.hidden) now.push_back(area.at(time));
+            hideAreas(f.get(), now, effects_.turn, effects_.mirrored, effects_.flipped);
+        }
         if (look_) look_->apply(f.get());
     }
     f = fitted(std::move(f), time);

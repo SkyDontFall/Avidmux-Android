@@ -51,6 +51,7 @@ import app.avidmuxport.engine.changed
 import app.avidmuxport.engine.chapterMarkers
 import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.findBorders
+import app.avidmuxport.engine.follow
 import app.avidmuxport.engine.findScenes
 import app.avidmuxport.engine.Scenes
 import app.avidmuxport.engine.whole
@@ -704,6 +705,53 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 _state.update { it.copy(searching = null) }
             }
+        }
+    }
+
+    /**
+     * Lets hidden area [index] of [segment] follow what it covers now, from the shown frame to the end of the segment (F7). Where the
+     * tracker is no longer sure, the path stops and the message says so: the area then stays where it was last seen.
+     */
+    fun followArea(index: Int, segment: Segment, frames: IntRange, only: Footage?) {
+        pause()
+        val draft = state.value.draft ?: return
+        if (searchJob?.isActive == true) return
+        val source = segment.source as? VideoSource ?: return
+        val here = draft.timeline.sourceFrame(draft.frame).takeIf { it.source == source && it.frame in segment.frames }?.frame ?: return
+        val old = segment.effects.hidden.getOrNull(index) ?: return
+        val hereUs = source.index.startUs(here)
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, searchingFor = "Following the area…", message = null) }
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    source.follow(here..segment.frames.last, old.at(hereUs)) { part ->
+                        _state.update { it.copy(searching = part.toFloat()) }
+                        isActive
+                    }
+                }
+                val now = old.copy(path = old.path.filter { it.us < hereUs } + found.path)
+                changeEffects(frames, only) { s ->
+                    if (s.source != source) s.effects else s.effects.copy(hidden = s.effects.hidden.mapIndexed { j, a -> if (j == index && a == old) now else a })
+                }
+                // Said as a time of the edit, where the user sees it.
+                val lost = found.lostUs?.let { us -> draft.timeline.run { startUs(frameOf(segmentAt(draft.frame), source.index.frameAt(us))) } }
+                _state.update { it.copy(message = if (lost == null) "The area follows it to the end of the part." else "Lost it at ${formatTime(lost)}. From there the area stays where it was last seen.") }
+            } catch (e: EngineException) {
+                _state.update { it.copy(message = e.message) }
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
+    /** Hidden area [index] stands still again, where it is at the shown frame. */
+    fun stopFollowing(index: Int, segment: Segment, frames: IntRange, only: Footage?) {
+        val draft = state.value.draft ?: return
+        val old = segment.effects.hidden.getOrNull(index) ?: return
+        val here = draft.timeline.sourceFrame(draft.frame)
+        val still = old.at(if (here.source == segment.source) segment.source.index.startUs(here.frame) else 0)
+        changeEffects(frames, only) { s ->
+            if (s.source != segment.source) s.effects else s.effects.copy(hidden = s.effects.hidden.mapIndexed { j, a -> if (j == index && a == old) still.copy(how = a.how) else a })
         }
     }
 

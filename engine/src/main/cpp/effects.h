@@ -31,6 +31,18 @@ struct Effects {
         double left = 0, top = 0, width = 0, height = 0;
         /** Blurred, in large squares of one color, or filled from its edges, which suits logos. */
         enum class How { Blur, Pixelate, Fill } how = How::Blur;
+        /**
+         * Where its middle is at times of the source, if it follows something that moves: in shares, in the order of the times.
+         * Between them it stays where it was last; before the first and after the last, it stays there.
+         */
+        struct Step {
+            int64_t time;
+            double x, y;
+            bool operator==(const Step&) const = default;
+        };
+        std::vector<Step> path;
+        /** Where it is at this time. */
+        Area at(int64_t time) const;
         bool operator==(const Area&) const = default;
     };
     std::vector<Area> hidden;

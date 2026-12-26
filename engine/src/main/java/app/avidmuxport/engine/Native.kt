@@ -40,6 +40,8 @@ internal object Native {
     external fun useFont(data: ByteArray)
 
     external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
+    /** The time where the object was lost or -1, then the time and middle of the area in each frame from [first] on. */
+    external fun followArea(source: Long, first: Int, last: Int, left: Double, top: Double, width: Double, height: Double, progress: Progress?): DoubleArray
     external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
 

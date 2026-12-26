@@ -26,6 +26,7 @@
 #include "remux.h"
 #include "render.h"
 #include "images.h"
+#include "follow.h"
 #include "looks.h"
 #include "text.h"
 #include "stage.h"
@@ -457,6 +458,19 @@ JNI(jintArray, pictureSize)(JNIEnv* env, jobject, jstring path) {
     return guard(env, [&] {
         const FramePtr f = readPicture(textOf(env, path));
         return toInts(env, std::vector<int>{f->width, f->height});
+    });
+}
+/** Where the area goes from frame first on: the time where the object was lost or -1, then the time and middle of each frame. */
+JNI(jdoubleArray, followArea)(JNIEnv* env, jobject, jlong source, jint first, jint last, jdouble left, jdouble top, jdouble width, jdouble height, jobject progress) {
+    return guard(env, [&] {
+        const Source& s = *sourceAt(source);
+        const auto timeOf = [&](int n) { return double(av_rescale_q(s.frame(n).pts - s.frame(0).pts, s.video()->time_base, {1, 1000000})); };
+        const Followed f = follow(s, first, last, {left, top, width, height}, progressFrom(env, progress));
+        std::vector<double> out{f.lost < 0 ? -1. : timeOf(f.lost)};
+        for (size_t i = 0; i < f.middles.size(); i++) out.insert(out.end(), {timeOf(first + int(i)), f.middles[i].first, f.middles[i].second});
+        jdoubleArray array = env->NewDoubleArray(jsize(out.size()));
+        env->SetDoubleArrayRegion(array, 0, jsize(out.size()), out.data());
+        return array;
     });
 }
 JNI(void, useFont)(JNIEnv* env, jobject, jbyteArray data) {

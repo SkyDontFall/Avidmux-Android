@@ -125,6 +125,32 @@ class EffectsTest {
         assertThrows(IllegalArgumentException::class.java) { Burn(track = 0, size = 10) }
     }
 
+    /** An area that follows something (F7) stands where its last step says, as Area::at() in C++, and moves with its whole path. */
+    @Test
+    fun areaThatFollows() {
+        val path = listOf(PathStep(0, 0.5, 0.5), PathStep(40_000, 0.6, 0.45), PathStep(80_000, 0.95, 0.5))
+        val area = Area(0.4, 0.4, 0.2, 0.2, Hiding.Pixelate, path)
+        assertEquals(Area(0.4, 0.4, 0.2, 0.2, Hiding.Pixelate), area.at(-5))
+        assertEquals(Area(0.4, 0.4, 0.2, 0.2, Hiding.Pixelate), area.at(39_999))
+        assertEquals(0.5, area.at(40_000).left, 1e-9)
+        assertEquals(0.35, area.at(40_000).top, 1e-9)
+        // Near the edge it stays in the picture.
+        assertEquals(0.8, area.at(1_000_000).left, 1e-9)
+        // Put 0.1 further right at 40 ms: all steps move.
+        val moved = area.placed(40_000, Area(0.6, 0.35, 0.2, 0.2))
+        assertEquals(listOf(0.6, 0.7, 1.05), moved.path.map { Math.round(it.x * 100) / 100.0 })
+        assertEquals(Hiding.Pixelate, moved.how)
+        assertEquals(Area(0.1, 0.1, 0.3, 0.3), Area(0.1, 0.1, 0.3, 0.3).placed(5, Area(0.1, 0.1, 0.3, 0.3)))
+        val e = Effects(hidden = listOf(Area(0.1, 0.1, 0.1, 0.1), area))
+        assertEquals(
+            listOf("hide 0 0.1 0.1 0.1 0.1", "hide 1 0.4 0.4 0.2 0.2", "path 1 0 0.5 0.5 40000 0.6 0.45 80000 0.95 0.5"),
+            e.toNative().lines(),
+        )
+        assertEquals(e, Effects.fromJson(e.toJson()))
+        assertThrows(IllegalArgumentException::class.java) { Area(0.4, 0.4, 0.2, 0.2, path = path.reversed()) }
+        assertThrows(IllegalArgumentException::class.java) { Area(0.4, 0.4, 0.2, 0.2, path = listOf(PathStep(0, 2.5, 0.5))) }
+    }
+
     /** The colors as one matrix, for playing: what C++ calculates for each sample, before it keeps them within 0 and 1. */
     @Test
     fun colorsAsOneMatrix() {

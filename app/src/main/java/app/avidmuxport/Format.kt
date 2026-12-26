@@ -31,6 +31,10 @@ fun decibels(db: Double): String =
 /** Such as 48, 44.1 or -6.5. */
 fun plain(number: Double): String = if (number % 1 == 0.0) number.toInt().toString() else number.toString()
 
+/** Such as "MP4, TS or FLV". */
+fun listOfNames(names: List<String>, last: String): String =
+    if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString() + " $last " + names.last()
+
 /** Such as "44.1 kHz". */
 fun kilohertz(rate: Int): String = "${plain(rate / 1000.0)} kHz"
 
@@ -45,6 +49,27 @@ val SoundFormat.label: String
 fun codecLabel(codec: String): String = when {
     codec.startsWith("pcm_") -> "PCM"
     codec == "eac3" -> "E-AC3"
+    codec == "h264" -> "H.264"
+    codec == "mpeg1video" || codec == "mpeg2video" -> "MPEG-${codec[4]}"
+    codec == "mpeg4" -> "MPEG-4"
+    codec == "mjpeg" -> "Motion JPEG"
+    codec == "prores" -> "ProRes"
     codec == "opus" || codec == "vorbis" -> codec.replaceFirstChar { it.uppercase() }
     else -> codec.uppercase()
+}
+
+/** Leaves room for an ending, a frame number and what Android adds to a name that is taken, as names have up to 255 bytes. */
+private const val MAX_NAME_BYTES = 200
+
+/** This text as the name of a file. Android itself would replace the same characters and shorten the name, but not say so. */
+fun fileName(text: String): String {
+    val name = StringBuilder()
+    var bytes = 0
+    for (c in text.codePoints()) {
+        val free = if (c < 32 || c == 127 || c < 128 && c.toChar() in "\"*/:<>?\\|" || name.isEmpty() && c == '.'.code) '_'.code else c
+        bytes += String(Character.toChars(free)).toByteArray().size
+        if (bytes > MAX_NAME_BYTES) break
+        name.appendCodePoint(free)
+    }
+    return name.toString()
 }

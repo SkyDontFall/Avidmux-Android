@@ -1,225 +1,325 @@
-# Task: Phase 3, audio
+# Task: Phase 4, formats and encoder settings
 
-Give the Android video editor in this folder control over its audio tracks: which ones an export holds, what
-is done to them and how they are saved. The app follows Avidemux's copy-or-re-encode model. It is a new app,
-not a code port.
+Give the Android video editor in this folder a bigger picture and a better timeline, more file formats, control over the
+encoder and, if it brings something, decoding in hardware. Its release is the first with a signed shipping APK. The app
+follows Avidemux's copy-or-re-encode model. It is a new app, not a code port.
 
-Build only what this file asks for. `ROADMAP.md` shows what comes later. Earlier briefs are in git history:
-Phase 2 is `git show f9474a6:BUILD_PROMPT.md`, Phase 1 is `git show 99189a0:BUILD_PROMPT.md`.
+Build only what this file asks for. `ROADMAP.md` shows what comes later. Earlier briefs are in git history: Phase 3 is
+`git show f7c7edd:BUILD_PROMPT.md`, Phase 2 `git show f9474a6:BUILD_PROMPT.md`,
+Phase 1 `git show 99189a0:BUILD_PROMPT.md`.
+
+The phase has four parts, A to D, built in this order. Each leaves a working app, but none is released on its own. After
+Part A, ask the user which of the others they want now. If some move to a later phase, this file then ends with the
+parts that are built, and both checks run on those.
 
 ## What exists already: keep it working
 
 | Feature | Rule that must not change |
 |---|---|
 | Lossless export | Clean cuts only. Cuts that would move are shown first. Video packets are copied unchanged |
-| Joins without re-encoding | Different parameter sets go in-band, with a warning. MP4 tags are `avc1`/`hev1`; Android does not read `avc3` |
-| Frame-exact export | Exactly the chosen frames. Original sound kept if possible, else AAC with the reason |
-| Timeline, undo, projects, session recovery | An edit reopens exactly as it was, including projects saved by version 0.2.2 |
-| Frame grabs, black-frame search, background export | Unchanged. Nothing half-finished is left behind |
+| Frame-exact export | Exactly the chosen frames. Original sound kept if possible, else converted with the reason |
+| Joins without re-encoding | Different parameter sets go in-band, with a warning. MP4 tags are `avc1`/`hev1` |
+| Audio tracks, saving only the sound | Copied within 50 ms, converted within 5 ms. Nothing is converted without showing it |
+| Timeline, undo, projects, session recovery | An edit reopens exactly as it was, including projects of 0.2.2 and 0.3.0 |
+| Playing the edit | `EditPlayer` wraps Media3's sound output (`StopAfterPlay`). Keep that; `PlayTest.veryShortSoundStartsEveryTime` checks it |
+| Frame grabs, black-frame search, background export | Unchanged. Nothing half-finished is left behind, no finished file is ever deleted |
 
-All earlier tests must still pass at the end of every milestone. An edit whose audio settings were never
-touched must export as it does today: same tracks, same copied packets, same choices offered.
-
-How the engine handles sound now:
-
-- `SoundCopy` copies packets, lines each segment up with its picture again and writes every track of the
-  source. All sources must have the same tracks.
-- `AudioReader` decodes one track of a segment to float samples from its first frame on, with gaps as silence.
-- `reencode.cpp` encodes one AAC track per track of the main video. A clip with fewer tracks supplies its last
-  one; a clip without sound is silent. Formats with more than 6 channels become stereo.
-- `Edit.sound` is one choice for all tracks, and applies only when the picture is re-encoded.
-- `joinProblem` refuses a lossless join for any audio difference, even if the pictures fit together.
+All earlier tests must still pass at the end of every milestone. Change a test only where this file changes the rule it
+checks, and say so in the commit. An export whose new settings were never touched gives the same file as in 0.3.0,
+except for the place (B7).
 
 Places that will go wrong unless they are changed:
 
-- `History.edit` and `History.look` compare timelines only, so a change to audio settings would get no undo step.
-  `EditorState.hasUnsavedEdits` would miss it as well.
-- Videos are closed when no segment, undo step or clipboard needs them. Added audio files need the same care.
-- `Source` requires a video track, so it cannot open an audio file.
-- `ExportManager.cleanUp` looks for unfinished files among videos and pictures only.
+- **The end marker is inclusive everywhere:** `Draft.marked` is an `IntRange` that may not be empty, and
+  `markedSegments`, `deleteMarked`, `keepMarked`, `insertAt`, `Project` (`markers {first, last}`), `drawTimeline`, the
+  texts of `ExportSheet`, "Go to… End marker" and the tests count on it.
+- **Undo looks only at the timeline and the sound** (`Draft.sameEdit`). Named markers and subtitles would get no undo
+  step, and `EditorState.hasUnsavedEdits` would miss them.
+- **`Notice` and `ExportStatus` are part of the controls column,** so each message makes the video smaller.
+- **`ExportManager.cleanUp` trusts that Android lists only this app's files.** With permission to read videos, the list
+  can hold unfinished files of other apps. It must ask for its own files only.
+- **`VideoLoader` calls a video "temporary" if Android gives no lasting permission for its address.** For videos opened
+  with the permission to read media that is wrong.
+- **Android removes the place from media** that an app reads through the media library, unless it asks for one more
+  permission. Check this for videos. This app does not ask for that permission, so it must not say that it keeps a place
+  that Android has removed.
+- **The numbers of `Container`, `SoundContainer` and the native enum** depend on each other and on their order. A new
+  container shifts them.
+- **The encoder loop expects frames without reordering:** `reencode.cpp` checks for rising times and sets `dts = pts`.
+  x264, x265 and SVT-AV1 reorder frames. `openTagger` knows only H.264 and HEVC.
+- **Color tags come from the first decoded picture** (`openVideo`), not from the file.
+- **`Source` needs a video stream it can index:** real timestamps, and either a byte position or a time to seek to. FLV,
+  ASF and MPEG-PS differ in this. A series of images is not one file at all, but the engine takes one file descriptor
+  for each source.
+- **Previews share one thread** (`Stills`). Small pictures made there would slow down stepping.
+- **`phone_tests.py`, `push.sh` and `shipping_tests.py` name the package of the test copy, `app.reelseam.check`.** The code
+  packages stay `app.avidmuxport`.
 
-## Features to build
+## Shipping APK
 
-### 1. Audio settings as part of the edit
+This belongs to the phase as a whole and cannot be moved to a later one. The add-ons of Phases 8 and 9 need the same
+key.
 
-- An edit gets an ordered list of output tracks. Each has a source, a language, a default flag and its
-  processing (sections 3 and 4). The source is a track number of the videos on the timeline, or an added file.
-- The settings belong to `Draft`. Undo, redo, reset, session recovery and projects cover them.
-- All changes are pure functions with unit tests, like the timeline operations.
-- Until the user changes something, the list follows the main video's tracks.
-- Raise the project version to 2. Version 1 files still open, with untouched audio settings.
+- **One app, with or without the parts for debugging** (decided by the user on 24 December 2026, instead of two apps). The
+  shipping and the debug APK have the same ID, name, version and key. Each can replace the other, and the app keeps its
+  data and its signature.
+- **The ID is `app.reelseam`** (decided by the user on 24 December 2026, after the name chosen for the app). Android takes
+  it for a new app, so it does not update 0.3.0 and does not get its data. To move an edit, save it as a project in 0.3.0
+  and open it in the new app. The README says this. No proof of a change of key is needed, as no earlier version has
+  this ID.
+- **Phone tests use a copy** with the ID `app.reelseam.check`, a name of its own and an icon in another color, so they never
+  touch the installed app, its signature or the user's edit.
+- **The key.** The user makes it with a command that this project gives them, types the passwords themselves, and keeps
+  key and passwords with a backup outside the project. No key, password or path of it goes into Git, into a log or into
+  a chat.
+- **R8 is used** for the shipping APK, to remove and shrink code: 15 MB instead of 42 MB. Names are not shortened, as the
+  code is public and crash reports stay readable. The debug APK stays without R8. Keep what only native code uses.
+- **One script** (`tools/release.py`) builds both APKs from a clean commit, signs both with `apksigner`, which asks for the
+  password itself, checks that certificate, version and ID are the same and that only the debug APK can be debugged, and
+  puts both into `dist/`. It can also sign with a throwaway key, for tests.
+- **Tests of the shipping APK** (`testclips/shipping_tests.py`) use it on the phone like a person, through the screen:
+  start, open a clip, mark, delete, undo, export copied and exact, save the sound and a frame, save and reopen a project,
+  and find the edit again after Android stopped the app. The exports are checked on the desktop, frame by frame. They run
+  on a copy with an ID of its own, so that the user's edit is not touched, and prove that the signed APK holds the same
+  code, byte for byte. Its native libraries are those of the debug APK, which the other phone tests cover.
 
-### 2. Choosing tracks
+**Done when** the APK signed with the user's key is on the test phone and has passed these tests, the debug APK replaces
+it and the other way round without losing the edit, and a project saved in 0.3.0 opens in it.
 
-- An audio screen or sheet lists the tracks with codec, channels, sample rate and language.
-- Keep, remove, reorder and duplicate tracks. With no tracks left, the export has no sound; say so.
-- Set the language from a searchable list, and choose the default track. MP4 needs three-letter ISO 639-2
-  codes. Unknown stays "undetermined".
-- If a clip lacks a track, keep today's rule and show which of its tracks is used, or that it will be silent.
+## Part A: screen and timeline
 
-### 3. Added audio files
+**A1. Markers at points in time,** as in Avidemux. This replaces the rule of Phase 1.
 
-- Add one or several files: MP3, AAC, M4A, FLAC, WAV, OGG/Opus, AC3 and MKA, or the audio of another video.
-- An added file starts at the beginning of the **edited** video and runs on across cuts. Editing the timeline
-  does not cut it. Say so in the interface. What is missing at the end is silence; what is too long is cut off.
-- When only the marked part is exported, the file's matching part is used.
-- Index audio files by their real packet timestamps. Never seek by an estimated bitrate; variable-bitrate MP3
-  would drift. Respect encoder delay and padding where the file states them.
-- Projects refer to added files by URI, name, size and exact length. Missing or changed files have to be
-  located, as for videos. Take lasting read permission, or say that it is temporary.
+- The marked part goes from the start marker up to the end marker. The frame at the end marker is not part of it.
+- Position and markers are thin lines, without a box as wide as a frame. "Set start" and "Set end" put the marker where
+  the position line is, also when the two then swap places. On the last frame, "Set end" marks up to the end of the
+  video. After playing to the end, the position line is there too (the user, 26 December 2026).
+- Both markers at the same place mark nothing. Everything that needs a marked part is then switched off, and exports
+  offer the whole edit.
+- "Go to…", the "Marked" text, cut, copy, delete, "Keep only the marked part" and exports of the marked part follow the
+  new rule.
+- Projects get version 3. Those of version 1 and 2 open with the same frames marked.
 
-### 4. Processing per track
+**A2. Named markers.** Any number of points with a name, listed in "Go to…", where they can be jumped to, renamed and
+removed. They stay with their frame when the edit is cut or parts are moved, and go away with a deleted frame. They are
+undo steps, count as unsaved changes and are saved in the project.
 
-- **Time shift** in milliseconds, positive for later. For a video's own track, shift the sound against its
-  picture in the *source*: at each cut, read the sound from the shifted source position, so that nothing from
-  a removed part is heard. An added file is shifted on the edited timeline.
-- **Gain** from -30 to +30 dB.
-- **Normalize:** find the highest peak of the exported part, then set the gain so that it reaches -1 dBFS.
-  Show progress, the measured peak and the resulting gain, and allow cancel. Measure again when the edit has
-  changed. Silence is left alone.
-- **Resample** to 32, 44.1, 48 or 96 kHz.
-- **Channels:** mono, stereo and 5.1. Downmixing uses the standard coefficients and must not clip.
-  Remapping chooses an input channel, or silence, for each output channel.
-- Order: decode, remap or mix, resample, gain, encode. If samples were clipped, say so after the export.
+**A3. Fewer rows.** Time jumps move into "Go to…", the zoom buttons into "More", audio becomes an icon, and the marked
+part is shown beside the current time. "Show all controls", off by default, brings the full rows back.
 
-A shift alone does not need decoding. Copy the packets if the container can hold the result, with the 50 ms
-rule below. Gain, normalize, resample and channel changes require decoding; the interface must say so.
+**A4. "Go to…" as a panel** with the time jumps and everything the list has today. It covers only the controls, so the
+video stays visible, and stays open until the user closes it.
 
-### 5. Audio encoding, with the picture copied or re-encoded
+**A5. Messages.** No message makes the video smaller: they lie over the controls, never over the picture.
 
-- Choose per track: copy, or convert to AAC, AC3, FLAC or PCM. Then Opus and MP3, through libopus and LAME.
-- The choice works the same for lossless and frame-exact exports. A lossless export with a converted track
-  still copies the picture. Name it accurately: "picture copied, sound converted".
-- Copy is the default. If a track cannot be copied, give the reason and offer a conversion. Never convert
-  without showing it.
-- Bitrate for AAC, AC3, Opus and MP3, with a sensible default for the channel count. 16 or 24 bits for FLAC
-  and PCM. Offer only rates and channel counts the encoder accepts.
-- **Joins:** split `joinProblem` into picture and sound. If only the sound differs, allow the join
-  with the picture copied and the sound converted. If the pictures differ, refuse as before.
-- Offer a codec only in containers where it passes the test below. Start from this table, and correct it
-  after checking the FFmpeg version built and Android's own reader:
+- "Saved to…" goes away by itself after 6 seconds if it has nothing else to say. With a note, such as clipped sound, it
+  stays until the user closes it. So does a failed export.
+- "More" opens the last saved file, also after the message is gone.
+- The progress of an export, with its cancel button, is visible in landscape wherever the controls are scrolled to.
 
-| | AAC | AC3 | MP3 | Opus | FLAC | PCM |
-|---|---|---|---|---|---|---|
-| MP4 | yes | yes | yes | yes | yes | no |
-| MKV | yes | no | yes | yes | yes | yes |
+**A6. The picture:**
 
-  Corrected after the first phone test (bug 8).
+- Pinch to zoom, like a photo, on the normal screen and in full screen. One finger moves the zoomed picture. The zoom
+  stays until it is undone or reset. It changes only the view.
+- A handle below the video resizes it. It snaps to a few sizes and remembers the choice.
+- Full screen: only the video, turned where that helps, with the timeline at the bottom, which can be scrubbed and
+  pinched. A bar has play, frame steps, set start and set end, can be moved by a small handle and remembers its place. A
+  tap on the picture hides or shows the controls.
 
-- Many phones cannot decode AC3. If this one cannot, warn, but allow it.
+**A7. Waveform and small pictures** on the timeline. Each can be turned off.
 
-### 6. Saving only the audio
+- Made in the background, for the part on screen only, on a thread of their own. Opening a video, stepping and playing
+  do not get slower.
+- Kept in the cache folder, at most 64 MB together; what was not used for the longest time goes first. File names there
+  say nothing about the videos.
+- The waveform shows the track that is heard, after shift, gain and channel changes, as it will be exported.
+- The small pictures come from keyframes near their place and are a guide only. Zoomed in to a few frames, they show the
+  frames themselves (the user, 26 December 2026). The still picture stays the exact one.
 
-- Save one track of the edit, or of the marked part, as an audio file in `Music/AvidmuxPort`. The settings of
-  that track apply.
-- Copied without re-encoding where a file type fits: AAC to M4A, MP3 to MP3, AC3 and E-AC3 to their own files,
-  FLAC to FLAC, Opus and Vorbis to OGG, PCM to WAV. Anything else goes to MKA. A cut FLAC file needs a
-  correct length and no stale checksum in its header.
-- Converted: M4A, MP3, FLAC, WAV, Opus or AC3.
-- Runs in the background export with progress and cancel. Clean up unfinished files here too.
+**A8. Snapping.** While the user drags a marker or a segment, it snaps to cuts, markers, named markers and the position
+when it comes near, with a short vibration. So markers and segments can be dragged on the timeline, which is new. It can
+be turned off, and moves nothing that the user does not drag. A marker is dragged by a grip, a segment after a long press.
+A segment that is dropped inside another one splits it, and the app says so before the finger is lifted.
 
-### 7. Hearing the result
+**A9. The app's own media picker.**
 
-- Playing the edit uses the audio settings: chosen track, shift, gain, channels and added files. The user picks
-  which track to hear. Changes are heard without exporting.
-- Prefer one implementation: let the engine produce the samples for preview and export alike, and hand them to
-  ExoPlayer through a media source of our own. Try this early on the phone, before building the interface on it.
-- Preview sound stays within 50 ms of the picture, also after seeking and across cuts. If that cannot be
-  reached for some case, say so in the app and the README instead of hiding it.
-- If the phone cannot decode a track but the engine can, the preview should now have sound.
+- It shows the videos the app may see, newest first, with small pictures, length and name, and more than one can be
+  chosen. "From gallery" and "From files" stay.
+- Android asks when the user first opens the picker, not at the start: all, some (Android 14 and newer) or none. With
+  some, "Allow more videos" opens Android's selection again. Its dialog never appears without a tap. On Android 10 to 13
+  it is all or nothing, and that button is not shown.
+- The app checks the access each time it returns to the screen and stores nothing about it. If a video can no longer be
+  read, the user locates it, as today.
+- **Videos only.** Audio files need another permission, which has no limited form, and are added rarely. "From files" is
+  enough for them.
+- **Google Play, checked on 24 December 2026:** its
+  [rule](https://support.google.com/googleplay/android-developer/answer/14115180) allows this permission only if the
+  system's picker is not enough for the core of the app. It names gallery apps, not video editors, and asks for a
+  declaration in any case. So this app **probably does not qualify.** It is released on GitHub, where the rule does not
+  apply, so the picker is built. Keep it in one place, so that a version for Google Play can leave out the permission
+  and the button and lose nothing else.
+
+**A10. Small things.** The export settings have a name field, filled in with the original file's name; an existing file
+is never overwritten, and characters that Android does not allow are replaced where the user can see it. "About and
+licenses" says that Avidemux inspired this app, that none of its code is used, and links to https://avidemux.org.
+
+**Part A is done when:**
+
+- Every function of the 0.3.0 screen can still be reached, in portrait and landscape.
+- The picture is larger than in 0.3.0, or fills the width or height of the screen. A desktop test measures this for a
+  16:9 and a 9:16 video on 360 x 800 dp and 800 x 360 dp, with default settings, paused, no message, the same fixed
+  system bars and no cutout. The 0.3.0 sizes are measured before the work starts and stand in the test.
+- "Set start" at frame 4 and "Set end" at frame 6 mark frames 4 and 5, in either order and at every zoom.
+- Videos open with full, limited and no access. Taking the access away in Android's settings neither crashes the app nor
+  loses the edit.
+- The waveform shows the beeps of a test clip at their place, also after a cut and with a shifted track.
+
+## Part B: formats
+
+`docs/formats.md` holds the list: containers against video codecs with bit depth, and against audio codecs. Its three
+checks for outputs (FFmpeg, Android finds it, the phone plays it) decide what is offered. "Untested" is allowed only if
+the test phone lacks the hardware. The list counts phones, but does not name them.
+
+**B1. Inputs:** FLV, ASF (WMV), MPEG-PS (MPG, VOB) and MXF. Never guess times from a bitrate. If only some frames cannot
+be decoded, the preview says which, and the rest can still be edited. If there is no decoder at all, the file is refused
+when it is opened, with the codec's name. Never show another frame instead.
+
+**B2. Image sequences** of PNG, JPEG, WebP, BMP and TIFF. The user picks a folder; the app lists its numbered series,
+ordered by number, and shows missing numbers before adding one. The user sets the frame rate, 25 is filled in. The first
+image sets the size; others are fitted without cropping, and the app says so. Only a few images are open at a time.
+Exports always re-encode.
+
+**B3. Outputs:** MOV, FLV, TS, PS, and raw H.264 and HEVC. Raw streams are Annex B, video only, for other programs. They
+need only the check of frames and their order, the app says before the export what they lack, and they go to
+`Download/AvidmuxPort`. That folder needs the same care for unfinished files as the others.
+
+**B4. Rotation and aspect ratio without re-encoding,** set in the output file, only where the container can store it,
+with a warning that some players ignore it.
+
+**B5. Media information:** container, codecs, color, HDR data, tracks, chapters, and private data (B7).
+
+**B6. Chapters and subtitles.** Named markers can be saved as chapters in MP4, MOV and MKV, and chapters of an opened
+video become named markers. SRT and ASS files and text subtitles inside a video become a track that the viewer can turn
+off, where the container can store it. They follow the cuts. If ASS styles are lost, as in MP4, the app says so first.
+Picture subtitles are named and left out.
+
+**B7. Private data.** The export settings list what was found (place, date, title, comment and others) and let the user
+remove it. Look into tracks, data tracks and attached pictures too. **The place is left out by default, the rest is
+kept.** A video that is passed on should not show where its owner lives, and nobody notices that it does. The export
+settings show this line without a tap whenever there is a place, with a switch to keep it.
+
+**B8. GIF and animated WebP** of a short part, with size, frame rate, repeats and the expected size, and a suggested
+limit for the length. **Contact sheet:** one JPEG or PNG with exact frames in a grid, with columns, rows and, if wanted,
+times.
+
+**Part B is done when** every entry of `docs/formats.md` is offered with its checks passed, or marked "no" or "untested"
+with the reason.
+
+## Part C: encoder settings
+
+- **C1. Controls:** codec, bitrate or quality, keyframe interval, resolution. Defaults can be saved.
+- **C2. Encoders:** the phone's own, and in software x264, x265 (8 and 10 bits), SVT-AV1 and libvpx for VP9, if license
+  and version allow it when the part starts. AV1 and VP9 use the phone's encoder where it has one. H.264 stays 8-bit,
+  with today's warning. The others keep 10 bits and the color tags, tested with a 10-bit HDR clip. What an encoder
+  cannot keep is shown before the export.
+- **C3. How close the bitrate must be:** for at least 10 seconds of moving pictures, the average is within 10 % of the
+  chosen one in software and within 15 % with the phone's encoder. It may be lower if the picture needs less.
+- **C4. Two passes** for x264, x265 and VP9. Their files go to the cache folder, one name per export, and are deleted
+  when the export ends in any way and when the app starts.
+- **C5. Target file size.** The file is never larger than the target. Two passes in software are the exact way. With the
+  phone's encoder the first try aims 3 % below. If the result is too large, the app encodes again with a bitrate lowered
+  by what was too much, at most twice, and shows this. If that fails too, it deletes the file and says so. If the
+  picture would become too poor, it says so before and suggests a smaller resolution. **Measured on 24 December 2026,**
+  with 1080p clips of 3, 12 and 60 seconds: the phone's encoders are within 1.1 % at 4 and 12 Mbit/s, and HEVC also at
+  1 Mbit/s. H.264 makes at least about 0.035 bits for each pixel, 2 Mbit/s at 1080p, whatever it is asked for. The 3 %
+  stay. Below that limit, the app suggests HEVC, x264 or a smaller resolution.
+- **C6. Compare original and export** at the same frame, with a line to drag between them, zoomed together, as long as
+  both files can be read.
+- **C7. App size:** the FFmpeg libraries were 9.5 MB (stripped, uncompressed) before this phase. Measure each new
+  encoder. If all together pass 25 MB, the user decides. **Measured:** 24.5 MB with all four.
+
+**Part C is done when** each encoder offered passes the checks of Part B in its containers, and the file shows the
+chosen codec, resolution and keyframe interval.
+
+## Part D: hardware decoding for exports
+
+- **Measure first,** with whole exports: time, and battery use without the charger. If Hardware is neither faster nor
+  easier on the battery, leave it out, write down the numbers and stop here.
+- The user picks Hardware or Software in the export settings, and the choice is remembered. Software is the default.
+  Previews and frame grabs always use software.
+- Hardware is offered only if the phone decodes codec, profile, size and bit depth of every file in the edit and gives a
+  memory layout the app knows. Otherwise it is shown as unavailable, with the reason.
+- **Same result:** compared before encoding, in YUV, after bringing both to one layout. Number, order, times, visible
+  size and bit depth of the frames are identical. H.264, HEVC, VP9 and AV1: every sample is identical. MPEG-2 and MPEG-4
+  Part 2: in every frame, no sample differs by more than 4 of 255, and the average difference of each plane is at most
+  0.5. Color tags always come from the file.
+- **Self-check** before a hardware export: 24 frames from the first keyframe that is needed, and 24 from the keyframe
+  nearest to the middle of the part used, of each file. A difference makes Hardware unavailable for this decoder, codec
+  and bit depth until Android or the app is updated.
+- If hardware decoding fails or gives the wrong number of frames, stop, delete the unfinished file, explain, and offer
+  Software for this export only. Never switch silently. The log records codec, size, decoder and error.
+
+**Part D is done when,** for each codec and bit depth that the test phone decodes in hardware, both choices give the
+same result, a forced failure leaves no file and offers Software, and a forced difference is caught.
 
 ## Out of scope for this phase
 
-Compression (DRC), equalizer, tempo and pitch: they stay in the roadmap as later audio work. Also mixing several
-tracks into one, fades, volume curves, waveforms, recording, separate cuts for sound and picture, opening an
-audio file without a video, new video formats and encoder settings, video filters, batch work, smart cut,
-scripting, accounts, ads, analytics and network access. Text stays in English.
+Filters, cropping, DRC, equalizer, tempo and pitch, mixing tracks (Phase 5); layers, larger projects, batch work, smart
+cut, scripting, add-ons, accounts, ads, analytics and network access. Burned-in subtitles. Text stays in English.
 
-## Stack
+## Stack, architecture and license
 
-- **App:** Kotlin, Jetpack Compose, Material 3. Single activity, ViewModel + StateFlow. minSdk 29.
-- **Engine:** FFmpeg libraries through a small C/C++ JNI layer. Never run an ffmpeg binary.
-- **Playback only:** AndroidX Media3 ExoPlayer.
-- Storage Access Framework or the photo picker for input, MediaStore for output. Files reach native code as
-  file descriptors. Every input must be seekable.
-- FFmpeg comes only from `engine/ffmpeg/build.sh`: official source, pinned version, checked checksum,
-  arm64-v8a, 16 KB page alignment, `--enable-gpl --disable-nonfree`. Add the new demuxers, muxers, encoders,
-  parsers and filters to its lists, so their presence is checked.
-- Build LAME and libopus in the same script as static libraries, as dav1d is: pinned version, official source,
-  SHA-256. No FDK-AAC (its license conflicts with the GPL). No x264 or x265 yet.
-
-## Architecture
-
-- `engine/` has no UI code. `app/` holds the Compose UI.
-- Picture and sound are planned separately: each is copied or encoded. Avoid a separate exporter for each
-  combination. The copy and re-encode loops should drive the same per-track sound writers.
-- Shift, cuts and added files use one time mapping, shared by preview, normalizing and all exports.
-- Positions come from real timestamps and sample counts. Never add up rounded durations.
-- Process sound in blocks. Memory use must not grow with the length of the video.
-- Files stay open while the edit, the undo history, playback or an export needs them.
-
-## Rules for sound
-
-- **Copied:** packets unchanged. The error at any cut is under 50 ms and does not add up. With a shift, measure
-  against the shifted position. If a shift leaves a gap that players may skip, check on the phone; if sound and
-  picture drift apart there, require conversion and say why.
-- **Converted:** the content is within 5 ms of its exact place, encoder delay included. Segments join without
-  gaps or repeated samples.
-- Every track ends with the picture, within one packet.
-- Never silently convert, drop, downmix or resample. Show it before the export.
-
-## License
-
-The app is **GPL-3.0-or-later**. Check LAME (LGPL) and libopus (BSD) in the versions used, and add both to
-`NOTICE.md`, the license screen and its source links. Avidemux may be read as a reference. If any of its code is
-reused, first confirm that the file's license allows GPL-3, keep its copyright notices and say which files came
-from it.
+- **As before:** Kotlin, Jetpack Compose, Material 3, one activity, ViewModel and StateFlow, minSdk 29. FFmpeg through
+  the JNI layer in `engine/`, which has no user interface. Media3 only for playback. Files reach the engine as file
+  descriptors.
+- Settings that are not part of an edit (layout, snapping, defaults for exports) get one small store of their own. Edit
+  data belongs to `Draft`.
+- FFmpeg and its libraries come only from `engine/ffmpeg/build.sh`: official source, pinned version, checked checksum,
+  arm64-v8a, 16 KB pages, `--enable-gpl --disable-nonfree`. Add each new component to its lists, so its presence is
+  checked. When it changes, let it also write the checksums of itself and the patches into `BUILD_INFO.txt`, and let
+  `phone_tests.py` compare them, as `docs/phase-check.md` asks.
+- Memory use must not grow with the length of the video, the number of images or the zoom of the timeline. The list of
+  frames may: about 220 bytes for each frame. The user accepted this as a known limit on 26 December 2026.
+- The app is **GPL-3.0-or-later.** Check the license of each new library in the version used, and add it to `NOTICE.md`,
+  the license screen and its source links.
 
 ## Testing and definition of done
 
-- Unit tests for the audio settings: every operation, undo and redo, unsaved changes, time mapping with shifts
-  and marked parts, project version 2 and a version 1 file.
-- Extend `testclips/make.py`: an audio file for each input type, variable-bitrate MP3, a 5.1 clip with a
-  different tone per channel, a quiet and a nearly clipping clip, and tracks with languages. The existing
-  clips beep at every full second, which makes sync measurable.
-- Desktop tests for the same engine code, and instrumented tests on a real phone:
-  - The scenario that ends this phase: at least 20 segments from two videos and one shifted track, exported
-    with the picture copied and again re-encoded. Every beep is where it belongs.
-  - Picture copied, sound converted: video packet hashes match the source.
-  - Copied and shifted tracks have the source's packets.
-  - Each offered codec and container pair is exported, then decoded completely by FFmpeg. Android's
-    `MediaExtractor` finds the track, and the phone's decoder reads it if it has one.
-  - Gain, peak after normalizing, channel mapping and sample rate are measured in the output.
-  - Languages, default flag, track order and removed tracks are right in the output.
-  - Audio-only files open in Android's reader, have the right length and are cleaned up after a cancel.
-  - An added variable-bitrate MP3 is still in sync at the end of a video of at least 10 minutes.
-  - Preview: the samples given to the player match those of the export before encoding. Check sync by ear and
-    eye as well.
-- An emulator does not count for codecs. If no phone is connected, finish what you can, then say exactly which
-  tests were not run.
-- Write `docs/phase-3-checks.md` like `docs/phase-2-checks.md`, and add bugs you find to `BUGS.md`. Once fixed, their
-  write-ups move to `BUGS_FIXED.md`.
-- Deliver a debug APK as version 0.3.0, its path, and an updated README with known limitations.
-
-**Phase 3 is done when** audio stays in sync through a multi-segment export with a shifted track, and the phase check
-(milestone 11) has shown every other requirement of this file.
+- Unit tests for every change of the edit model, both project versions before, and undo. Desktop tests of the screen in
+  portrait and landscape, with turning in the middle.
+- `testclips/make.py` makes a clip for each new input, with the frame number in the picture and a beep each second.
+- On the phone: each offered output is written, found and played there; the picker with all three kinds of access; the
+  settings of each encoder.
+- Codecs need the real phone.
+- **Nothing in the project names the user's phone** by make or model: not files, commits, releases or test reports.
+  Android's version is enough.
+- Write `docs/phase-4-checks.md` like `docs/phase-3-checks.md`. Bugs go to `BUGS.md`, starting with number 20, and once
+  fixed to `BUGS_FIXED.md`.
+- Deliver version 0.4.0: both APKs, and a README with the known limits.
 
 ## Milestones (finish, verify and commit each before the next)
 
-1. FFmpeg build with the new components, LAME and libopus. All old tests pass with it.
-2. Audio settings in the edit model, undo, project version 2, with unit tests.
-3. Separate planning of picture and sound: track selection, languages, and AAC with the picture copied, including
-   joins where only the sound differs.
-4. Preview through the engine. Settle this before the interface depends on it.
-5. Time shift for copied and converted tracks, with the 20-segment sync test.
-6. Gain, normalize, resample, channel mixing and remapping.
-7. Added audio files, in preview, export and projects.
-8. The other codecs, and saving only the audio.
-9. Full test run on the phone, `docs/phase-3-checks.md`, README and APK.
-10. The design check in `docs/design-check.md`: question why things were done the way they were, and make the
-    improvements the user chooses.
-11. The phase check in `docs/phase-check.md`, the last step of every phase. It asks the user to connect the
-    phone when the desktop tests have passed. Only this check marks the phase as done in `ROADMAP.md`.
+1. Measure the picture of 0.3.0 with a desktop test that stays in the project.
+2. One app with and without the parts for debugging, R8, the release script with a throwaway key, and the tests of the
+   shipping APK. Ask the user to make the key; nothing else waits for it.
+3. A1 and A2: the marker rule, named markers, project version 3.
+4. A3, A4, A5 and A10: rows, "Go to…", messages, name field, Avidemux.
+5. A6: zoom, handle, full screen.
+6. A7 and A8: waveform, small pictures, dragging and snapping.
+7. A9: the media picker.
+8. Part A on the phone. **Ask the user which of Parts B, C and D they want now.** Mark the others as moved, here and in
+   `ROADMAP.md`.
+9. Part B: FFmpeg build and inputs (B1), then image sequences (B2).
+10. Part B: outputs, rotation and aspect ratio (B3, B4).
+11. Part B: information, private data, chapters and subtitles (B5 to B7).
+12. Part B: GIF, WebP and contact sheet (B8), and the complete table on the phone.
+13. Part C: measure the phone's encoder and the size of each new one, then the encoders and controls (C1 to C4, C7).
+14. Part C: target size and comparing (C5, C6).
+15. Part D: measure, then build it or leave it out.
+16. The phone tests that are due ("What to test" in `docs/phase-check.md`), `docs/phase-4-checks.md`, README, version 0.4.0.
+17. The design check in `docs/design-check.md`. It also takes up decisions 20 and 31, which wait for a measurement.
+18. The phase check in `docs/phase-check.md`, the last step of every phase, with both APKs. Only this check marks the
+    phase as done in `ROADMAP.md`. Then ask the user before pushing, merging and releasing.
 
-Report honestly. If something does not work on the phone, say so and show the error. Do not mark a feature done
-because it compiles.
+Report honestly. If something does not work on the phone, say so and show the error. Do not mark a feature done because
+it compiles.

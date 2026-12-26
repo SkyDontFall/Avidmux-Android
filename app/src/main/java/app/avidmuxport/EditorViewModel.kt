@@ -4,6 +4,7 @@ package app.avidmuxport
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
@@ -17,17 +18,26 @@ import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.History
+import app.avidmuxport.engine.Languages
 import app.avidmuxport.engine.Level
+import app.avidmuxport.engine.Look
+import app.avidmuxport.engine.Markers
+import app.avidmuxport.engine.NamedMarker
 import app.avidmuxport.engine.Project
 import app.avidmuxport.engine.ProjectSound
 import app.avidmuxport.engine.ProjectSource
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
+import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.SourceFrame
+import app.avidmuxport.engine.SubtitleFile
+import app.avidmuxport.engine.SubtitleTrack
+import app.avidmuxport.engine.SubtitlesFrom
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
 import app.avidmuxport.engine.changed
+import app.avidmuxport.engine.chapterMarkers
 import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
@@ -73,12 +83,17 @@ data class EditorState(
     val picture: Bitmap? = null,
     /** What [picture] shows; it trails the current frame while decoding. */
     val pictureFrame: SourceFrame? = null,
+    /** Why there is no [picture] of [pictureFrame], or null. */
+    val pictureProblem: String? = null,
     val playing: Boolean = false,
     /** Videos this phone cannot play. */
     val unplayable: Set<Footage> = emptySet(),
     /** Why playing is silent although the edit has sound, or null. */
     val soundProblem: String? = null,
+    /** Something that did not work, or that the user has to know. */
     val message: String? = null,
+    /** Something that worked and needs no answer. */
+    val done: String? = null,
     val export: ExportChoices = ExportChoices(),
     /** Where the edit is saved as a project, if it is. */
     val projectFile: ProjectFile? = null,
@@ -87,9 +102,19 @@ data class EditorState(
     val recents: List<Recent> = emptyList(),
     /** A file of the project being opened that the user has to locate. */
     val missing: MissingVideo? = null,
+    /** A subtitle file that the user has to help with. */
+    val unreadSubtitles: UnreadSubtitles? = null,
     /** Videos waiting for the user to say whether they may replace the current edit. */
     val received: List<Uri> = emptyList(),
+    /** An export beside its original, while the user looks at that. */
+    val comparison: Comparison? = null,
 ) {
+    /** All that this was made from must still be open. */
+    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let { isOpen(it.edit) } == true
+
+    /** Whether all of its videos are still open. */
+    fun isOpen(edit: Edit): Boolean = edit.segments.all { it.source in videos }
+
     val draft: Draft? get() = history?.present
 
     /** The video that sets size, colors and sound format of the result: the first one opened, while it is in use. */
@@ -101,7 +126,11 @@ data class EditorState(
     }
 
     val hasUnsavedEdits: Boolean
-        get() = draft?.sameEdit(saved) == false || draft?.marked != saved?.marked
+        get() = draft?.sameEdit(saved) == false || draft?.markers != saved?.markers
+
+    /** What exported files are called, without the ending: what the user typed, or the name of the original. */
+    val exportName: String?
+        get() = main?.let { export.name?.trim()?.ifEmpty { null } ?: fileName(it.name.substringBeforeLast('.')) }
 
     /** The audio tracks of the result. */
     val soundTracks: List<SoundTrack> get() = draft?.soundTracks(main!!.source).orEmpty()
@@ -110,11 +139,14 @@ data class EditorState(
     val heardNumber: Int get() = if (heard < soundTracks.size) heard else 0
 
     val playbackProblem: OpenVideo?
-        get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable }?.let { videos[it.source] }
+        get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable || it.source.info.isImages }?.let { videos[it.source] }
 }
 
-/** [problem] says what is wrong with it. */
-class MissingVideo(val name: String, val problem: String) {
+/** A subtitle file for this [video], of which only the user can tell which letters it has. */
+class UnreadSubtitles(val name: String, val bytes: ByteArray, val video: Footage)
+
+/** [problem] says what is wrong with it. A [series] is in a folder, not in a file. */
+class MissingVideo(val name: String, val problem: String, val series: ImageSeries?) {
     val answer = CompletableDeferred<Uri?>()
 }
 
@@ -126,6 +158,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProjectStore(app)
     private val log = (app as App).log
     private val stills = Stills()
+    /** Of its own, so that the editor keeps its decoders. */
+    private val comparedStills = Stills()
+    /** What the timeline shows beside the segments. */
+    val art = TimelineArt({ (app as App).artCache }, ::keyOf) { log.error("Drawing the timeline", it) }
     private val wantedFrame = Channel<SourceFrame>(Channel.CONFLATED)
     private var openJob: Job? = null
     private var searchJob: Job? = null
@@ -137,6 +173,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val exports = (app as App).exports
     val exportState: StateFlow<ExportState> = exports.state
+    val lastSaved: StateFlow<ExportState.Saved?> = exports.lastSaved
+
+    private val settingsStore = (app as App).settings
+    val settings: StateFlow<Settings> = settingsStore.settings
+    fun change(settings: (Settings) -> Settings) = settingsStore.change(settings)
 
     private val editPlayer = EditPlayer(app, object : EditPlayer.Listener {
         override fun uriOf(source: Footage): Uri = state.value.videos.getValue(source).uri
@@ -187,7 +228,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun replaceWith(uris: List<Uri>) = whileOpening {
         val project = try {
-            if (uris.size == 1) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
+            if (uris.size == 1 && ImageSeries.of(uris[0]) == null) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
         } catch (e: Exception) {
             log.error("Opening a file", e)
             return@whileOpening say(explain(e))
@@ -196,9 +237,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             openProject(project, ProjectFile(uris[0], loader.displayName(uris[0])), unsaved = false)
         } else {
             val parts = loadAll(uris)
-            if (parts.isNotEmpty()) startWith(Draft(Timeline.of(parts)))
+            if (parts.isNotEmpty()) startWith(asOpened(parts))
         }
     }
+
+    private fun asOpened(parts: List<Segment>) = Draft(Timeline.of(parts), named = parts.chapterMarkers())
 
     /** Shows this as a new edit. [origin] is what "reset" goes back to. */
     private fun startWith(
@@ -206,16 +249,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         _state.update {
             it.copy(
-                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, picture = null, pictureFrame = null,
+                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, picture = null, pictureFrame = null, pictureProblem = null,
             )
         }
         show(History(draft))
     }
 
-    fun append(uris: List<Uri>) = add(uris) { draft, parts -> draft.append(parts) }
+    fun append(uris: List<Uri>) = add(uris) { draft, parts -> draft.append(parts, parts.chapterMarkers()) }
 
     /** Puts files in front of the current frame. */
-    fun insert(uris: List<Uri>) = add(uris) { draft, parts -> draft.insert(parts) }
+    fun insert(uris: List<Uri>) = add(uris) { draft, parts -> draft.insert(parts, parts.chapterMarkers()) }
 
     private fun add(uris: List<Uri>, change: (Draft, List<Segment>) -> Draft) {
         if (uris.isNotEmpty()) whileOpening {
@@ -226,17 +269,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun say(message: String) = _state.update { it.copy(message = message) }
 
+    fun cannotView(saved: ExportState.Saved) = say("No app on this phone can open ${saved.place}.")
+
     /** Runs [work] with the progress bar shown, after any earlier opening has stopped. */
     private fun whileOpening(work: suspend () -> Unit) {
         pause()
         cancelSearch()
         cancelMeasuring()
+        endComparison()
         val before = openJob
         openJob = viewModelScope.launch {
             // It closes what it opened when it ends.
             before?.cancelAndJoin()
             exports.dismiss()
-            _state.update { it.copy(opening = 0f, message = null) }
+            _state.update { it.copy(opening = 0f, message = null, done = null) }
             try {
                 work()
             } finally {
@@ -304,10 +350,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(videos = it.videos - unused.map { v -> v.source }.toSet(), sounds = it.sounds - unusedSounds.map { v -> v.source }.toSet())
         }
         unused.forEach { close(it.source) }
-        unusedSounds.forEach { exports.closeWhenIdle(it.source) }
+        unusedSounds.forEach { close(it.source) }
     }
 
-    private fun close(source: VideoSource) = stills.release(source) { exports.closeWhenIdle(source) }
+    private fun close(source: VideoSource) = art.release(source) { stills.release(source) { comparedStills.release(source) { exports.closeWhenIdle(source) } } }
+    private fun close(source: SoundSource) = art.release(source) { exports.closeWhenIdle(source) }
+
+    /** What tells an open file from all others, or null if it is not open. */
+    private fun keyOf(file: AutoCloseable): String? = when (file) {
+        is VideoSource -> state.value.videos[file]?.run { "$uri $size ${source.index.count} ${source.index.durationUs}" }
+        is SoundSource -> state.value.sounds[file]?.run { "$uri $size ${source.durationUs}" }
+        else -> null
+    }
 
     // Projects
 
@@ -342,7 +396,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             log.error("Opening a project", e)
             return say("This project file is damaged.")
         }
-        startWith(draft, Draft(Timeline.of(sources.map { it.whole() })), draft.takeIf { !unsaved }, file, project.export)
+        startWith(draft, asOpened(sources.map { it.whole() }), draft.takeIf { !unsaved }, file, project.export)
         if (file != null) remember(Recent(file.uri, file.name, isProject = true))
     }
 
@@ -353,7 +407,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun <T> find(
         uri: String, name: String, kind: String, open: suspend (Uri) -> Opened<T>, difference: (Opened<T>) -> String?,
     ): Opened<T>? {
-        var place = Uri.parse(uri)
+        val before = uri.toUri()
+        var place = before
         var located = false
         while (true) {
             val problem = try {
@@ -366,7 +421,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 log.error("Opening a file of a project", e)
                 "${if (located) "That file" else name} could not be opened. ${explain(e)}"
             }
-            val question = MissingVideo(name, problem)
+            val question = MissingVideo(name, problem, ImageSeries.of(before))
             _state.update { it.copy(missing = question) }
             place = question.answer.await() ?: return null
             located = true
@@ -404,14 +459,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     val uris = project.sources.map { it.uri } + project.sounds.map { it.uri }
                     (videos.values + sounds.values).filter { it.temporary && it.uri.toString() in uris }.map { it.name }.distinct()
                 }
-                say(
-                    "Saved as $name." + if (temporary.isEmpty()) "" else " Android lets this app read " +
-                        temporary.joinToString() + " only for now, because another app shared it. When you open the project " +
-                        "later, you may have to locate it. To avoid that, open the file from your files instead.",
+                if (temporary.isEmpty()) _state.update { it.copy(done = "Saved as $name.") }
+                else say(
+                    "Saved as $name. Android lets this app read ${temporary.joinToString()} only for now, because another app shared it. " +
+                        "When you open the project later, you may have to locate it. To avoid that, open the file from your files instead.",
                 )
             } catch (e: Exception) {
                 log.error("Saving a project", e)
-                if (e is IOException || e is SecurityException || e is IllegalArgumentException)
+                if (e is EngineException) say(explain(e))
+                else if (e is IOException || e is SecurityException || e is IllegalArgumentException)
                     say("The project could not be saved there. Choose another place with \"Save project as\".")
                 else throw e
             }
@@ -422,7 +478,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Keeps the edit in a file, in case the app crashes or Android stops it. */
     private suspend fun keepSession() = state
-        .map { s -> if (s.lastSession != null || s.opening != null) null else s.copy(picture = null, pictureFrame = null, message = null) }
+        .map { s -> if (s.lastSession != null || s.opening != null) null else s.copy(picture = null, pictureFrame = null, pictureProblem = null, message = null, done = null) }
         .distinctUntilChanged()
         .collectLatest { s ->
             if (s?.draft == null) return@collectLatest
@@ -485,7 +541,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Hands the edit to the player as it is now. */
     private fun playNew() = state.value.run { editPlayer.show(draft!!.timeline, main!!.source, heardTrack) }
 
-    /** Changes the timeline or the sound. [operation] returns null if it is not possible. */
+    /** Changes the timeline, the sound or the named markers. [operation] returns null if it is not possible. */
     private fun edit(operation: (Draft) -> Draft?): Boolean {
         pause()
         val history = state.value.history ?: return false
@@ -537,7 +593,54 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Raises or lowers this track so that its highest peak in the marked part is just below the limit. */
+    // Subtitles
+
+    /** Null makes them follow the videos again. */
+    fun changeSubtitles(change: (List<SubtitleTrack>) -> List<SubtitleTrack>?) = edit { draft ->
+        draft.copy(subtitles = change(draft.subtitleTracks))
+    }
+
+    /** Adds this file to the video at the current frame. */
+    fun addSubtitles(uri: Uri) {
+        val video = state.value.draft?.run { timeline.sourceFrame(frame).source } ?: return
+        tryToAdd({ loader.displayName(uri) }) {
+            val (name, bytes) = loader.read(uri, SubtitleFile.MOST_BYTES)
+            val text = SubtitleFile.decode(bytes)
+            val file = SubtitleFile(name, text ?: SubtitleFile.decode(bytes, SubtitleFile.CODINGS.first().first))
+            withContext(Dispatchers.IO) { file.info }
+            if (text != null) add(file, video) else _state.update { it.copy(unreadSubtitles = UnreadSubtitles(name, bytes, video)) }
+        }
+    }
+
+    /** What the user chose for [EditorState.unreadSubtitles], or null not to add the file. */
+    fun answerCoding(coding: String?) {
+        val unread = state.value.unreadSubtitles ?: return
+        _state.update { it.copy(unreadSubtitles = null) }
+        if (coding != null) tryToAdd({ unread.name }) {
+            val file = SubtitleFile(unread.name, SubtitleFile.decode(unread.bytes, coding))
+            withContext(Dispatchers.IO) { file.info }
+            add(file, unread.video)
+        }
+    }
+
+    private fun tryToAdd(name: () -> String, work: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("Adding subtitles", e)
+                say("${name()} was not added. ${explain(e)}")
+            }
+        }
+    }
+
+    private fun add(file: SubtitleFile, video: Footage) = changeSubtitles { all ->
+        all + SubtitleTrack(SubtitlesFrom.Added(file, video), Languages.inFileName(file.name), isDefault = all.none { it.isDefault })
+    }
+
+    /** Raises or lowers this track so that its highest peak in the exported part is just below the limit. */
     fun normalize(track: Int) {
         pause()
         val s = state.value
@@ -547,8 +650,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         measureJob = viewModelScope.launch {
             _state.update { it.copy(measuring = 0f, message = null) }
             try {
-                val edit = draft.markedSegments.let { part ->
-                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(wanted), startUs = draft.timeline.startUs(draft.marked.first))
+                val edit = draft.exportSegments.let { part ->
+                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(wanted), startUs = draft.exportStartUs)
                 }
                 val peak = withContext(Dispatchers.Default) {
                     Exporter.measure(edit, wanted) { value ->
@@ -588,7 +691,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         edit { origin }
     }
 
-    fun copyMarked() = keepInClipboard(state.value.draft?.markedSegments.orEmpty())
+    fun copyMarked() = state.value.draft?.markedSegments.orEmpty().let { if (it.isNotEmpty()) keepInClipboard(it) }
 
     private fun keepInClipboard(parts: List<Segment>) {
         _state.update { it.copy(clipboard = parts) }
@@ -601,9 +704,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteMarked(): Boolean = edit { it.deleteMarked() }.also { done ->
-        if (!done) _state.update {
-            it.copy(message = "The whole video is marked, and at least one frame has to stay. Mark the part to remove first.")
-        }
+        if (!done && state.value.draft?.allMarked == true)
+            say("The whole video is marked, and at least one frame has to stay. Mark the part to remove first.")
     }
 
     /** Puts the clipboard in front of the current frame. */
@@ -612,16 +714,30 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun keepMarked() = edit { it.keepMarked() }
     fun moveSegment(places: Int) = edit { it.moveSegment(places) }
+    /** Puts a segment in front of frame [at], if that is another place. */
+    fun moveSegment(segment: Int, at: Int) = edit { it.moveSegment(segment, at) }
 
     fun setStart() = look { it.markStart() }
     fun setEnd() = look { it.markEnd() }
     fun markAll() = look { it.markAll() }
+    fun mark(markers: Markers) = look { it.copy(markers = markers) }
+
+    /** Gives the current frame this name, or another one. */
+    fun nameFrame(name: String) = edit { it.withName(name) }
+    fun rename(marker: NamedMarker, name: String) = edit { it.renamed(marker, name) }
+    fun removeName(marker: NamedMarker) = edit { it.withoutName(marker) }
 
     // Moving around
 
     fun goTo(frame: Int) {
         pause(showFrame = false)
         look { it.goTo(frame) }
+    }
+
+    /** Behind the last frame, which is then shown. */
+    fun goToEnd() {
+        pause(showFrame = false)
+        look { it.goToEnd() }
     }
 
     fun step(frames: Int) {
@@ -669,15 +785,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun previousKeyframe() = state.value.draft?.run { timeline.keyframeBefore(frame) }?.let(::goTo)
     fun nextKeyframe() = state.value.draft?.run { timeline.keyframeAfter(frame) }?.let(::goTo)
 
+    /** Whether the user looks at a part of the picture, so that every pixel counts. */
+    private var detail = false
+
+    fun showDetail(on: Boolean) {
+        if (detail == on) return
+        detail = on
+        state.value.pictureFrame?.let(wantedFrame::trySend)
+    }
+
     private suspend fun showFrame(frame: SourceFrame) {
         // The video may have been closed since this frame was asked for.
         if (frame.source !in state.value.videos) return
         try {
-            val picture = stills.render(frame)
-            _state.update { it.copy(picture = picture, pictureFrame = frame) }
+            val picture = stills.render(frame, detail)
+            _state.update { it.copy(picture = picture, pictureFrame = frame, pictureProblem = null) }
         } catch (e: EngineException) {
             log.error("Showing a frame", e)
-            _state.update { it.copy(message = e.message) }
+            // Another frame in its place would be mistaken for it.
+            _state.update { it.copy(picture = null, pictureFrame = frame, pictureProblem = e.message) }
         }
     }
 
@@ -702,7 +828,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Moves the current frame along without decoding a still for it. */
     private fun followPlayer() = _state.update { s ->
         val history = s.history
-        if (!s.playing || history == null) s else s.copy(history = history.look(history.present.goTo(editPlayer.frame())))
+        if (!s.playing || history == null) s else s.copy(history = history.look(history.present.run { if (editPlayer.ended) goToEnd() else goTo(editPlayer.frame()) }))
     }
 
     /** Without [showFrame], the caller has to go to some frame next. */
@@ -718,33 +844,63 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // Exporting
 
     fun export(edit: Edit, container: Container) {
-        exports.start(ExportJob.Video(edit, container, "${baseName() ?: return}_edit"))
+        exports.start(ExportJob.Video(edit, container, state.value.exportName ?: return))
     }
 
     /** Saves only the audio track number [track] of this edit. */
     fun exportSound(edit: Edit, track: Int, container: SoundContainer) {
-        exports.start(ExportJob.Audio(edit, track, container, "${baseName() ?: return}_audio"))
+        exports.start(ExportJob.Audio(edit, track, container, "${state.value.exportName ?: return}_audio"))
     }
 
-    /** Saves these frames of the edited video as pictures. */
-    fun savePictures(frames: IntRange, format: PictureFormat) {
-        val timeline = state.value.draft?.timeline ?: return
-        exports.start(ExportJob.Pictures(frames.map(timeline::sourceFrame), frames.first, baseName() ?: return, format))
+    /** Saves something else than a video or sound. */
+    fun save(job: ExportJob) = exports.start(job)
+
+    fun saveCurrentFrame(format: PictureFormat) {
+        state.value.draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame)), frame, state.value.exportName!!, format)) }
     }
 
-    fun saveCurrentFrame(format: PictureFormat) = state.value.draft?.run { savePictures(frame..frame, format) }
+    /** Shows this export beside its original. */
+    fun compare(saved: ExportState.Saved) = whileOpening {
+        val (edit, container) = saved.encoded ?: return@whileOpening
+        var opened: OpenVideo? = null
+        val result = try {
+            loader.load(saved.uri, { p -> _state.update { it.copy(opening = p) } }) { opened = it }.source
+        } catch (e: CancellationException) {
+            opened?.source?.close()
+            throw e
+        } catch (e: Exception) {
+            log.error("Opening an export", e)
+            return@whileOpening say(explain(e))
+        }
+        val original = Timeline.of(edit.segments)
+        if (state.value.canCompare(saved) && result.index.count == original.frameCount) {
+            _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result)) }
+        } else {
+            result.close()
+            say("The saved file or its original has changed since, so they cannot be compared.")
+        }
+    }
 
-    private fun baseName(): String? = state.value.main?.name?.substringBeforeLast('.')
+    fun endComparison() {
+        val result = state.value.comparison?.result ?: return
+        _state.update { it.copy(comparison = null) }
+        comparedStills.clear { result.close() }
+    }
+
+    /** Only for the main thread, on which comparisons also end. */
+    suspend fun compared(comparison: Comparison, frame: Int, detail: Boolean) =
+        comparison.frame(frame, comparedStills, detail) { state.value.comparison === comparison }
 
     fun cancelExport() = exports.cancel()
     fun dismissExport() = exports.dismiss()
 
-    fun dismissMessage() = _state.update { it.copy(message = null) }
+    fun dismissMessage() = _state.update { it.copy(message = null, done = null) }
 
     override fun onCleared() {
         editPlayer.release()
+        endComparison()
         state.value.videos.values.forEach { close(it.source) }
-        state.value.sounds.values.forEach { exports.closeWhenIdle(it.source) }
-        stills.close()
+        state.value.sounds.values.forEach { close(it.source) }
+        art.close { stills.close { comparedStills.close() } }
     }
 }

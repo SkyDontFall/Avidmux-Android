@@ -6,13 +6,21 @@ Every frame shows its number as text and as a 12-bit barcode along the bottom (w
 on the left). Frame n is shown n/25 s after the start, also in the variable-rate clips. The audio
 beeps for the first 100 ms of every second, so A/V sync can be measured.
 
+The clips in "samples" are different: no free program writes these formats, so they come from FFmpeg's public
+test files (https://fate-suite.ffmpeg.org). They are not part of this project.
+
 Usage: python make.py [--ffmpeg path] [--font path.ttf] [--jobs n] [name-filter]
        python make.py --check     makes nothing; fails if a clip is missing or older than this script
 """
 import argparse
+import hashlib
 import os
+import struct
 import subprocess
 import sys
+import tempfile
+import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -24,7 +32,7 @@ p.add_argument("--check", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "pairs", "sounds"):
+for folder in ("black", "encoders", "images", "pairs", "refused", "samples", "sounds", "texts"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -89,6 +97,9 @@ for c in ("mp4", "mkv"):
         "hdr10=1:max-cll=1000,400", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
         "-colorspace", "bt2020nc", pix="yuv420p10le") + AAC
 clips["noaudio.mp4"] = VIDEO + x264(2)
+# Like a camera that moves: a new picture each time, with much detail and some noise. Encoders have to work for it.
+clips["encoders/moving.mp4"] = (lavfi(f"mandelbrot=s=1920x1080:rate=30:start_scale=2:end_scale=0.02:end_pts=360,trim=duration=12,noise=alls=5:allf=t,{marks(1920, 1080)}")
+                                + beep(1000, seconds=12) + x264(2) + AAC)
 ASP = ["-q:v", "4", "-g", "30", "-bf", "2", "-c:a", "libmp3lame"]
 # Noise, because libxvid otherwise skips blocks that did change, which garbles the barcode.
 clips["xvid.avi"] = AV + ["-vf", "noise=alls=30:allf=t", "-c:v", "libxvid"] + ASP
@@ -99,6 +110,50 @@ clips["mpeg2_closed.mkv"] = AV + MPEG2 + ["-flags", "+cgop", "-sc_threshold", "1
 clips["fullrange709.mp4"] = AV + [
     "-vf", "scale=out_range=pc:out_color_matrix=bt709", "-color_range", "pc", "-colorspace",
     "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"] + x264(2) + AAC
+# The other containers that are opened, each with what is usual in it, and pairs of container and codec that no clip above has.
+TEN = "yuv420p10le"
+DNX = ["-c:v", "dnxhd", "-profile:v", "dnxhr_hq", "-pix_fmt", "yuv422p"]
+PRORES = ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"]
+MJPEG = ["-c:v", "mjpeg", "-q:v", "3", "-pix_fmt", "yuvj422p", "-color_range", "pc"]
+VP8 = ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "6", "-b:v", "1M", "-g", "30"]
+VP9_10 = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-b:v", "1M", "-g", "30", "-pix_fmt", TEN]
+AV1 = ["-c:v", "libsvtav1", "-preset", "10", "-crf", "35", "-g", "30"]
+AV1_10 = AV1 + ["-pix_fmt", TEN]
+MPEG1 = ["-c:v", "mpeg1video", "-q:v", "4", "-g", "15", "-bf", "2"]
+MPEG4 = ["-c:v", "mpeg4", "-q:v", "4", "-g", "30", "-bf", "2"]
+OLD = ["-q:v", "4", "-g", "30"]  # the codecs that have no B-frames
+MP2, MP3, AC3 = (["-c:a", c, "-b:a", "192k"] for c in ("mp2", "libmp3lame", "ac3"))
+PCM = ["-c:a", "pcm_s16le"]
+X265_10 = x265("open-gop=0:bframes=3", pix=TEN)
+clips |= {
+    "h264_bf.flv": AV + x264(3) + AAC, "h264_nobf.flv": AV + x264(0) + MP3, "hevc.flv": AV + x265("open-gop=0:bframes=3") + AAC,
+    "hevc10.flv": AV + X265_10 + OPUS, "vp9.flv": clips["vp9.mp4"], "vp9_10.flv": AV + VP9_10 + ["-c:a", "flac"], "av1.flv": AV + AV1 + AAC,
+    "av1_10.flv": AV + AV1_10 + AAC, "sorenson.flv": AV + ["-c:v", "flv", *OLD, "-ar", "44100"] + MP3,
+    "sorenson_pcm.flv": AV + ["-c:v", "flv", *OLD, "-ar", "44100"] + PCM,
+    "sorenson_adpcm.flv": AV + ["-c:v", "flv", *OLD, "-ar", "44100", "-c:a", "adpcm_swf"],
+    "sorenson_speex.flv": AV + ["-c:v", "flv", *OLD, "-ar", "16000", "-ac", "1", "-c:a", "libspeex"],
+    "sorenson_nelly.flv": AV + ["-c:v", "flv", *OLD, "-ar", "44100", "-ac", "1", "-c:a", "nellymoser"],
+    "wmv1.wmv": AV + ["-c:v", "wmv1", *OLD, "-c:a", "wmav1", "-b:a", "128k"], "wmv2.wmv": AV + ["-c:v", "wmv2", *OLD, "-c:a", "wmav2", "-b:a", "128k"],
+    "msmpeg4v2.asf": AV + ["-c:v", "msmpeg4v2", *OLD] + MP3, "msmpeg4v3.asf": AV + ["-c:v", "msmpeg4", *OLD] + PCM, "mpeg4.asf": AV + MPEG4 + AAC,
+    "mpeg2.mpg": AV + MPEG2 + MP2 + ["-f", "vob"], "mpeg2_ac3.vob": AV + MPEG2 + AC3, "mpeg1.mpg": AV + MPEG1 + MP2 + ["-f", "mpeg"],
+    "mpeg1_mp3.mpg": AV + MPEG1 + MP3 + ["-f", "mpeg"], "h264.mpg": AV + x264(3) + MP2 + ["-f", "vob"], "mpeg2_pcm.vob": AV + MPEG2 + ["-c:a", "pcm_dvd"],
+    "mpeg2_dts.vob": AV + MPEG2 + ["-c:a", "dca", "-strict", "-2", "-b:a", "768k"],
+    "mpeg2.mxf": AV + MPEG2 + PCM, "h264.mxf": AV + x264(3) + PCM, "h264_10.mxf": AV + x264(0, "-pix_fmt", TEN) + ["-c:a", "pcm_s24le"],
+    "dnxhr.mxf": AV + DNX + PCM, "prores.mxf": AV + PRORES + PCM,
+    "h264_10.mp4": AV + x264(3, "-pix_fmt", TEN) + ["-c:a", "eac3"], "h264_10.mov": AV + x264(3, "-pix_fmt", TEN) + PCM,
+    "h264_10.mkv": AV + x264(3, "-pix_fmt", TEN) + ["-c:a", "eac3"], "h264_10.ts": AV + x264(3, "-pix_fmt", TEN) + ["-c:a", "eac3"],
+    "hevc10.mov": AV + X265_10 + ["-tag:v", "hvc1", "-c:a", "pcm_s24le"], "hevc10.ts": AV + X265_10 + AC3,
+    "mpeg1.mp4": AV + MPEG1 + MP3, "mpeg1.mkv": AV + MPEG1 + MP2, "mpeg1.ts": AV + MPEG1 + MP3, "mpeg1.avi": AV + MPEG1 + MP2,
+    "mpeg2.mp4": AV + MPEG2 + MP2, "mpeg2.mov": AV + MPEG2 + PCM, "mpeg2.avi": AV + MPEG2 + AC3, "mpeg2_opus.ts": AV + MPEG2 + OPUS,
+    "mpeg2_dts.ts": AV + MPEG2 + ["-c:a", "dca", "-strict", "-2", "-b:a", "768k"], "mpeg2_bluray.m2ts": AV + MPEG2 + ["-c:a", "pcm_bluray"],
+    "mpeg4.mp4": AV + MPEG4 + ["-c:a", "dca", "-strict", "-2", "-b:a", "768k"], "mpeg4.mov": AV + MPEG4 + ["-c:a", "alac"], "mpeg4.mkv": AV + MPEG4 + ["-c:a", "libvorbis"],
+    "msmpeg4v3.avi": AV + ["-c:v", "msmpeg4", "-vtag", "DIV3", *OLD] + PCM, "msmpeg4v2.avi": AV + ["-c:v", "msmpeg4v2", *OLD] + MP3,
+    "msmpeg4v3.mkv": AV + ["-c:v", "msmpeg4", *OLD, "-c:a", "flac"], "wmv2.mkv": AV + ["-c:v", "wmv2", *OLD] + PCM,
+    "vp8.mkv": AV + VP8 + ["-c:a", "libvorbis"], "vp9_10.mp4": AV + VP9_10 + ["-c:a", "flac"], "vp9_10.mkv": AV + VP9_10 + OPUS,
+    "av1_10.mp4": AV + AV1_10 + OPUS, "av1_10.mkv": AV + AV1_10 + ["-c:a", "truehd", "-strict", "-2"],
+    "mjpeg.mov": AV + MJPEG + PCM, "mjpeg.mkv": AV + MJPEG + ["-c:a", "dca", "-strict", "-2", "-b:a", "768k"], "mjpeg.avi": AV + MJPEG + PCM,
+    "prores.mov": AV + PRORES + PCM, "prores.mkv": AV + PRORES + MP3, "dnxhr.mov": AV + DNX + PCM, "dnxhr.mkv": AV + DNX + ["-c:a", "flac"],
+}
 # Different size, shape, frame rate and audio format, for inserting into the others.
 clips["insert.mp4"] = (lavfi(f"testsrc2=s=480x480:r=30:d=2,hue=h=120,{marks(480, 480, 'i%{frame_num}')}")
                        + beep(3000, 44100, "mono", 2) + x264(2) + AAC)
@@ -117,6 +172,8 @@ BLACK = AV + ["-vf", "drawbox=color=black:t=fill:enable='between(n,40,49)+eq(n,1
 clips["black/h264.mp4"] = BLACK + x264(3) + AAC
 clips["black/hevc10.mkv"] = BLACK + x265("open-gop=1:bframes=4", pix="yuv420p10le") + AAC
 clips["black/fullrange.mp4"] = AV + ["-vf", BLACK[-1] + ",scale=out_range=pc", "-color_range", "pc"] + x264(2) + AAC
+# The app's FFmpeg has no decoder for this.
+clips["refused/ffv1.mkv"] = VIDEO + ["-c:v", "ffv1", "-t", "1"]
 # For lossless joins. "same" was made with the settings of "first", "sets" needs other parameter sets, and
 # each "other" differs in the property it is named after. Frame numbers start at 0 and at 1000.
 FIRST = lavfi(f"testsrc2=s=640x360:r=25:d=4,{marks(640, 360)}") + beep(1000, seconds=4)
@@ -170,17 +227,84 @@ clips["sounds/languages.mkv"] = VIDEO + beep(1000) + beep(2000) + beep(3000) + [
     "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a"] + x264(3) + AAC + [
     "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=ger", "-disposition:a:0", "0", "-disposition:a:1", "default",
     "-disposition:a:2", "0"]
+# What files say about themselves, with subtitles and chapters. Every word that a test must not find in a new file has "Secret" in it.
+CUES = [(k + 0.2, k + 0.8, f"Cue {k}") for k in range(6)]
+CUES.insert(3, (2.5, 3.6, "Long \u00fc \U0001f3ac"))
+
+
+def srt(cues):
+    def time(t):
+        return f"00:00:{int(t):02},{round(t % 1 * 1000):03}"
+    return "\n".join(f"{i}\n{time(a)} --> {time(b)}\n<i>{text}</i>\nsecond line\n" for i, (a, b, text) in enumerate(cues, 1))
+
+
+STYLED = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,10,10,10,1
+Style: Sign,Arial,40,&H0000FFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,2,1,8,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""" + "\n".join(f"Dialogue: 0,0:00:{a:05.2f},0:00:{b:05.2f},Sign,,0,0,0,,{{\\pos(320,60)}}{text}\\Nsecond line" for a, b, text in CUES) + "\n"
+CAFE = srt([(0.5, 1.5, "Caf\u00e9 \u201eZ\u00fcrich\u201c \u20ac")])
+FACTS = ";FFMETADATA1\ntitle=Secret title\nartist=Secret person\ncomment=Secret comment\ncreation_time=2021-02-03T04:05:06Z\nlocation=+12.9716+077.5946/\n" + \
+    "".join(f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={a}\nEND={b}\ntitle={t}\n" for a, b, t in ((0, 2000, "Beginning"), (2000, 4400, "Middle \u00fc"), (4400, 6000, "End")))
+texts = {
+    "texts/cues.srt": srt(CUES).encode(), "texts/styled.ass": STYLED.encode(), "texts/windows.srt": CAFE.encode("cp1252"),
+    "texts/utf16.srt": b"\xff\xfe" + CAFE.replace("\n", "\r\n").encode("utf-16-le"), "texts/facts.txt": FACTS.encode(),
+}
+SPOKEN = AV + ["-i", str(OUT / "texts/cues.srt"), "-i", str(OUT / "texts/styled.ass"), "-i", str(OUT / "texts/facts.txt"), "-map_metadata", "4", "-map_chapters", "4",
+               "-map", "0:v", "-map", "1:a", *x264(2), *AAC, "-metadata:s:a", "title=Secret track"]
+clips["described.mp4"] = SPOKEN + ["-map", "2:s", "-c:s", "mov_text", "-metadata:s:s", "language=ger", "-metadata:s:v", "handler_name=Secret maker"]
+clips["described.mov"] = SPOKEN + ["-timecode", "01:00:00:00", "-metadata", "make=Secret make", "-metadata", "model=Secret model"]
+clips["described.mkv"] = SPOKEN + [
+    "-map", "2:s", "-map", "3:s", "-c:s:0", "srt", "-c:s:1", "ass", "-metadata:s:s:0", "language=ger", "-metadata:s:s:1", "language=eng", "-metadata:s:s:1", "title=Secret signs",
+    "-metadata:s:v", "creation_time=2021-02-03T04:05:06Z", "-metadata", "GPSLatitude=12.97 Secret", "-attach", str(OUT / "texts/facts.txt"), "-metadata:s:t", "mimetype=text/plain",
+    "-metadata:s:t", "filename=Secret.txt"]
 # Made from other clips: a rotation flag, and an edit list that hides frames before the start.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
     "pairs/other_rotation.mp4": ["-display_rotation", "90", "-i", str(OUT / "pairs/h264_same.mp4"), "-c", "copy"],
     "editlist.mp4": ["-ss", "1.48", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
 }
+# Where the file is, its SHA-256, options for reading it, and more for writing. Only the container is changed, by a copy.
+WMAPRO = ("isom/vc1-wmapro.ism", "2e3b095a96514b1ea5d8df91120e72040423b05d59ebe945b90a4e043bbd93b9", [])
+RAW = ("vc1/SMM0005.rcv", "2de6e6efe960bb0d93b0bfc0229e0b3b1fcdca72eb4b3e290de5f24fafa456f9", ["-r", "25"])
+FIELDS = ("vc1/SA10143.vc1", "5d4a5dff66ca45f32331810fc7f845ab0600850a0ee97d05db32572bb588222e", ["-r", "25"])
+samples = {
+    "samples/vp6.flv": ("flash-vp6/clip1024.flv", "f61d4a1696000cbb6d1e6a8bd7e4682656da3ad017c49fd6d7c47a7f28d8aefe", []),
+    "samples/vp6_alpha.flv": ("flash-vp6/300x180-Scr-f8-056alpha.flv", "7f4925da2a8fec9822c823ccf16794cc1a0aa7779c7d2f0d83e62ef0a8e054cb", []),
+    "samples/vc1_wmapro.wmv": WMAPRO, "samples/vc1_wmapro.mkv": WMAPRO, "samples/wmv3.wmv": RAW, "samples/wmv3.mkv": RAW,
+    "samples/vc1_fields.mkv": FIELDS,
+    "picture_subtitles.mkv": ("sub/pgs_sub.sup", "ce6d8ed89cf557e34b90d49c5ce955731935c485b93892f69ab276cfe0c36c27", ["-i", str(OUT / "h264_bf.mp4")],
+                              ["-map", "0", "-map", "1", "-t", "6"]),
+}
+# Image sequences of 30 pictures each, 0 to 29, one kind in a folder.
+NUMBERS = lavfi(f"testsrc2=s=640x360:r=25:d=1.2,{marks(640, 360)}")
+series = {
+    "png": (["-pix_fmt", "rgb24"], "png"), "png16": (["-pix_fmt", "rgb48be"], "png"), "png_alpha": (["-pix_fmt", "rgba"], "png"),
+    "jpeg": (["-pix_fmt", "yuvj420p", "-q:v", "2"], "jpg"), "jpeg444": (["-pix_fmt", "yuvj444p", "-q:v", "2"], "jpg"),
+    "webp": (["-c:v", "libwebp", "-quality", "95"], "webp"), "webp_lossless": (["-c:v", "libwebp", "-lossless", "1", "-pix_fmt", "bgra"], "webp"),
+    "bmp": (["-pix_fmt", "bgr24"], "bmp"), "tiff": (["-pix_fmt", "rgb24", "-compression_algo", "lzw"], "tiff"),
+}
+# Pictures that are not alike, see images_test.cpp.
+QUARTERS = "color=red:s={s},drawbox=x=iw/2:w=iw/2:h=ih/2:color=lime:t=fill,drawbox=y=ih/2:w=iw/2:h=ih/2:color=blue:t=fill,drawbox=x=iw/2:y=ih/2:w=iw/2:h=ih/2:color=white:t=fill"
+SMALL = QUARTERS.format(s="160x120") + ",format=gbrp"
+STORED = {1: "null", 2: "hflip", 3: "hflip,vflip", 4: "vflip", 5: "transpose=0", 6: "transpose=2", 7: "transpose=3", 8: "transpose=1"}
+mixed = [(SMALL, 0), (QUARTERS.format(s="320x240"), 0), ("color=yellow:s=100x100", 0), (SMALL + ",format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*gte(X,W/2)'", 0)]
+mixed += [(f"{SMALL},{turn}", direction) for direction, turn in STORED.items()]
+pictures = [f"images/{n}/img_{i:03}.{ext}" for n, (_, ext) in series.items() for i in range(30)]
+pictures += [f"images/mixed_{ext}/img_{i:03}.{ext}" for ext in ("png", "jpg") for i in range(len(mixed))]
 
 
 if args.check:
     made = Path(__file__).stat().st_mtime
-    names = [*clips, *derived]
+    names = [*clips, *derived, *samples, *pictures, *texts]
     bad = [f"missing {n}" for n in names if not (OUT / n).exists()]
     bad += [f"old {n}" for n in names if (OUT / n).exists() and (OUT / n).stat().st_mtime < made]
     # The tests use every file in the folder, also one that this script no longer makes.
@@ -198,8 +322,55 @@ def make(item):
     return r.returncode == 0
 
 
+def fetch(item):
+    name, (path, digest, opts, *more) = item
+    try:
+        with urllib.request.urlopen(f"https://fate-suite.ffmpeg.org/{path}", timeout=60) as answer:
+            data = answer.read()
+    except OSError as e:
+        print(f"FAIL {name} not downloaded: {e}")
+        return False
+    if hashlib.sha256(data).hexdigest() != digest:
+        print(f"FAIL {name} is not the file it was")
+        return False
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / Path(path).name
+        file.write_bytes(data)
+        return make((name, [*opts, "-i", str(file), "-c", "copy", *sum(more, [])]))
+
+
+def with_direction(data, direction):
+    """Adds Exif data that says how to turn this PNG or JPEG picture."""
+    exif = b"MM\0*" + struct.pack(">IHHHIHHI", 8, 1, 0x0112, 3, 1, direction, 0, 0)
+    if data[:4] == b"\x89PNG":
+        chunk = b"eXIf" + exif
+        return data[:33] + struct.pack(">I", len(exif)) + chunk + struct.pack(">I", zlib.crc32(chunk)) + data[33:]
+    return data[:2] + b"\xFF\xE1" + struct.pack(">H", 8 + len(exif)) + b"Exif\0\0" + exif + data[2:]
+
+
+def draw(item):
+    ext, i, (graph, direction) = item
+    if ext == "jpg":  # has no transparency, so what would be seen through is black here
+        graph += ",format=rgba,premultiply=inplace=1" if "gbrap" in graph else ""
+    name = f"images/mixed_{ext}/img_{i:03}.{ext}"
+    kind = ["-pix_fmt", "yuvj420p", "-q:v", "2"] if ext == "jpg" else ["-pix_fmt", "rgba" if "gbrap" in graph else "rgb24"]
+    done = make((name, lavfi(graph) + ["-frames:v", "1", "-update", "1", *kind]))
+    if done and direction:
+        (OUT / name).write_bytes(with_direction((OUT / name).read_bytes(), direction))
+    return done
+
+
 ok = True
+for name, data in texts.items():
+    (OUT / name).write_bytes(data)
 for batch in (clips, derived):
     with ThreadPoolExecutor(args.jobs) as pool:
         ok &= all(list(pool.map(make, [i for i in batch.items() if args.filter in i[0]])))
+ok &= all([fetch(i) for i in samples.items() if args.filter in i[0]])
+if args.filter in "images":
+    for folder in (*series, "mixed_png", "mixed_jpg"):
+        (OUT / "images" / folder).mkdir(exist_ok=True)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        ok &= all(list(pool.map(make, [(f"images/{n}/img_%03d.{ext}", NUMBERS + ["-start_number", "0", *opts]) for n, (opts, ext) in series.items()])))
+        ok &= all(list(pool.map(draw, [(ext, i, m) for ext in ("png", "jpg") for i, m in enumerate(mixed)])))
 sys.exit(0 if ok else 1)

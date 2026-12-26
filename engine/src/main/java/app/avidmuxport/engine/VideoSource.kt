@@ -19,14 +19,21 @@ data class VideoInfo(
     val bitDepth: Int,
     val transfer: String,
     val videoBitrate: Long,
-    /** Subtitle, data and extra video tracks, which exports leave out. */
-    val otherTracks: Int,
     /** Position of frame 0 on ExoPlayer's clock. */
     val playerOffsetUs: Long,
     val audio: List<AudioTrack>,
+    val others: List<OtherTrack> = emptyList(),
+    val tags: List<Tag> = emptyList(),
+    /** In order. Some have no name. */
+    val chapters: List<Chapter> = emptyList(),
+    /** FFmpeg's number for the profile, and its name for how the pictures are laid out. */
+    val profile: Int = UNKNOWN_PROFILE,
+    val pixels: String = "yuv420p",
 ) {
     val isHdr: Boolean get() = transfer == "smpte2084" || transfer == "arib-std-b67"
     val isMp4Family: Boolean get() = "mp4" in container
+    /** Whether these are single pictures from [ImageFiles]. */
+    val isImages: Boolean get() = container == "images"
     val displayAspect: Double
         get() = (width * pixelAspect / height).let { if (rotation % 180 == 0) it else 1 / it }
 }
@@ -46,8 +53,11 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
         VideoInfo(
             getString("container"), getString("codec"), getInt("width"), getInt("height"),
             getInt("rotation"), getDouble("pixelAspect"), getInt("bitDepth"), getString("transfer"),
-            getLong("videoBitrate"), getInt("otherTracks"), getLong("playerOffsetUs"),
-            audioTracks(getJSONArray("audio")),
+            getLong("videoBitrate"), getLong("playerOffsetUs"),
+            audioTracks(getJSONArray("audio")), otherTracks(getJSONArray("others")),
+            getJSONArray("tags").map { Tag(getString("key"), getString("value"), getInt("track").takeIf { it >= 0 }) },
+            getJSONArray("chapters").map { Chapter(getLong("startUs"), getString("name")) }.sortedBy { it.startUs },
+            getInt("profile"), getString("pixels"),
         )
     }
 
@@ -65,16 +75,33 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
         /** Reads the whole file once to index it. The descriptor may be closed afterwards. */
         fun open(file: ParcelFileDescriptor, progress: Progress? = null): VideoSource =
             VideoSource(Native.openSource(file.fd, progress))
+
+        /** Reads only the first picture. The others are opened while they are needed, one at a time. */
+        fun open(images: ImageFiles): VideoSource =
+            VideoSource(Native.openImages(images.names.toTypedArray(), images.sizes.toLongArray(), images.rate.pictures, images.rate.seconds, images.opener))
     }
 }
 
-private fun audioTracks(json: JSONArray) = List(json.length()) { i ->
-    json.getJSONObject(i).run {
-        AudioTrack(
-            getString("codec"), getInt("channels"), getInt("sampleRate"), getString("language"),
-            getString("layout"), getLong("bitrate"), getInt("bits"), getBoolean("default"),
-        )
+internal fun <T> JSONArray.map(read: JSONObject.() -> T): List<T> = List(length()) { getJSONObject(it).read() }
+
+private fun audioTracks(json: JSONArray) = json.map {
+    AudioTrack(
+        getString("codec"), getInt("channels"), getInt("sampleRate"), getString("language"),
+        getString("layout"), getLong("bitrate"), getInt("bits"), getBoolean("default"), getString("name"),
+    )
+}
+
+private fun otherTracks(json: JSONArray) = json.map {
+    val kind = when (getString("type")) {
+        "subtitle" -> TrackKind.Subtitles
+        "picture" -> TrackKind.Picture
+        "attachment" -> TrackKind.File
+        "video" -> TrackKind.Video
+        "audio" -> TrackKind.Sound
+        else -> TrackKind.Data
     }
+    val text = if (has("cues")) toSubtitleInfo() else null
+    OtherTrack(kind, getString("codec"), getString("mark"), text, getString("language"), getString("name").ifEmpty { getString("file") }, getBoolean("default"))
 }
 
 /** An opened audio file, or the sound of a video of which nothing else is wanted. Used like [VideoSource]. */
@@ -103,9 +130,12 @@ class SoundSource private constructor(@Volatile private var pointer: Long) : Add
     }
 }
 
-/** Decodes exact single frames in software. Use from one thread at a time. */
-class StillDecoder(private val source: VideoSource) : AutoCloseable {
-    private var handle = Native.openDecoder(source.handle)
+/**
+ * Decodes exact single frames in software. Use from one thread at a time. With [rough], it is meant for small pictures
+ * of keyframes: it takes one processor core and as little time as possible, and the values are not exact.
+ */
+class StillDecoder(private val source: VideoSource, rough: Boolean = false) : AutoCloseable {
+    private var handle = Native.openDecoder(source.handle, rough)
 
     /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. */
     fun render(frame: Int, maxSide: Int = Int.MAX_VALUE): Bitmap {

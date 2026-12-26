@@ -16,6 +16,8 @@ libavcodec/jfdctint_template.c and libavcodec/jrevdct.c. The FFmpeg developers a
 Changes made for this app, listed in engine/ffmpeg/patches of its source code:
 - The MediaCodec video encoder reads the layout of the encoder's input buffers instead of assuming it.
 - The MediaCodec video encoder accepts 10-bit (P010) video.
+- The MediaCodec video encoder keeps the distance of keyframes that was asked for.
+- The MediaCodec video decoder gives 10-bit (P010) video.
 
 The app includes these parts, built with --enable-gpl --enable-version3: libavutil, libswresample,
 libswscale, libavcodec, libavformat, libavfilter.

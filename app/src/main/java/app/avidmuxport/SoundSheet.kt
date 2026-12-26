@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import android.media.MediaCodecList
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,13 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -97,7 +96,7 @@ fun SoundSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDismi
             if (videoTracks.isEmpty()) "These videos have no sound." else "All audio tracks are removed. Exports will have no sound.",
             color = if (videoTracks.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
         )
-        tracks.forEachIndexed { i, track -> TrackCard(state, draft, main, tracks, i, track, model) }
+        tracks.forEachIndexed { i, track -> TrackCard(state, draft, main, tracks, i, track, model, onDismiss) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             if (videoTracks.isNotEmpty()) Picker(
                 "Add video track", videoTracks.indices.toList(), { "Track ${it + 1}: ${describe(videoTracks[it])}" }, Modifier.weight(1f),
@@ -133,6 +132,7 @@ private fun describe(track: AudioTrack): String =
 @Composable
 private fun TrackCard(
     state: EditorState, draft: Draft, main: OpenVideo, tracks: List<SoundTrack>, i: Int, track: SoundTrack, model: EditorViewModel,
+    onExport: () -> Unit,
 ) {
     val segments = draft.timeline.segments
     val source = track.sourceTrack(main.source, segments)
@@ -172,7 +172,11 @@ private fun TrackCard(
             if (open) TrackSettings(draft, track, source, { model.normalize(i) }, ::change)
         }
     }
-    if (saving) SaveSoundSheet(state, draft, i, { edit, file -> saving = false; model.exportSound(edit, i, file) }) { saving = false }
+    if (saving) SaveSoundSheet(state, draft, i, { edit, file ->
+        saving = false
+        model.exportSound(edit, i, file)
+        onExport() // the editor below shows the progress and the outcome
+    }) { saving = false }
 }
 
 /** Where the sound comes from. */
@@ -233,11 +237,11 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
             if (level is Level.Normalized) change { it.copy(level = Level.None) } else onNormalize()
         }, { Text("Normalize") })
         if (level is Level.Normalized) {
-            val stale = track.needsMeasuring(draft.markedSegments)
+            val stale = track.needsMeasuring(draft.exportSegments)
             if (stale) TextButton(onNormalize) { Text("Measure again") }
         }
     }
-    if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.markedSegments)))
+    if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.exportSegments)))
 
     val codec = track.encoding?.codec
     val many = source != null && source.channels > 6
@@ -283,8 +287,8 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
         }
     }
     if (codec != null) {
-        val videos = Container.entries.filter { codec in Exporter.codecsFor(it) }
-        if (videos.size < Container.entries.size) Small("${codec.label} is only offered in ${videos.joinToString { it.label }} and audio files.")
+        val without = Container.entries.filter { !it.isRaw && codec !in Exporter.codecsFor(it) }
+        if (without.isNotEmpty()) Small("${codec.label} is not offered in ${listOfNames(without.map { it.label }, "or")} files.")
         val playable by produceState(true, codec) { value = withContext(Dispatchers.Default) { canPlay(codec) } }
         if (!playable) Text(
             "This phone cannot decode ${codec.label}. Many other phones cannot either, so the result may be silent there.",
@@ -326,7 +330,7 @@ fun Small(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun Setting(name: String, content: @Composable () -> Unit) =
+fun Setting(name: String, content: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         content()
@@ -334,7 +338,7 @@ private fun Setting(name: String, content: @Composable () -> Unit) =
 
 /** A number that counts once the user confirms it, so that typing makes one undo step only. */
 @Composable
-private fun <T : Any> NumberSetting(name: String, unit: String, now: String, hint: String, read: (String) -> T?, onSet: (T) -> Unit) {
+fun <T : Any> NumberSetting(name: String, unit: String, now: String, hint: String, read: (String) -> T?, onSet: (T) -> Unit) {
     var text by remember(now) { mutableStateOf(now) }
     val value = read(text.trim().replace(',', '.').replace('−', '-'))
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -351,7 +355,7 @@ private fun <T : Any> NumberSetting(name: String, unit: String, now: String, hin
 
 /** A button that shows the current choice and opens a menu with all of them. */
 @Composable
-private fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
         FilledTonalButton({ menu = true }, if (modifier == Modifier) Modifier else Modifier.fillMaxWidth()) { Text(now) }
@@ -376,7 +380,7 @@ fun LanguageEntry(tight: Boolean, onDismiss: () -> Unit, onChoose: (String) -> U
     Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Always in this place, as the keyboard would close if it moved to another one.
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language, by name or code", maxLines = 1) })
+            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, label = { Text("Language or code", maxLines = 1) })
             if (tight) languages(Modifier.weight(1f).heightIn(max = 72.dp))
             TextButton(onDismiss) { Text("Cancel") }
         }
@@ -416,12 +420,12 @@ fun PlannedTrack.text(number: Int?): String =
     (number?.let { "Track ${it + 1}, ${Languages.nameOf(track.language)}: " } ?: "") +
         (format?.let { "converted to ${it.label}." } ?: "copied (${source?.label}).") + reason?.let { " $it" }.orEmpty()
 
-/** Asks before saving one track of the marked part as an audio file. */
+/** Asks before saving one track of the exported part as an audio file. */
 @Composable
 private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave: (Edit, SoundContainer) -> Unit, onDismiss: () -> Unit) {
-    val segments: List<Segment> = remember(draft) { draft.markedSegments }
+    val segments: List<Segment> = remember(draft) { draft.exportSegments }
     val edit = remember(draft) {
-        Edit(state.mainOf(segments).source, segments, ExportMode.Copy, tracks = state.soundTracks, startUs = draft.timeline.startUs(draft.marked.first))
+        Edit(state.mainOf(segments).source, segments, ExportMode.Copy, tracks = state.soundTracks, startUs = draft.exportStartUs)
     }
     val plan by produceState<Result<Pair<PlannedTrack, SoundContainer>>?>(null, edit) {
         value = withContext(Dispatchers.IO) {
@@ -438,7 +442,7 @@ private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave:
         title = { Text("Save track ${track + 1} as audio file") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text((if (draft.allMarked) "The whole edit" else "The marked part") + ", ${formatTime(edit.durationUs)}, to Music/AvidmuxPort.")
+                Text(draft.exportText + ", ${formatTime(edit.durationUs)}, to Music/AvidmuxPort.")
                 plan?.exceptionOrNull()?.let { Text(it.message!!, color = MaterialTheme.colorScheme.error) }
                 if (planned != null) Text("${file!!.label} file, ${planned.text(null)}")
                 if (file?.opensInAndroid == false) Text(

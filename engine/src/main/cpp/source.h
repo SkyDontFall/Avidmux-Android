@@ -7,6 +7,8 @@
 #include "bitstream.h"
 #include "common.h"
 #include "fd_io.h"
+#include "images.h"
+#include "subtitles.h"
 
 /** One video packet, in decode order. Times are in the video stream's time base. */
 struct PacketEntry {
@@ -29,7 +31,7 @@ struct PacketEntry {
 };
 
 struct Format {
-    std::unique_ptr<FdIo> io;  // must outlive ctx
+    std::unique_ptr<Io> io;  // must outlive ctx
     struct Close {
         void operator()(AVFormatContext* c) const { avformat_close_input(&c); }
     };
@@ -68,10 +70,12 @@ public:
     virtual Extent extent(int track) const = 0;
 
 protected:
+    /** Without a file, for media that read in another way. */
+    Media() = default;
     explicit Media(int fd);
     /** Reads the file from its start. */
     std::unique_ptr<FdIo> openFile() const;
-    int fd_;
+    int fd_ = -1;
     int64_t size_ = 0;  // when it was opened first
     Format format_;
 };
@@ -80,6 +84,7 @@ protected:
 class Source : public Media {
 public:
     Source(int fd, const Progress& progress);
+    explicit Source(std::shared_ptr<Images> images);
 
     Format open() const override;
     Extent extent(int track) const override;
@@ -110,25 +115,42 @@ public:
     const std::vector<std::string>& setsAt(int packet) const;
     /** Whether they are not the same for the whole video, or differ from those in the file header. */
     bool setsChange() const { return sets_.size() > 1; }
+    /** The pictures that this video is made of, or null for a usual video. */
+    const Images* images() const { return images_.get(); }
+    /** The subtitles made of text, in the order of the file. */
+    const std::vector<std::shared_ptr<const TextTrack>>& texts() const { return texts_; }
     bool unpackBFrames() const { return unpackBFrames_; }
+    /** Whether packets are found by their place in the file, as such files have no index. */
     bool byteSeek() const { return byteSeek_; }
-    const std::unordered_map<int64_t, int>& packetAt() const { return packetAt_; }
+    /** Which of packets() starts at this place in the file and has this size, or -1 if that is not certain. */
+    int packetAt(int64_t pos, int size) const;
 
 private:
+    void lookAtFirst(Images& images);
     void noteSets(const AVPacket* pkt, int lengthSize);
     void readPackets(const Progress& progress);
     void orderFrames(const std::vector<int64_t>& order);
     void findCutPoints();
+    /** Finds out how long the sound packets are where neither the file nor the codec says so, as in FLV. */
+    void measureSound();
 
     mutable std::mutex extentsLock_;
     mutable std::unordered_map<int, Extent> extents_;
+    std::shared_ptr<const Images> images_;
+    std::vector<std::shared_ptr<const TextTrack>> texts_;
     ParamsPtr videoParams_;
     bool unpackBFrames_ = false, byteSeek_ = false;
     std::vector<PacketEntry> packets_;
     std::vector<int> frames_, copyStarts_, joinStarts_, copyEnds_;
     std::vector<std::pair<int, std::vector<std::string>>> sets_;  // from which packet on they apply
-    std::unordered_map<int64_t, int> packetAt_;  // file position -> packet index
+    std::unordered_map<int64_t, int> packetAt_;  // file position -> first packet index
 };
+
+/**
+ * What players count as time 0, in microseconds on the file's clock: transport and program streams start at their first
+ * time stamp, others at 0.
+ */
+int64_t playerStart(const Source& source);
 
 /** Reads packets of a Source from any point, keeping track of which indexed packet each one is. */
 class PacketReader {
@@ -157,11 +179,15 @@ private:
     int onlySound_;
     Format format_;
     BsfPtr unpack_;
+    bool skipping_ = false;
     int nextIndex_ = 0;
     PacketPtr pending_;
 };
 
 BsfPtr openUnpacker(const AVStream* st);
+
+/** The decoder that this app uses for a codec, or null. It never needs the phone's hardware. */
+const AVCodec* softwareDecoder(AVCodecID id);
 
 /** A packet far enough before the target that audio stored earlier in the file is not missed. */
 int readFrom(const Source& source, int targetPacket);

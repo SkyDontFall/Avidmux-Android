@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
@@ -15,7 +16,8 @@ class IndexTest {
         val problems = CopyOnWriteArrayList<String>()
         // rot90.mp4 has its barcode turned; see rotationIsApplied.
         Clips.all().filter { it.name != "rot90.mp4" }.parallelStream().forEach { file ->
-            Clips.open(file).use { source ->
+            val opened = try { Clips.open(file) } catch (e: EngineException) { problems += "${file.name}: ${e.message}"; return@forEach }
+            opened.use { source ->
                 StillDecoder(source).use { decoder ->
                     val seen = (0..source.index.lastFrame).map { decoder.render(it, 640).barcode() }
                     if (seen.zipWithNext().any { (a, b) -> b <= a }) problems += "${file.name}: order $seen"
@@ -31,6 +33,30 @@ class IndexTest {
             }
         }
         assertEquals(emptyList<String>(), problems.toList())
+    }
+
+    /** WMV 3, VC-1 and VP6: the same picture for a frame, however it was reached. That it is the right one is up to sample_test. */
+    @Test
+    fun publicSamplesShowTheSameFrameHoweverItIsReached() {
+        val frames = mapOf("vc1_fields.mkv" to 30, "vc1_wmapro.mkv" to 120, "vc1_wmapro.wmv" to 120, "vp6.flv" to 174, "vp6_alpha.flv" to 93, "wmv3.mkv" to 24, "wmv3.wmv" to 24)
+        assertEquals(frames.keys.toList(), Clips.samples().map { it.name })
+        for (file in Clips.samples()) Clips.open(file).use { source ->
+            assertEquals(file.name, frames[file.name], source.index.lastFrame + 1)
+            val inOrder = StillDecoder(source).use { d -> (0..source.index.lastFrame).map { d.render(it, 640).pixels() } }
+            assertTrue("${file.name}: something moves", inOrder.distinct().size > inOrder.size / 2)
+            StillDecoder(source).use { d ->
+                for (n in listOf(source.index.lastFrame, 3, source.index.lastFrame / 2, 0, 2, 1))
+                    assertEquals("${file.name} frame $n", inOrder[n], d.render(n, 640).pixels())
+            }
+        }
+    }
+
+    private fun Bitmap.pixels(): Int = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }.contentHashCode()
+
+    @Test
+    fun withoutADecoderTheFileIsRefusedByName() {
+        val error = assertThrows(EngineException::class.java) { Clips.open("refused/ffv1.mkv") }
+        assertEquals("This app cannot decode FFV1 video.", error.message)
     }
 
     @Test

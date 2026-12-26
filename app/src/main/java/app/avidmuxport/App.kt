@@ -2,10 +2,13 @@
 package app.avidmuxport
 
 import android.app.Application
+import java.io.File
 
 class App : Application() {
     val log by lazy { DiagnosticLog(this) }
     val exports by lazy { ExportManager(this, log) }
+    val settings by lazy { SettingsStore(this) }
+    val artCache by lazy { ArtCache(File(cacheDir, "timeline")) }
 
     override fun onCreate() {
         super.onCreate()

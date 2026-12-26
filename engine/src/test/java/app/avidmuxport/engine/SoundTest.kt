@@ -89,8 +89,8 @@ class SoundTest {
     @Test
     fun editsKeepTheSound() {
         val sound = tracks.removed(0)
-        val d = start.copy(marked = 20..39, sound = sound)
-        for (edited in listOf(d.deleteMarked()!!, d.keepMarked(), d.insert(listOf(one.whole())), d.append(listOf(one.whole())),
+        val d = start.mark(20..39).copy(sound = sound)
+        for (edited in listOf(d.deleteMarked()!!, d.keepMarked()!!, d.insert(listOf(one.whole())), d.append(listOf(one.whole())),
             d.deleteMarked()!!.moveSegment(-1)!!, d.goTo(5).markStart())) assertEquals(sound, edited.sound)
     }
 
@@ -99,16 +99,16 @@ class SoundTest {
         val h = History(start).edit(start.change { withAdded(music) })
         assertEquals(setOf<AddedSound>(music), h.sounds)
         assertEquals(setOf<AddedSound>(music), h.undo().sounds)
-        assertEquals("a new edit ends redo", emptySet<AddedSound>(), h.undo().edit(start.copy(marked = 0..9).keepMarked()).sounds)
+        assertEquals("a new edit ends redo", emptySet<AddedSound>(), h.undo().edit(start.mark(0..9).keepMarked()!!).sounds)
     }
 
     @Test
     fun aPeakCountsOnlyForWhatWasMeasured() {
-        val part = start.markedSegments
+        val part = start.exportSegments
         val measured = tracks.changed(0) { it.copy(level = Level.Normalized(Peak(-7.5, part))) }
         assertEquals(6.5, measured[0].level.gainDb, 1e-9)
         assertFalse(measured[0].needsMeasuring(part))
-        assertTrue("another part", measured[0].needsMeasuring(start.copy(marked = 0..9).markedSegments))
+        assertTrue("another part", measured[0].needsMeasuring(start.mark(0..9).markedSegments))
         assertFalse("not normalized", tracks[0].needsMeasuring(part))
         for (change in listOf<(SoundTrack) -> SoundTrack>({ it.copy(shiftMs = 5) }, { it.copy(rate = 48000) }, { it.copy(channels = Channels.Mix(1)) }))
             assertTrue(measured.changed(0, change)[0].needsMeasuring(part))

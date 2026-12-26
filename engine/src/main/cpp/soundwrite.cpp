@@ -16,6 +16,12 @@ namespace {
 
 /** Cuts are off by up to half a packet, and may be off by less than 50 ms. */
 constexpr int64_t LONGEST_PACKET = 99000000;
+
+/** Most packets of these say only what has changed since the last complete one, up to 0.1 s before. */
+bool startsOnlyAtKeys(AVCodecID codec) {
+    return codec == AV_CODEC_ID_TRUEHD || codec == AV_CODEC_ID_MLP;
+}
+
 /** Copied sound may be missing for this long without anybody noticing. */
 constexpr int64_t SHORT_GAP = 50000000;
 
@@ -46,12 +52,7 @@ AVStream* addStream(Output& out, const SoundTrack& track, const AVStream* from) 
     if (from) to->disposition = from->disposition;
     if (track.isDefault) to->disposition |= AV_DISPOSITION_DEFAULT;
     else to->disposition &= ~AV_DISPOSITION_DEFAULT;
-    if (from && !track.file) {
-        if (track.codec == SoundCodec::Copy) av_dict_copy(&to->metadata, from->metadata, 0);
-        else if (auto* lang = av_dict_get(from->metadata, "language", nullptr, 0))
-            av_dict_set(&to->metadata, "language", lang->value, 0);
-        av_dict_set(&to->metadata, "encoder", nullptr, 0);
-    }
+    if (from && !track.file) out.nameLike(to, from);
     if (!track.ownLanguage) av_dict_set(&to->metadata, "language", track.language.c_str(), 0);
     return to;
 }
@@ -71,6 +72,9 @@ public:
         const AVOutputFormat* format = out.mux()->oformat;
         if (!format->codec_tag || av_codec_get_id(format->codec_tag, from->codecpar->codec_tag) != from->codecpar->codec_id)
             to_->codecpar->codec_tag = 0;
+        // MXF and some AVI files give a number of channels only. MP4 wants their places too, which are certain for one or two.
+        AVChannelLayout& places = to_->codecpar->ch_layout;
+        if (places.order == AV_CHANNEL_ORDER_UNSPEC && places.nb_channels <= 2) av_channel_layout_default(&places, places.nb_channels);
         to_->time_base = from->time_base;
         if (out.container() == Container::Flac) {
             flac_ = std::make_unique<FlacCopy>(from->codecpar);
@@ -179,6 +183,7 @@ private:
         reached_ = std::max(reached_, at);
         const bool isFirst = at_ == 0, isLast = at_ + 1 == pieces_.size();
         if (!started_) {
+            if (startsOnlyAtKeys(stream_->codecpar->codec_id) && !(pkt->flags & AV_PKT_FLAG_KEY)) return;
             if (isFirst) {
                 // MP4 can start a track part-way into a packet, so the one that spans the cut stays.
                 // MKV cannot; there sound starts with the first whole packet. Files without times start with the
@@ -224,9 +229,10 @@ private:
         if (const int header = stripAdts_ ? adtsHeader(pkt) : 0) pkt->data += header, pkt->size -= header;
         if (flac_) flac_->renumber(pkt);
         pkt->pts = av_rescale_q(place, NANO, to_->time_base);
-        if (lastDts_ != INT64_MIN) pkt->pts = std::max(pkt->pts, lastDts_ + 1);
+        // MKV counts in milliseconds, and TrueHD has packets shorter than that.
+        if (lastDts_ != INT64_MIN) pkt->pts = std::max(pkt->pts, lastDts_ + (out_.mux()->oformat->flags & AVFMT_TS_NONSTRICT ? 0 : 1));
         pkt->dts = lastDts_ = pkt->pts;
-        pkt->duration = av_rescale_q(pkt->duration, stream_->time_base, to_->time_base);
+        pkt->duration = pkt->duration > 0 ? av_rescale_q(pkt->duration, stream_->time_base, to_->time_base) : av_rescale_q(length, NANO, to_->time_base);
         pkt->stream_index = to_->index;
         pkt->pos = -1;
         out_.write(pkt);
@@ -438,6 +444,10 @@ std::string gapProblem(const SoundTrack& track, const std::vector<Piece>& pieces
 
 }  // namespace
 
+static bool isOneOf(AVCodecID codec, std::initializer_list<AVCodecID> all) {
+    return std::find(all.begin(), all.end(), codec) != all.end();
+}
+
 bool canHold(Container container, AVCodecID codec) {
     switch (container) {
         case Container::Mp3: return codec == AV_CODEC_ID_MP3;
@@ -446,8 +456,25 @@ bool canHold(Container container, AVCodecID codec) {
         case Container::Flac: return codec == AV_CODEC_ID_FLAC;
         case Container::Ogg: return codec == AV_CODEC_ID_OPUS || codec == AV_CODEC_ID_VORBIS;
         case Container::M4a: return codec == AV_CODEC_ID_AAC;
+        // For these FFmpeg only names its favorites, or would write what no player reads.
+        case Container::Ts:
+            return isOneOf(codec, {AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_MPEG1VIDEO, AV_CODEC_ID_MPEG2VIDEO, AV_CODEC_ID_MPEG4,
+                                   AV_CODEC_ID_AAC, AV_CODEC_ID_AC3, AV_CODEC_ID_EAC3, AV_CODEC_ID_DTS, AV_CODEC_ID_MP2, AV_CODEC_ID_MP3,
+                                   AV_CODEC_ID_OPUS});
+        case Container::Mpg:
+            return isOneOf(codec, {AV_CODEC_ID_MPEG1VIDEO, AV_CODEC_ID_MPEG2VIDEO, AV_CODEC_ID_AC3, AV_CODEC_ID_DTS, AV_CODEC_ID_MP2, AV_CODEC_ID_MP3});
+        case Container::Flv:
+            return isOneOf(codec, {AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_VP9, AV_CODEC_ID_AV1, AV_CODEC_ID_FLV1, AV_CODEC_ID_VP6F,
+                                   AV_CODEC_ID_VP6A, AV_CODEC_ID_AAC, AV_CODEC_ID_MP3, AV_CODEC_ID_OPUS, AV_CODEC_ID_FLAC});
+        case Container::Mov:
+            if (isOneOf(codec, {AV_CODEC_ID_VP8, AV_CODEC_ID_VP9, AV_CODEC_ID_AV1, AV_CODEC_ID_OPUS, AV_CODEC_ID_FLAC, AV_CODEC_ID_MP2})) return false;
+            break;
+        case Container::RawH264: return codec == AV_CODEC_ID_H264;
+        case Container::RawHevc: return codec == AV_CODEC_ID_HEVC;
         default: break;
     }
+    // FFmpeg calls this experimental, and hardly any player reads it.
+    if (isMp4(container) && codec == AV_CODEC_ID_TRUEHD) return false;
     const AVOutputFormat* format = av_guess_format(muxerName(container), nullptr, nullptr);
     return format && avformat_query_codec(format, codec, FF_COMPLIANCE_NORMAL) == 1;
 }
@@ -469,11 +496,16 @@ std::string copyProblem(const SoundTrack& track, const Layout& layout, Container
         const AVStream* st = p.media->soundStream(p.track);
         if (!canHold(container, st->codecpar->codec_id))
             return std::string(label(container)) + " files cannot hold " + displayName(st->codecpar->codec_id) + " sound.";
+        if (const int rate = st->codecpar->sample_rate; container == Container::Flv && st->codecpar->codec_id == AV_CODEC_ID_MP3 &&
+                                                        rate != 44100 && rate != 22050 && rate != 11025)
+            return "FLV files cannot hold MP3 sound with " + std::to_string(rate) + " Hz.";
         const auto* source = dynamic_cast<const Source*>(p.media.get());
         if (exact && own && source != own) return "The parts come from different videos, so their sound has to be converted to match.";
         own = source;
         if (auto difference = soundDifference(first->codecpar, st->codecpar); !difference.empty())
             return "The parts have different sound: " + difference + ".";
+        if (pieces.size() > 1 && startsOnlyAtKeys(st->codecpar->codec_id))
+            return displayName(st->codecpar->codec_id) + " sound can only start at certain places, so it could not be joined without a gap.";
     }
     if (pieces.size() > 1 || exact || track.file || track.shift) {
         std::vector<std::pair<const Media*, int>> seen;
@@ -535,4 +567,23 @@ std::vector<int64_t> audioPacketHashes(const std::shared_ptr<const Media>& media
         hashes.push_back(static_cast<int64_t>(fnv1a(pkt->data + header, pkt->size - header)));
     }
     return hashes;
+}
+
+int64_t copiedBytes(const SoundTrack& track, const Layout& layout) {
+    int64_t bytes = 0;
+    const PacketPtr pkt = newPacket();
+    for (auto& p : piecesOf(track, layout)) {
+        if (!p.media) continue;
+        const AVStream* stream = p.media->soundStream(p.track);
+        const auto packets = SoundPackets::of(p.media, p.track);
+        packets->seek(p.from, p.from + p.length);
+        for (; packets->next(pkt.get()); av_packet_unref(pkt.get())) {
+            const int64_t time = packetTime(stream, pkt.get());
+            if (time == AV_NOPTS_VALUE) continue;
+            if (time >= p.from + p.length) break;
+            if (time + packetLength(stream, pkt.get()) > p.from) bytes += pkt->size;
+        }
+        av_packet_unref(pkt.get());
+    }
+    return bytes;
 }

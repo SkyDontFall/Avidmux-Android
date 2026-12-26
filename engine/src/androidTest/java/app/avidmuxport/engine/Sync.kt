@@ -12,6 +12,9 @@ import kotlin.math.roundToLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
+/** The file types that every test goes through. [OutputsTest] and the desktop's output_test, join_test and pair_test have the others. */
+val USUAL = listOf(Container.Mp4, Container.Mkv)
+
 /** Exports to a temporary file, gives the opened result and the file to [check], and deletes it. */
 fun exported(edit: Edit, container: Container, check: (VideoSource, File) -> Unit) {
     val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir

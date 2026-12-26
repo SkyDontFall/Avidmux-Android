@@ -7,6 +7,7 @@ import kotlin.math.abs
 data class AudioTrack(
     val codec: String, val channels: Int, val sampleRate: Int, val language: String,
     val layout: String = "", val bitrate: Long = 0, val bits: Int = 0, val isDefault: Boolean = false,
+    val name: String = "",
 )
 
 /** An audio file that edits refer to. Edit operations need no more than this, so tests can do without files. */
@@ -178,7 +179,10 @@ data class SoundTrack(
 }
 
 /** What a track is converted to, with every choice made. [kbps] and [bits] are 0 where they have no meaning. */
-data class SoundFormat(val codec: SoundCodec, val rate: Int, val channels: Int, val kbps: Int, val bits: Int)
+data class SoundFormat(val codec: SoundCodec, val rate: Int, val channels: Int, val kbps: Int, val bits: Int) {
+    /** FFmpeg's name for it, as in [AudioTrack.codec]. */
+    val codecName: String get() = if (codec == SoundCodec.Pcm) "pcm_s${bits}le" else codec.name.lowercase()
+}
 
 /** What this track of a file comes out as when it is converted to [to]. Fills in what the settings leave open. */
 fun SoundTrack.formatFor(source: AudioTrack, to: Encoding = encoding ?: Encoding(SoundCodec.Aac)): SoundFormat {

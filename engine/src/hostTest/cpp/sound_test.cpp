@@ -622,6 +622,35 @@ void checkFlac(const std::string& path, int64_t samples) {
     require(std::all_of(h + 26, h + 42, [](uint8_t b) { return !b; }), "the header has a checksum of other sound");
 }
 
+/** A file may announce a track of which it has no sound. That must neither be offered nor stop an export. */
+std::string emptyTrack() {
+    const std::string path = TEMP + "/empty_track.ts", copy = TEMP + "/empty_track.mkv";
+    {
+        Format in = load(CLIPS + "h264_bf.ts")->open();
+        AVFormatContext* out = nullptr;
+        check(avformat_alloc_output_context2(&out, nullptr, "mpegts", path.c_str()), "output");
+        for (unsigned i = 0; i < in.ctx->nb_streams; i++)
+            check(avcodec_parameters_copy(avformat_new_stream(out, nullptr)->codecpar, in.ctx->streams[i]->codecpar), "output");
+        check(avio_open(&out->pb, path.c_str(), AVIO_FLAG_WRITE), "output");
+        check(avformat_write_header(out, nullptr), "output");
+        for (PacketPtr p = newPacket(); av_read_frame(in.ctx.get(), p.get()) >= 0; av_packet_unref(p.get()))
+            if (p->stream_index == in.video) av_packet_rescale_ts(p.get(), in.ctx->streams[in.video]->time_base, out->streams[in.video]->time_base), check(av_write_frame(out, p.get()), "output");
+        check(av_write_trailer(out), "output");
+        avio_closep(&out->pb);
+        avformat_free_context(out);
+    }
+    const auto s = load(path);
+    require(s->format().ctx->nb_streams == 2, "the file should announce two tracks");
+    require(s->soundTracks() == 0, "a track without sound is offered");
+    const int fd = openFd(copy, O_RDWR | O_CREAT | O_TRUNC);
+    copySegments({{s, s->copyStarts().front(), s->copyEnds().back()}}, tracksOf(*s), 0, Container::Mkv, fd, nullptr);
+    require(Source(fd, nullptr).frameCount() == s->frameCount(), "frames are missing");
+    close(fd);
+    remove(path.c_str());
+    remove(copy.c_str());
+    return "left out";
+}
+
 std::string copiedFiles() {
     std::string notes;
     const auto s = load(CLIPS + "h264_bf.mp4");
@@ -829,7 +858,7 @@ const std::map<std::string, std::string (*)()> TESTS = {
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
     {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},
     {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview},
-    {"failing_storage", failingStorage}};
+    {"failing_storage", failingStorage}, {"empty_track", emptyTrack}};
 
 }  // namespace
 

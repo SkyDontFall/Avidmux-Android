@@ -35,6 +35,9 @@ private:
  */
 std::string copyProblem(const SoundTrack& track, const Layout& layout, Container container, bool exact);
 
+/** About how many bytes of packets this track has if it is copied. */
+int64_t copiedBytes(const SoundTrack& track, const Layout& layout);
+
 /** Whether the container can hold this kind of sound. */
 bool canHold(Container container, AVCodecID codec);
 

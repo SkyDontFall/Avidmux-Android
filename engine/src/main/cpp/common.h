@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -75,10 +76,17 @@ inline uint64_t fnv1a(const uint8_t* data, int size, uint64_t hash = FNV_START) 
     return hash;
 }
 
-/** A codec's short name in capitals, for messages. */
+/** What people call a codec, as codecLabel does in the app. */
 inline std::string displayName(AVCodecID id) {
     const AVCodecDescriptor* d = avcodec_descriptor_get(id);
     std::string s = d ? d->name : "unknown";
+    static constexpr std::pair<const char*, const char*> NAMES[] = {
+        {"h264", "H.264"},       {"mpeg1video", "MPEG-1"}, {"mpeg2video", "MPEG-2"}, {"mpeg4", "MPEG-4"},   {"mjpeg", "Motion JPEG"},
+        {"prores", "ProRes"},    {"eac3", "E-AC3"},        {"opus", "Opus"},         {"vorbis", "Vorbis"},
+    };
+    for (auto& [name, better] : NAMES)
+        if (s == name) return better;
+    if (s.starts_with("pcm_")) return "PCM";
     for (char& c : s) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
     return s;
 }

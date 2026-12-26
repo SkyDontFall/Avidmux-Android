@@ -43,6 +43,9 @@ class Timeline private constructor(val segments: List<Segment>) {
     fun startUs(frame: Int): Long = timeUs(frame) { index, n -> index.startUs(n) }
     fun endUs(frame: Int): Long = timeUs(frame) { index, n -> index.endUs(n) }
 
+    /** The time of a marker: where this frame starts, or the end for the frame count. */
+    fun markerUs(at: Int): Long = if (at == frameCount) durationUs else startUs(at)
+
     private inline fun timeUs(frame: Int, inSource: (FrameIndex, Int) -> Long): Long {
         val i = segmentAt(frame)
         val index = segments[i].source.index
@@ -101,10 +104,6 @@ class Timeline private constructor(val segments: List<Segment>) {
         require(at in 0..frameCount) { "bad position $at" }
         return of(slice(0..<at) + parts + slice(at..lastFrame))
     }
-
-    /** One segment taken out and put back so that it becomes number [to]. */
-    fun withMoved(segment: Int, to: Int): Timeline =
-        of(segments.toMutableList().apply { add(to, removeAt(segment)) })
 
     override fun equals(other: Any?) = other is Timeline && other.segments == segments
     override fun hashCode() = segments.hashCode()

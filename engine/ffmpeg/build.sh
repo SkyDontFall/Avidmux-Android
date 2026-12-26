@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Builds the FFmpeg shared libraries (with dav1d, Opus and LAME linked in) for arm64-v8a.
+# Builds the FFmpeg shared libraries for arm64-v8a, with dav1d, Opus, LAME, libwebp, x264, x265, SVT-AV1 and libvpx in them.
 #
 # Hosts: Linux (including WSL2) or MSYS2 on Windows. See README.md next to this file.
 # Usage: ANDROID_NDK=/path/to/ndk engine/ffmpeg/build.sh
 # Environment:
 #   ANDROID_NDK  NDK r28 or newer (required)
+#   CMAKE        a CMake 3.16 or newer with ninja next to it (default: the newest one in the Android SDK around the NDK)
 #   WORK         scratch directory without spaces (default: /var/tmp/avidmux-ffmpeg)
 #   JOBS         parallel jobs (default: number of CPUs)
 set -euo pipefail
@@ -20,6 +21,16 @@ OPUS_VERSION=1.6.1
 OPUS_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
 LAME_VERSION=4.1
 LAME_SHA256=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
+WEBP_VERSION=1.6.0
+WEBP_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+X264_COMMIT=b35605ace3ddf7c1a5d67a2eb553f034aef41d55  # the stable branch. x264 has no releases.
+X264_SHA256=cd71a7515b0e9a012e1ac9b1f8415bebcaf6fc97d4db32286642ac4c0fbe24f9
+X265_VERSION=4.2
+X265_SHA256=40b1ea0453e0309f0eba934e0ddf533f8f6295966679e8894e8f1c1c8d5e1210
+SVTAV1_VERSION=4.3.0
+SVTAV1_SHA256=95ce8fc2381ba707e65ac8b9b2e165915bfbe9cd4d2f7b0f58d64ce31bd98f6d
+VPX_VERSION=1.17.0
+VPX_SHA256=1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a
 API=29
 PAGE_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
@@ -30,6 +41,9 @@ JOBS="${JOBS:-$(nproc)}"
 
 die() { echo "error: $*" >&2; exit 1; }
 [[ "$WORK" != *" "* ]] || die "WORK must not contain spaces"
+[[ -n "${CMAKE:-}" ]] || CMAKE="$(ls -d "$ANDROID_NDK"/../../cmake/*/bin/cmake{,.exe} 2>/dev/null | sort -V | tail -1)"
+[[ -x "$CMAKE" ]] || die "no CMake in the Android SDK. Install one there or set CMAKE."
+CMAKE="$(cd "$(dirname "$CMAKE")" && pwd)/$(basename "$CMAKE")"
 
 case "$(uname -s)" in
   Linux) HOST_TAG=linux-x86_64; EXE= ;;
@@ -48,11 +62,14 @@ BIN="$ANDROID_NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 TARGET="aarch64-linux-android$API"
 [[ -x "$BIN/clang$EXE" ]] || die "no clang in $BIN"
 
+# What the libraries are made from. Taken now, as somebody could edit these files while this runs.
+MADE_FROM="$(cd "$HERE" && sha256sum build.sh patches/*.patch | tr -d '*')"
+
 mkdir -p "$WORK/dl" "$WORK/src"
 STAGE="$WORK/stage"
 
-fetch() { # url sha256
-  local file="$WORK/dl/${1##*/}"
+fetch() { # url sha256 [name]
+  local file="$WORK/dl/${3:-${1##*/}}"
   [[ -f "$file" ]] || { curl -fL --retry 3 -o "$file.part" "$1" && mv "$file.part" "$file"; }
   echo "$2  $file" | sha256sum -c - || die "checksum mismatch: $file"
 }
@@ -61,6 +78,11 @@ fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA25
 fetch "https://downloads.videolan.org/pub/videolan/dav1d/$DAV1D_VERSION/dav1d-$DAV1D_VERSION.tar.xz" "$DAV1D_SHA256"
 fetch "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
 fetch "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "$LAME_SHA256"
+fetch "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$WEBP_VERSION.tar.gz" "$WEBP_SHA256"
+fetch "https://code.videolan.org/videolan/x264/-/archive/$X264_COMMIT/x264-$X264_COMMIT.tar.gz" "$X264_SHA256"
+fetch "https://bitbucket.org/multicoreware/x265_git/downloads/x265_$X265_VERSION.tar.gz" "$X265_SHA256"
+fetch "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v$SVTAV1_VERSION/SVT-AV1-v$SVTAV1_VERSION.tar.gz" "$SVTAV1_SHA256"
+fetch "https://github.com/webmproject/libvpx/archive/refs/tags/v$VPX_VERSION.tar.gz" "$VPX_SHA256" "libvpx-$VPX_VERSION.tar.gz"
 
 if command -v gpg >/dev/null; then
   export GNUPGHOME="$WORK/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
@@ -78,6 +100,11 @@ tar -xf "$WORK/dl/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$WORK/src" &
 tar -xf "$WORK/dl/dav1d-$DAV1D_VERSION.tar.xz" -C "$WORK/src" &
 tar -xf "$WORK/dl/opus-$OPUS_VERSION.tar.gz" -C "$WORK/src" &
 tar -xf "$WORK/dl/lame-$LAME_VERSION.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/libwebp-$WEBP_VERSION.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/x264-$X264_COMMIT.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/x265_$X265_VERSION.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/SVT-AV1-v$SVTAV1_VERSION.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/libvpx-$VPX_VERSION.tar.gz" -C "$WORK/src" &
 wait
 
 # --- dav1d: static, linked into libavcodec. FFmpeg's own av1 decoder is hardware-only. ---
@@ -105,49 +132,114 @@ meson setup build --cross-file "$WORK/cross.ini" --prefix "$STAGE" --libdir lib 
   -Dtests=disabled -Ddocs=disabled -Dextra-programs=disabled
 ninja -C build -j "$JOBS" install
 
+configure_static() { # log options...
+  local log="$WORK/$1.log"; shift
+  ./configure --host=aarch64-linux-android --prefix="$STAGE" --disable-shared --enable-static --with-pic --disable-dependency-tracking \
+    CC="$BIN/clang$EXE --target=$TARGET" AR="$BIN/llvm-ar$EXE" RANLIB="$BIN/llvm-ranlib$EXE" \
+    NM="$BIN/llvm-nm$EXE" STRIP="$BIN/llvm-strip$EXE" CFLAGS="-O2" "$@" > "$log" 2>&1 \
+    || { tail -30 "$log" >&2; die "configure failed, see $log"; }
+}
 cd "$WORK/src/lame-$LAME_VERSION"
-./configure --host=aarch64-linux-android --prefix="$STAGE" --disable-shared --enable-static --with-pic \
-  --disable-frontend --disable-decoder --disable-dependency-tracking \
-  CC="$BIN/clang$EXE --target=$TARGET" AR="$BIN/llvm-ar$EXE" RANLIB="$BIN/llvm-ranlib$EXE" \
-  NM="$BIN/llvm-nm$EXE" STRIP="$BIN/llvm-strip$EXE" CFLAGS="-O2" > "$WORK/lame.log" 2>&1 \
-  || { tail -30 "$WORK/lame.log" >&2; die "LAME's configure failed"; }
+configure_static lame --disable-frontend --disable-decoder
 make -C libmp3lame -j "$JOBS"
 make -C libmp3lame install
 make -C include install
 
+# --- libwebp: static, for writing animated WebP. FFmpeg reads WebP by itself. ---
+cd "$WORK/src/libwebp-$WEBP_VERSION"
+configure_static webp --enable-libwebpmux --disable-libwebpdemux --disable-libwebpdecoder --disable-gl --disable-sdl \
+  --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic
+make -C sharpyuv -j "$JOBS" install
+make -C src -j "$JOBS" install
+
+# --- x264: 8 bits only, as no phone plays H.264 with 10 bits in hardware. ---
+cd "$WORK/src/x264-$X264_COMMIT"
+CC="$BIN/clang$EXE --target=$TARGET" AS="$BIN/clang$EXE --target=$TARGET" AR="$BIN/llvm-ar$EXE" RANLIB="$BIN/llvm-ranlib$EXE" \
+  STRIP="$BIN/llvm-strip$EXE" STRINGS="$BIN/llvm-strings$EXE" \
+  ./configure --host=aarch64-linux-android --prefix="$STAGE" --enable-static --enable-pic --disable-cli --disable-opencl \
+  --bit-depth=8 --chroma-format=420 > "$WORK/x264.log" 2>&1 || { tail -30 "$WORK/x264.log" >&2; die "configure failed, see $WORK/x264.log"; }
+grep -q '^asm: *yes' "$WORK/x264.log" || die "x264 without assembly is far too slow"
+make -j "$JOBS" install-lib-static
+
+# --- libvpx: only its VP9 encoder. FFmpeg decodes VP9 by itself. ---
+cd "$WORK/src/libvpx-$VPX_VERSION"
+CC="$BIN/clang$EXE --target=$TARGET" CXX="$BIN/clang++$EXE --target=$TARGET" AS="$BIN/clang$EXE --target=$TARGET" \
+  LD="$BIN/clang$EXE --target=$TARGET" AR="$BIN/llvm-ar$EXE" NM="$BIN/llvm-nm$EXE" STRIP="$BIN/llvm-strip$EXE" \
+  ./configure --target=arm64-android-gcc --prefix="$STAGE" --enable-static --disable-shared --enable-pic --disable-examples --disable-tools \
+  --disable-docs --disable-unit-tests --disable-webm-io --disable-libyuv --disable-vp8 --disable-vp9-decoder --enable-vp9-highbitdepth \
+  --enable-runtime-cpu-detect --disable-realtime-only > "$WORK/vpx.log" 2>&1 || { tail -30 "$WORK/vpx.log" >&2; die "configure failed, see $WORK/vpx.log"; }
+make -j "$JOBS" install
+
+# --- x265 and SVT-AV1: built with CMake, which may be a Windows program that wants paths in its own way. ---
+native() { if [[ -n "$EXE" ]]; then cygpath -m "$1"; else echo "$1"; fi; }
+NINJA="$(dirname "$CMAKE")/ninja$EXE"
+cmake_static() { # source build options...
+  local from="$1" to="$2"; shift 2
+  # llvm-ar: SVT-AV1 looks for it in PATH.
+  PATH="$PATH:$BIN" "$CMAKE" -S "$from" -B "$to" -G Ninja -DCMAKE_MAKE_PROGRAM="$(native "$NINJA")" \
+    -DCMAKE_TOOLCHAIN_FILE="$(native "$ANDROID_NDK/build/cmake/android.toolchain.cmake")" -DANDROID_ABI=arm64-v8a \
+    -DANDROID_PLATFORM="$API" -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_INSTALL_PREFIX="$(native "$STAGE")" -DCMAKE_INSTALL_LIBDIR=lib "$@"
+  PATH="$PATH:$BIN" "$NINJA" -C "$to" -j "$JOBS"
+}
+cd "$WORK/src/x265_$X265_VERSION"
+# x265 does not know that it can ask Android what the processor can do. Without asking, it uses SVE on phones that have none.
+grep -q 'CMAKE_SYSTEM_NAME MATCHES "Linux|Darwin|Windows"' source/CMakeLists.txt || die "x265 looks for the processor's features in another way now"
+sed -i 's/CMAKE_SYSTEM_NAME MATCHES "Linux|Darwin|Windows"/CMAKE_SYSTEM_NAME MATCHES "Android|Linux|Darwin|Windows"/' source/CMakeLists.txt
+X265=(-DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON -DENABLE_LIBNUMA=OFF -DCROSS_COMPILE_ARM64=ON "-DASM_FLAGS=--target=$TARGET")
+# Each build knows one bit depth. The one for 8 bits hands 10 bits over to the other, but only if EXTRA_LIB names it.
+cmake_static source build10 "${X265[@]}" -DHIGH_BIT_DEPTH=ON -DEXPORT_C_API=OFF
+cmake_static source build8 "${X265[@]}" -DEXTRA_LIB=x265_main10 -DLINKED_10BIT=ON
+grep -q -e '-DLINKED_10BIT=1' build8/build.ninja || die "x265 would not know its part for 10 bits"
+"$NINJA" -C build8 install
+cp build10/libx265.a "$STAGE/lib/libx265_main10.a"
+for b in build8 build10; do grep -q '^AARCH64_RUNTIME_CPU_DETECT:BOOL=ON' $b/CMakeCache.txt || die "x265 would not ask what the processor can do"; done
+# x265 names libraries here that do not exist for Android.
+sed -i -e 's/^Libs:.*/Libs: -L${libdir} -lx265 -lx265_main10 -lc++_static -lc++abi -lm -ldl/' -e '/^Libs.private:/d' "$STAGE/lib/pkgconfig/x265.pc"
+cd "$WORK/src/SVT-AV1-v$SVTAV1_VERSION"
+cmake_static . build -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF
+"$NINJA" -C build install
+# CMake wrote down its own way of naming this folder, and that can contain spaces, which FFmpeg's configure cannot handle.
+sed -i "s|^prefix=.*|prefix=$STAGE|" "$STAGE/lib/pkgconfig/x265.pc" "$STAGE/lib/pkgconfig/SvtAv1Enc.pc"
+
 # --- FFmpeg ---
 join() { local IFS=,; echo "$*"; }
-DEMUXERS=(mov matroska mpegts avi mp3 aac flac wav ogg ac3 eac3)
-MUXERS=(mp4 matroska matroska_audio ipod mp3 ac3 eac3 flac ogg wav)
-VIDEO_DECODERS=(h264 hevc mpeg1video mpeg2video mpeg4 msmpeg4v2 msmpeg4v3 vp9 libdav1d png
+DEMUXERS=(mov matroska mpegts avi flv asf mpegps mxf mp3 aac flac wav ogg ac3 eac3 srt ass webvtt
+  mpegvideo m4v h264 hevc dts truehd loas)  # MPG, VOB and TS files often do not name their codecs. FFmpeg recognizes them with these.
+MUXERS=(mp4 mov matroska matroska_audio flv mpegts mpeg2vob h264 hevc gif webp ipod mp3 ac3 eac3 flac ogg wav)
+VIDEO_DECODERS=(h264 hevc mpeg1video mpeg2video mpeg4 msmpeg4v2 msmpeg4v3 vp8 vp9 libdav1d
+  flv vp6 vp6a vp6f wmv1 wmv2 wmv3 vc1 mjpeg prores dnxhd png webp bmp tiff
   h264_mediacodec hevc_mediacodec mpeg2_mediacodec mpeg4_mediacodec vp9_mediacodec av1_mediacodec)
-AUDIO_DECODERS=(aac aac_latm ac3 eac3 mp1 mp2 mp3 opus vorbis flac alac dca mlp truehd wmav2
+AUDIO_DECODERS=(aac aac_latm ac3 eac3 mp1 mp2 mp3 opus vorbis flac alac dca mlp truehd
+  wmav1 wmav2 wmapro speex nellymoser adpcm_swf
   pcm_alaw pcm_mulaw pcm_u8 pcm_s8 pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_s32be
   pcm_f32le pcm_f32be pcm_f64le pcm_bluray pcm_dvd adpcm_ms adpcm_ima_wav)
-ENCODERS=(h264_mediacodec hevc_mediacodec png aac ac3 flac pcm_s16le pcm_s24le libopus libmp3lame)
-PARSERS=(h264 hevc mpegvideo mpeg4video vp9 av1 aac aac_latm ac3 dca flac mlp mpegaudio opus vorbis png)
+SUBTITLE_DECODERS=(subrip ass movtext webvtt text)
+ENCODERS=(h264_mediacodec hevc_mediacodec av1_mediacodec vp9_mediacodec libx264 libx265 libsvtav1 libvpx_vp9 png gif libwebp_anim aac ac3 flac pcm_s16le pcm_s24le libopus libmp3lame
+  subrip ass movtext)
+PARSERS=(h264 hevc mpegvideo mpeg4video vc1 vp8 vp9 av1 mjpeg dnxhd aac aac_latm ac3 dca flac mlp mpegaudio opus vorbis png)
 # buffer, buffersink, abuffer and abuffersink are always built in.
 FILTERS=(scale pad format transpose hflip vflip setsar
-  setparams aformat aresample atrim asetpts anull null)
+  fps split palettegen paletteuse setparams aformat aresample atrim asetpts anull null)
 
 cd "$WORK/src/ffmpeg-$FFMPEG_VERSION"
 for p in "$HERE"/patches/*.patch; do
-  if command -v patch >/dev/null; then patch -p1 --forward < "$p"; else git apply -p1 "$p"; fi || die "$p does not apply"; done
+  if command -v patch >/dev/null; then patch -p1 --forward < "$p"; else git -c core.autocrlf=false apply -p1 "$p"; fi || die "$p does not apply"; done
 export PKG_CONFIG_LIBDIR="$STAGE/lib/pkgconfig"
 CONFIGURE=(
   --prefix="$STAGE" --enable-cross-compile --target-os=android --arch=aarch64 --cpu=armv8-a
   --cc="$BIN/clang$EXE --target=$TARGET" --cxx="$BIN/clang++$EXE --target=$TARGET"
   --ar="$BIN/llvm-ar$EXE" --nm="$BIN/llvm-nm$EXE" --ranlib="$BIN/llvm-ranlib$EXE"
   --strip="$BIN/llvm-strip$EXE" --host-cc=gcc --pkg-config=pkg-config --pkg-config-flags=--static
-  --extra-ldflags="$PAGE_FLAGS -L$STAGE/lib"
+  --extra-ldflags="$PAGE_FLAGS -Wl,--gc-sections -L$STAGE/lib"  # leaves out what nothing uses, about 0.9 MB
   --enable-shared --disable-static --enable-pic
   --enable-gpl --enable-version3 --disable-nonfree
   --disable-autodetect --enable-jni --enable-mediacodec --enable-zlib --enable-libdav1d
-  --enable-libopus --enable-libmp3lame --extra-cflags="-I$STAGE/include"
+  --enable-libopus --enable-libmp3lame --enable-libwebp --enable-libx264 --enable-libx265 --enable-libsvtav1 --enable-libvpx --extra-cflags="-I$STAGE/include"
   --disable-programs --disable-doc --disable-avdevice --disable-network --disable-debug
   --disable-everything --enable-protocol=file,fd,pipe --enable-bsfs
   --enable-demuxer="$(join "${DEMUXERS[@]}")" --enable-muxer="$(join "${MUXERS[@]}")"
-  --enable-decoder="$(join "${VIDEO_DECODERS[@]}" "${AUDIO_DECODERS[@]}")"
+  --enable-decoder="$(join "${VIDEO_DECODERS[@]}" "${AUDIO_DECODERS[@]}" "${SUBTITLE_DECODERS[@]}")"
   --enable-encoder="$(join "${ENCODERS[@]}")" --enable-parser="$(join "${PARSERS[@]}")"
   --enable-filter="$(join "${FILTERS[@]}")"
 )
@@ -162,9 +254,9 @@ need() { # suffix names...
   done
 }
 need DEMUXER "${DEMUXERS[@]}"; need MUXER "${MUXERS[@]}"; need ENCODER "${ENCODERS[@]}"
-need DECODER "${VIDEO_DECODERS[@]}" "${AUDIO_DECODERS[@]}"; need PARSER "${PARSERS[@]}"
+need DECODER "${VIDEO_DECODERS[@]}" "${AUDIO_DECODERS[@]}" "${SUBTITLE_DECODERS[@]}"; need PARSER "${PARSERS[@]}"
 need FILTER "${FILTERS[@]}"
-need BSF h264_mp4toannexb hevc_mp4toannexb aac_adtstoasc extract_extradata
+need BSF h264_mp4toannexb hevc_mp4toannexb aac_adtstoasc extract_extradata h264_metadata hevc_metadata av1_metadata vp9_metadata
 need PROTOCOL fd
 (( ${#missing[@]} == 0 )) || die "missing from this configuration: ${missing[*]}"
 grep -q '^#define FFMPEG_LICENSE "GPL version 3 or later"' config.h || die "unexpected license"
@@ -185,8 +277,14 @@ for lib in avutil swresample swscale avcodec avformat avfilter; do
   "$BIN/llvm-strip$EXE" --strip-unneeded -o "$WORK/lib$lib.so" "$so"
   cp "$WORK/lib$lib.so" "$JNILIBS/"
 done
-{ echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "NDK $NDK_REVISION"
+{ echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "libwebp $WEBP_VERSION"
+  echo "x264 $X264_COMMIT"; echo "x265 $X265_VERSION"; echo "SVT-AV1 $SVTAV1_VERSION"; echo "libvpx $VPX_VERSION"; echo "NDK $NDK_REVISION"
   echo "sources: https://ffmpeg.org/releases/ https://downloads.videolan.org/pub/videolan/dav1d/"
   echo "  https://downloads.xiph.org/releases/opus/ https://sourceforge.net/projects/lame/files/lame/"
+  echo "  https://storage.googleapis.com/downloads.webmproject.org/releases/webp/ https://code.videolan.org/videolan/x264"
+  echo "  https://bitbucket.org/multicoreware/x265_git https://gitlab.com/AOMediaCodec/SVT-AV1 https://github.com/webmproject/libvpx"
+  echo "SHA-256 of what they were made from, and of the libraries. testclips/phone_tests.py compares them:"
+  echo "$MADE_FROM"
+  (cd "$JNILIBS" && sha256sum lib*.so | tr -d '*')
 } > "$HERE/out/BUILD_INFO.txt"
 echo "Done. All LOAD segments are 16 KB aligned:"; ls -l "$JNILIBS"

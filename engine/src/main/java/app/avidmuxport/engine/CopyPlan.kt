@@ -26,6 +26,28 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
     fun startUs(chosenUs: Long): Long =
         chosenUs + moves.filter { it.segment == 0 && !it.isEnd }.sumOf { m -> chosen[0].source.index.run { startUs(m.possible) - startUs(m.chosen) } }
 
+    /**
+     * When in the copy this frame of the chosen part is shown, in microseconds. If the copy leaves it out, the next one
+     * counts. Null if there is none.
+     */
+    fun placeOf(frame: Int): Long? {
+        val whole = Timeline.of(chosen)
+        val segment = whole.segmentAt(frame)
+        val kept = chosen.indices.map { i ->
+            fun moved(isEnd: Boolean, frame: Int) = moves.find { it.segment == i && it.isEnd == isEnd }?.possible ?: frame
+            chosen[i].run { copy(frames = moved(false, frames.first)..moved(true, frames.last)) }
+        }
+        val before = kept.take(segment).sumOf { it.durationUs }
+        val at = whole.sourceFrame(frame).frame
+        return kept[segment].run {
+            when {
+                at <= frames.last -> before + source.index.run { startUs(maxOf(at, frames.first)) - startUs(frames.first) }
+                segment < kept.lastIndex -> before + durationUs
+                else -> null
+            }
+        }
+    }
+
     companion object {
         /**
          * Moves each cut that is not clean to the nearest place that is. A single segment instead grows, so

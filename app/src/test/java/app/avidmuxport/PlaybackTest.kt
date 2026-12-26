@@ -88,13 +88,14 @@ class PlaybackTest {
     @Test
     fun playsAcrossCutsAndFiles() {
         open("h264_bf.mp4", "insert.mp4")
-        model.goTo(20); model.setStart(); model.goTo(109); model.setEnd(); model.deleteMarked()
+        model.goTo(20); model.setStart(); model.goTo(110); model.setEnd(); model.deleteMarked()
         assertEquals(listOf(20, 60), draft.timeline.cuts)
         model.goTo(5)
         val seen = play()
         assertEquals("never goes back", seen.sorted(), seen)
         assertEquals(5, seen.first())
         assertEquals(draft.timeline.lastFrame, seen.last())
+        assertEquals("the last frame was played to its end", draft.timeline.durationUs, draft.positionUs)
         // The clock of the test runs in steps of 10 ms and the display follows every 33 ms.
         assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b - a <= 3 })
     }
@@ -137,7 +138,7 @@ class PlaybackTest {
         for (name in names) {
             open(name)
             for (cut in listOf(false, true)) {
-                if (cut) { model.goTo(0); model.setStart(); model.goTo(9); model.setEnd(); model.deleteMarked() }
+                if (cut) { model.goTo(0); model.setStart(); model.goTo(10); model.setEnd(); model.deleteMarked() }
                 // The stand-in decoder does not sort B-frames, but nothing comes before a keyframe.
                 val start = if ("nobf" in name) 40 else draft.timeline.keyframeAfter(30)!!
                 model.goTo(start)

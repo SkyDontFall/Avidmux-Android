@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstring>
 #include <map>
-#include <mutex>
 
 #include "decoder.h"
 #include "render.h"
@@ -43,11 +42,6 @@ double unevenness(const Source& s, int first, int last) {
     return std::clamp(mean / double(std::max<int64_t>(1, *middle)), 1., 2.);
 }
 
-AVRational pixelAspect(const Source& s) {
-    AVRational a = av_guess_sample_aspect_ratio(s.format().ctx.get(), const_cast<AVStream*>(s.video()), nullptr);
-    return a.num > 0 && a.den > 0 ? a : AVRational{1, 1};
-}
-
 FramePtr allocate(AVPixelFormat format, int w, int h) {
     FramePtr f = newFrame();
     f->format = format;
@@ -57,19 +51,35 @@ FramePtr allocate(AVPixelFormat format, int w, int h) {
     return f;
 }
 
+/** The same picture without a copy, and without what the decoder says about it, such as the kind of frame it was. */
+FramePtr share(const AVFrame* f) {
+    FramePtr out = newFrame();
+    out->format = f->format, out->width = f->width, out->height = f->height;
+    for (int i = 0; i < AV_NUM_DATA_POINTERS; i++) {
+        out->data[i] = f->data[i], out->linesize[i] = f->linesize[i];
+        if (f->buf[i] && !(out->buf[i] = av_buffer_ref(f->buf[i]))) throw std::bad_alloc();
+    }
+    return out;
+}
+
 template <typename T>
 T* row(const AVFrame* f, int plane, int y) {
     return reinterpret_cast<T*>(f->data[plane] + int64_t(y) * f->linesize[plane]);
 }
 
-/** Puts a planar picture in the middle of a black NV12 or P010 one. P010 keeps its 10 bits at the top. */
+/** Puts a planar picture in the middle of a black one, which is planar, NV12 or P010. P010 keeps its 10 bits at the top. */
 template <typename T>
 void letterbox(const AVFrame* small, AVFrame* out, bool fullRange) {
-    constexpr int shift = sizeof(T) == 2 ? 6 : 0, deeper = sizeof(T) == 2 ? 2 : 0;
+    const bool planar = out->format == AV_PIX_FMT_YUV420P || out->format == AV_PIX_FMT_YUV420P10;
+    const int shift = sizeof(T) == 2 && !planar ? 6 : 0;
+    constexpr int deeper = sizeof(T) == 2 ? 2 : 0;
     const T black = T((fullRange ? 0 : 16 << deeper) << shift), gray = T((128 << deeper) << shift);
     const int x0 = (out->width - small->width) / 4 * 2, y0 = (out->height - small->height) / 4 * 2;
     for (int y = 0; y < out->height; y++) std::fill_n(row<T>(out, 0, y), out->width, black);
-    for (int y = 0; y < out->height / 2; y++) std::fill_n(row<T>(out, 1, y), out->width, gray);
+    for (int y = 0; y < out->height / 2; y++) {
+        std::fill_n(row<T>(out, 1, y), planar ? out->width / 2 : out->width, gray);
+        if (planar) std::fill_n(row<T>(out, 2, y), out->width / 2, gray);
+    }
     for (int y = 0; y < small->height; y++) {
         const T* from = row<T>(small, 0, y);
         T* to = row<T>(out, 0, y + y0) + x0;
@@ -77,33 +87,53 @@ void letterbox(const AVFrame* small, AVFrame* out, bool fullRange) {
     }
     for (int y = 0; y < small->height / 2; y++) {
         const T *u = row<T>(small, 1, y), *v = row<T>(small, 2, y);
+        if (planar) {
+            std::copy_n(u, small->width / 2, row<T>(out, 1, y + y0 / 2) + x0 / 2);
+            std::copy_n(v, small->width / 2, row<T>(out, 2, y + y0 / 2) + x0 / 2);
+            continue;
+        }
         T* to = row<T>(out, 1, y + y0 / 2) + x0;
         for (int x = 0; x < small->width / 2; x++) *to++ = T(u[x] << shift), *to++ = T(v[x] << shift);
     }
 }
 
-/** Turns decoded frames into NV12 or P010 frames of the output's size and colors. */
+/** The frames of the output: their size, how far players turn them, and the shape of their pixels. */
+struct Canvas {
+    int width, height, rotation;
+    AVRational aspect;
+};
+
+/** Turns decoded frames into frames of the output's size, colors and format. */
 class Fitter {
 public:
-    Fitter(const Source& main, const Source& own, int w, int h, bool tenBit)
-        : main_(main), own_(own), w_(w), h_(h), tenBit_(tenBit) {}
+    /** isMain says that the canvas was made for this source. */
+    Fitter(const Canvas& canvas, const Source& own, bool isMain, AVPixelFormat format)
+        : canvas_(canvas), own_(own), isMain_(isMain), to_(format), tenBit_(format == AV_PIX_FMT_P010 || format == AV_PIX_FMT_YUV420P10) {}
 
-    FramePtr fit(const AVFrame* f, AVColorSpace matrix, bool fullRange) {
-        FramePtr out = allocate(tenBit_ ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12, w_, h_);
-        if (&main_ == &own_) {
+    /** layout is that of FFmpeg's decoder if the picture may have another one, see FrameDecoder::planes(). */
+    FramePtr fit(const AVFrame* f, AVPixelFormat layout, AVColorSpace matrix, bool fullRange) {
+        // Turn needed to bring the picture into the stored orientation of the output.
+        const int turn = (own_.rotation() - canvas_.rotation + 360) % 360;
+        const bool ready = isMain_ && !turn && f->format == to_ && f->width == canvas_.width && f->height == canvas_.height &&
+                           matrixOf(f) == matrix && isFullRange(f) == fullRange;
+        if (ready) return share(f);
+        // Scaling and leaving out bits would round the samples of another layout differently.
+        FramePtr planes;
+        if (layout != AV_PIX_FMT_NONE && f->format != layout) planes = inPlanes(f, layout), f = planes.get();
+        FramePtr out = allocate(to_, canvas_.width, canvas_.height);
+        if (isMain_ && !turn) {
             scale(f, out.get(), matrix, fullRange);
             return out;
         }
-        // Turn needed to bring the clip into the main video's stored orientation.
-        const int turn = (own_.rotation() - main_.rotation() + 360) % 360;
         const bool side = turn % 180;
-        const double ownAspect = av_q2d(pixelAspect(own_)), mainAspect = av_q2d(pixelAspect(main_));
+        const double ownAspect = av_q2d(pixelAspect(own_)), outAspect = av_q2d(canvas_.aspect);
         double w = f->width * ownAspect, h = f->height;
-        // The main video's pixels may not be square; its stored width counts mainAspect per pixel.
+        // The output's pixels may not be square; its stored width counts outAspect per pixel.
         if (side) std::swap(w, h);
-        const double zoom = std::min(w_ * mainAspect / w, h_ / h);
-        const int fw = std::clamp(int(std::lround(w * zoom / mainAspect / 2)) * 2, 2, w_);
-        const int fh = std::clamp(int(std::lround(h * zoom / 2)) * 2, 2, h_);
+        const double zoom = std::min(canvas_.width * outAspect / w, canvas_.height / h);
+        int fw = std::clamp(int(std::lround(w * zoom / outAspect / 2)) * 2, 2, canvas_.width);
+        int fh = std::clamp(int(std::lround(h * zoom / 2)) * 2, 2, canvas_.height);
+        if (isMain_) fw = canvas_.width, fh = canvas_.height;
 
         const AVPixelFormat planar = tenBit_ ? AV_PIX_FMT_YUV420P10 : AV_PIX_FMT_YUV420P;
         FramePtr small = allocate(planar, side ? fh : fw, side ? fw : fh);
@@ -132,39 +162,20 @@ private:
               "Converting the video");
     }
 
-    const Source &main_, &own_;
-    int w_, h_;
+    const Canvas& canvas_;
+    const Source& own_;
+    bool isMain_;
+    AVPixelFormat to_;
     bool tenBit_;
     SwsPtr sws_;
     int width_ = 0, height_ = 0, format_ = -1;
 };
 
-#ifndef __ANDROID__
-/** x265 stands in for the phone's encoder in desktop tests and only takes planar video. */
-FramePtr toPlanar(const AVFrame* f, AVPixelFormat format) {
-    FramePtr out = allocate(format, f->width, f->height);
-    SwsPtr sws(sws_getContext(f->width, f->height, static_cast<AVPixelFormat>(f->format), f->width, f->height, format,
-                              SWS_POINT, nullptr, nullptr, nullptr));
-    check(sws_scale(sws.get(), f->data, f->linesize, 0, f->height, out->data, out->linesize), "Video frame");
-    return out;
-}
-#endif
-
+/** Who encodes, and how many bits each sample keeps. */
 struct Target {
-    bool hevc;
+    Encoder encoder;
     bool tenBit;
 };
-
-const AVCodec* videoEncoder(const char* codec) {
-#ifdef __ANDROID__
-    const std::string name = std::string(codec) + "_mediacodec";
-#else  // desktop tests
-    const std::string name = std::string(codec) == "hevc" ? "libx265" : "libx264";
-#endif
-    const AVCodec* c = avcodec_find_encoder_by_name(name.c_str());
-    if (!c) throw Error("This build has no " + name + " encoder.");
-    return c;
-}
 
 const Segment& firstOf(const Source& main, const std::vector<Segment>& segments) {
     for (auto& s : segments)
@@ -172,282 +183,382 @@ const Segment& firstOf(const Source& main, const std::vector<Segment>& segments)
     throw Error("There is nothing to export.");
 }
 
-/** Whether the phone's HEVC encoder takes 10-bit video of this size. */
-bool canEncodeTenBit(int width, int height) {
-    static std::mutex lock;
-    static std::map<std::pair<int, int>, bool> known;
-    std::lock_guard guard(lock);
-    auto [it, isNew] = known.try_emplace({width, height});
-    if (isNew) {
-        const AVCodec* codec = videoEncoder("hevc");
-        CodecPtr c(avcodec_alloc_context3(codec));
-        c->width = width;
-        c->height = height;
-#ifdef __ANDROID__
-        c->pix_fmt = AV_PIX_FMT_P010;
-#else
-        c->pix_fmt = AV_PIX_FMT_YUV420P10;
-#endif
-        c->profile = AV_PROFILE_HEVC_MAIN_10;
-        c->time_base = {1, 30};
-        c->framerate = {30, 1};
-        c->gop_size = 30;
-        c->bit_rate = 10000000;
-        it->second = avcodec_open2(c.get(), codec, nullptr) >= 0;
-    }
-    return it->second;
+/**
+ * How the frames of an output with this main video are, whose shorter side becomes side unless that is 0 or more than it has.
+ * A container that cannot say how they are turned and shaped gets the picture as it is seen.
+ */
+Canvas canvasFor(const Source& main, Container container, int side) {
+    // H.264 and HEVC store 4:2:0 video in even sizes only.
+    Canvas c{FFALIGN(main.videoParams()->width, 2), FFALIGN(main.videoParams()->height, 2), main.rotation(), pixelAspect(main)};
+    if (const int now = std::min(c.width, c.height); side && side < now)
+        for (int* length : {&c.width, &c.height}) *length = std::max(2, int(std::lround(double(*length) * side / now / 2)) * 2);
+    if (storesLook(container)) return c;
+    if (c.rotation % 180) std::swap(c.width, c.height), c.aspect = av_inv_q(c.aspect);
+    c.rotation = 0;
+    return c;
 }
 
-/** HEVC stays HEVC. So does deep video in newer codecs, as phones encode 10 bits only in HEVC. */
-Target targetFor(const Source& main) {
-    const AVCodecParameters* par = main.videoParams();
-    const bool deep = main.bitDepth() > 8 && par->codec_id != AV_CODEC_ID_H264 &&
-                      canEncodeTenBit(FFALIGN(par->width, 2), FFALIGN(par->height, 2));
-    return {par->codec_id == AV_CODEC_ID_HEVC || deep, deep};
+/**
+ * Without a choice of the user, HEVC stays HEVC. So does deep video in newer codecs, as every phone that encodes 10 bits
+ * can do that in HEVC.
+ */
+Target targetFor(const Source& main, Container container, const VideoEncoding& encoding) {
+    const Canvas size = canvasFor(main, container, encoding.side);
+    const bool isDeep = main.bitDepth() > 8;
+    if (encoding.encoder != Encoder::Auto) return {encoding.encoder, isDeep && canEncode(encoding.encoder, size.width, size.height, true)};
+    const AVCodecID codec = main.videoParams()->codec_id;
+    const bool wanted = container == Container::RawHevc;
+    if (!wanted && !canHold(container, AV_CODEC_ID_HEVC)) return {Encoder::PhoneH264, false};
+    const bool deep = isDeep && (wanted || codec != AV_CODEC_ID_H264) && canEncode(Encoder::PhoneHevc, size.width, size.height, true);
+    return {wanted || codec == AV_CODEC_ID_HEVC || deep ? Encoder::PhoneHevc : Encoder::PhoneH264, deep};
 }
 
 class Job {
 public:
     Job(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-        Container container, int fd, const Progress& progress)
-        : segments_(segments), main_(main), tracks_(tracks), start_(start), out_(fd, container, 0.05, progress) {
+        Container container, int fd, const Progress& progress, const Look& look, const Extras& extras, const VideoEncoding& encoding)
+        : segments_(segments), main_(main), tracks_(tracks), start_(start), look_(look), extras_(extras), encoding_(encoding),
+          target_(targetFor(main, container, encoding)), twice_(takesTwoPasses(target_.encoder, encoding)), canvas_(canvasFor(main, container, encoding.side)),
+          out_(fd, container, 0.05, progress) {
+        if (auto problem = encodeProblem(main, container, encoding); !problem.empty()) throw Error(problem);
         for (auto& s : segments)
             if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount())
                 throw Error("The range is not valid.");
+        if (encoding_.twoPasses && !twice_) throw Error("Two passes need a bitrate and one of the encoders x264, x265 and libvpx.");
+        out_.add(extras, Layout::of(segments, NANO, start).length);
     }
 
     /** Returns the number of clipped samples. */
     int64_t run() {
-        {
-            const Segment& s = firstOf(main_, segments_);
-            FrameDecoder decoder(main_, 1);
-            openVideo(s, decoder.get(s.first));
-        }
-        for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last);
-        out_.requireSpace(static_cast<int64_t>(video_->bit_rate / 8. * total_));
-        sound_ = std::make_unique<SoundTracks>(out_, tracks_, Layout::of(segments_, timeBase_, start_));
-        copyMetadata(mux(), main_.format().ctx.get());
+        for (auto& s : segments_) total_ += seconds(*s.source, s.first, s.last), count_ += s.last - s.first + 1;
+        format_ = describe();
+        out_.requireSpace(static_cast<int64_t>(double(format_.bitrate) / 8 * total_));
+        std::string notes;
+        if (twice_) notes = firstPass();
+        video_ = openEncoder(target_.encoder, encoding_, format_, twice_ ? Pass::Second : Pass::Only, notes.data());
+        addVideo();
+        const Layout layout = Layout::of(segments_, timeBase_, start_);
+        sound_ = std::make_unique<SoundTracks>(out_, tracks_, layout);
+        texts_ = std::make_unique<SubtitleTracks>(out_, extras_.subtitles, layout, video_->width, video_->height);
         out_.start();
 
-        for (auto& s : segments_) segment(s);
-        send(nullptr);
-        if (written_ != sent_)
-            throw Error("The phone's video encoder returned " + std::to_string(written_) + " of " +
-                        std::to_string(sent_) + " frames, so the result would not be exact.");
+        eachFrame([&](const AVFrame* f) {
+            durations_[f->pts] = f->duration;
+            encode(video_.get(), f, [&](AVPacket* p) { write(p); });
+            sound_->writeUntil(av_rescale_q(f->pts + f->duration, timeBase_, NANO));
+            texts_->writeUntil(av_rescale_q(f->pts + f->duration, timeBase_, NANO));
+            // An encoder may keep many frames before it returns the first one.
+            sent_++;
+            tellProgress();
+        });
+        encode(video_.get(), nullptr, [&](AVPacket* p) { write(p); });
+        if (!durations_.empty())
+            throw Error("The video encoder returned " + std::to_string(count_ - int(durations_.size())) + " of " +
+                        std::to_string(count_) + " frames, so the result would not be exact.");
         sound_->finish();
+        texts_->finish();
         out_.finish();
         return sound_->clipped();
     }
 
 private:
+    /** How much of the progress bar the first of two passes gets. */
+    static constexpr double FIRST_PASS = 0.35;
+
     AVFormatContext* mux() { return out_.mux(); }
 
-    /** s is a part of the main video and first its first frame. */
-    void openVideo(const Segment& s, const AVFrame* first) {
-        const AVCodecParameters* par = main_.videoParams();
-        const Target target = targetFor(main_);
-        tenBit_ = target.tenBit;
-        const AVCodec* codec = videoEncoder(target.hevc ? "hevc" : "h264");
-        // H.264 and HEVC store 4:2:0 video in even sizes only.
-        width_ = FFALIGN(par->width, 2);
-        height_ = FFALIGN(par->height, 2);
-        matrix_ = matrixOf(first);
-        fullRange_ = isFullRange(first);
+    void tellProgress() {
+        const double before = twice_ ? FIRST_PASS : 0;
+        out_.report(before + (1 - before) * (sent_ + written_) / (2. * count_));
+    }
+
+    /** The new video, with the colors of the main one. */
+    VideoFormat describe() {
+        const Segment& s = firstOf(main_, segments_);
+        FrameDecoder decoder(main_, 1);
+        const AVFrame* first = decoder.get(s.first);
+        // Pictures become what players expect of a video. HDR ones say so and keep their curve.
+        const bool usual = main_.images() || first->colorspace == AVCOL_SPC_RGB;
+        const bool hdr = first->color_trc == AVCOL_TRC_SMPTE2084 || first->color_trc == AVCOL_TRC_ARIB_STD_B67;
+        matrix_ = !usual ? matrixOf(first) : hdr ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+        fullRange_ = !usual && isFullRange(first);
         std::vector<AVRational> bases;
         for (auto& part : segments_) bases.push_back(part.source->video()->time_base);
         timeBase_ = commonTimeBase(bases);
+        double fps = (s.last - s.first + 1) / seconds(main_, s.first, s.last), rate = double(encoding_.bitrate);
+        // What the user chose is for all frames together.
+        if (rate) fps = count_ / total_;
+        else rate = usualRate(s, fps);
+        VideoFormat format = {
+            canvas_.width, canvas_.height, canvas_.aspect, timeBase_, fps, static_cast<int64_t>(rate), target_.tenBit,
+            usual ? AVCOL_RANGE_MPEG : first->color_range, usual ? matrix_ : first->colorspace,
+            usual && !hdr ? AVCOL_PRI_BT709 : first->color_primaries, usual && !hdr ? AVCOL_TRC_BT709 : first->color_trc,
+            first->chroma_location, main_.videoParams(),
+        };
+        if (canvas_.width != first->width || canvas_.height != first->height) nameColors(format);
+        return format;
+    }
+
+    /**
+     * Players guess the colors that a video does not name from its size, so another size could look different. Android
+     * guesses each fact by itself, so all three have to be there.
+     */
+    void nameColors(VideoFormat& f) const {
+        const bool sd = matrix_ == AVCOL_SPC_SMPTE170M || matrix_ == AVCOL_SPC_BT470BG, hd = matrix_ == AVCOL_SPC_BT709, wide = matrix_ == AVCOL_SPC_BT2020_NCL;
+        if (!sd && !hd && !wide) return;
+        f.matrix = matrix_;
+        if (f.primaries == AVCOL_PRI_UNSPECIFIED) f.primaries = hd ? AVCOL_PRI_BT709 : wide ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT470BG;
+        if (f.curve == AVCOL_TRC_UNSPECIFIED) f.curve = hd ? AVCOL_TRC_BT709 : wide ? AVCOL_TRC_BT2020_10 : AVCOL_TRC_SMPTE170M;
+    }
+
+    /** Enough bits per second to lose little, for the phone's encoders. */
+    double usualRate(const Segment& s, double fps) const {
+        const double pixels = double(canvas_.width) * canvas_.height;
+        // The size of pictures says nothing about what a video of them needs.
+        if (main_.images()) return std::clamp(0.25 * pixels * fps, 500e3, 100e6);
         double rate = sourceBitrate(main_, s.first, s.last);
         // Older codecs need more bits than newer ones for the same quality, and phone encoders tend to
         // stay below the rate they are given, even at a constant bitrate.
-        const AVCodecID from = par->codec_id;
-        const bool toH264 = codec->id == AV_CODEC_ID_H264;
-        if (toH264 && (from == AV_CODEC_ID_AV1 || from == AV_CODEC_ID_VP9)) rate *= 1.7;
-        rate = std::clamp(rate * 1.3 * unevenness(main_, s.first, s.last), 500e3, 100e6);
-        const double fps = (s.last - s.first + 1) / seconds(main_, s.first, s.last);
+        const AVCodecID from = main_.videoParams()->codec_id;
+        if (codecOf(target_.encoder) == AV_CODEC_ID_H264 && (from == AV_CODEC_ID_AV1 || from == AV_CODEC_ID_VP9)) rate *= 1.7;
+        // Small pictures need more bits for each pixel.
+        rate *= std::pow(std::min(1., pixels / (double(main_.videoParams()->width) * main_.videoParams()->height)), 0.75);
+        return std::clamp(rate * 1.3 * unevenness(main_, s.first, s.last), 500e3, 100e6);
+    }
 
-        for (bool withProfile : {true, false}) {  // some encoders refuse a named profile
-            CodecPtr c(avcodec_alloc_context3(codec));
-            c->width = width_;
-            c->height = height_;
-            c->pix_fmt = tenBit_ ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12;
-#ifndef __ANDROID__
-            if (!toH264) c->pix_fmt = tenBit_ ? AV_PIX_FMT_YUV420P10 : AV_PIX_FMT_YUV420P;
-#endif
-            c->time_base = timeBase_;
-            c->framerate = av_d2q(std::clamp(fps, 1., 240.), 1000);
-            c->gop_size = std::max(1, int(std::lround(2 * fps)));
-            c->max_b_frames = 0;
-            c->bit_rate = static_cast<int64_t>(rate);
-            c->sample_aspect_ratio = pixelAspect(main_);
-            c->color_range = first->color_range;
-            c->colorspace = first->colorspace;
-            c->color_primaries = first->color_primaries;
-            c->color_trc = first->color_trc;
-            c->chroma_sample_location = first->chroma_location;
-            if (withProfile) c->profile = toH264    ? AV_PROFILE_H264_HIGH
-                                          : tenBit_ ? AV_PROFILE_HEVC_MAIN_10
-                                                    : AV_PROFILE_HEVC_MAIN;
-            if (mux()->oformat->flags & AVFMT_GLOBALHEADER) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-            AVDictionary* options = nullptr;
-#ifdef __ANDROID__
-            av_dict_set(&options, "bitrate_mode", "cbr", 0);
-#else
-            av_dict_set(&options, "preset", getenv("PRESET") ? getenv("PRESET") : "ultrafast", 0);
-            av_dict_set(&options, "x265-params", "log-level=error", 0);
-#endif
-            const int err = avcodec_open2(c.get(), codec, &options);
-            av_dict_free(&options);
-            if (err >= 0) {
-                video_ = std::move(c);
-                break;
-            }
-            if (!withProfile || tenBit_)
-                throw Error("The phone's " + std::string(toH264 ? "H.264" : "HEVC") + " encoder does not accept " +
-                            std::to_string(width_) + "×" + std::to_string(height_) + " video at this rate (" +
-                            avError(err) + ").");
-        }
+    /** The first of two passes. Returns the notes that some encoders keep in memory. */
+    std::string firstPass() {
+        const CodecPtr c = openEncoder(target_.encoder, encoding_, format_, Pass::First);
+        const auto nothing = [](AVPacket*) {};
+        int done = 0;
+        eachFrame([&](const AVFrame* f) {
+            encode(c.get(), f, nothing);
+            out_.report(FIRST_PASS * ++done / count_);
+        });
+        encode(c.get(), nullptr, nothing);
+        return c->stats_out ? c->stats_out : "";
+    }
+
+    void addVideo() {
+        const AVCodecParameters* par = main_.videoParams();
         videoStream_ = avformat_new_stream(mux(), nullptr);
         if (!videoStream_) throw std::bad_alloc();
         AVCodecParameters* to = videoStream_->codecpar;
         openTagger();
+        // The filter writes the shape into the video, so that all containers have it.
         check(avcodec_parameters_copy(to, tagger_->par_out), "Video track");
         to->codec_tag = 0;
-        if (codec->id == AV_CODEC_ID_HEVC && !strcmp(mux()->oformat->name, "mp4"))
+        if (to->codec_id == AV_CODEC_ID_HEVC && isMp4(out_.container()))
             to->codec_tag = MKTAG('h', 'v', 'c', '1');
         for (AVPacketSideDataType type : {AV_PKT_DATA_DISPLAYMATRIX, AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
                                           AV_PKT_DATA_CONTENT_LIGHT_LEVEL}) {
             auto* sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, type);
-            if (!sd) continue;
+            if (!sd || (type == AV_PKT_DATA_DISPLAYMATRIX && !storesLook(out_.container()))) continue;
             auto* copy = av_packet_side_data_new(&to->coded_side_data, &to->nb_coded_side_data, type, sd->size, 0);
             if (!copy) throw std::bad_alloc();
             memcpy(copy->data, sd->data, sd->size);
         }
         videoStream_->time_base = timeBase_;
-        videoStream_->sample_aspect_ratio = video_->sample_aspect_ratio;
+        videoStream_->sample_aspect_ratio = to->sample_aspect_ratio = video_->sample_aspect_ratio;
+        // The TS writer does this itself.
+        if (!hasHeader(out_.container()) && out_.container() != Container::Ts) out_.filter(videoStream_, "dump_extra");
+        if (!look_.isPlain()) applyLook(videoStream_, look_);
         videoStream_->avg_frame_rate = video_->framerate;
-        av_dict_copy(&videoStream_->metadata, main_.video()->metadata, 0);
-        av_dict_set(&videoStream_->metadata, "encoder", nullptr, 0);
+        out_.nameLike(videoStream_, main_.video());
     }
 
     /** Phone encoders write color tags of their own choosing when the source has none; put the real ones back. */
     void openTagger() {
-        const bool h264 = video_->codec_id == AV_CODEC_ID_H264;
-        const AVBitStreamFilter* filter = av_bsf_get_by_name(h264 ? "h264_metadata" : "hevc_metadata");
+        const char* name = nullptr;
+        switch (video_->codec_id) {
+            case AV_CODEC_ID_H264: name = "h264_metadata"; break;
+            case AV_CODEC_ID_HEVC: name = "hevc_metadata"; break;
+            case AV_CODEC_ID_AV1: name = "av1_metadata"; break;
+            case AV_CODEC_ID_VP9: name = "vp9_metadata"; break;
+            default: throw Error("This build cannot write color information.");
+        }
+        const AVBitStreamFilter* filter = av_bsf_get_by_name(name);
         if (!filter) throw Error("This build cannot write color information.");
         AVBSFContext* bsf = nullptr;
         check(av_bsf_alloc(filter, &bsf), "Color information");
         tagger_.reset(bsf);
         check(avcodec_parameters_from_context(bsf->par_in, video_.get()), "Color information");
         bsf->time_base_in = video_->time_base;
-        av_opt_set_int(bsf->priv_data, "colour_primaries", video_->color_primaries, 0);
+        const bool av1 = video_->codec_id == AV_CODEC_ID_AV1;
+        if (video_->codec_id == AV_CODEC_ID_VP9) {
+            // It knows only these. The file says the rest.
+            const AVColorSpace m = video_->colorspace;
+            av_opt_set_int(bsf->priv_data, "color_space", m == AVCOL_SPC_BT709       ? 2
+                                                          : m == AVCOL_SPC_BT470BG   ? 1
+                                                          : m == AVCOL_SPC_SMPTE170M ? 3
+                                                          : m == AVCOL_SPC_SMPTE240M ? 4
+                                                          : m == AVCOL_SPC_BT2020_NCL ? 5
+                                                                                      : 0, 0);
+            av_opt_set_int(bsf->priv_data, "color_range", fullRange_, 0);
+            check(av_bsf_init(bsf), "Color information");
+            return;
+        }
+        av_opt_set_int(bsf->priv_data, av1 ? "color_primaries" : "colour_primaries", video_->color_primaries, 0);
         av_opt_set_int(bsf->priv_data, "transfer_characteristics", video_->color_trc, 0);
         av_opt_set_int(bsf->priv_data, "matrix_coefficients", video_->colorspace, 0);
-        av_opt_set_int(bsf->priv_data, "video_full_range_flag", fullRange_, 0);
+        if (av1) av_opt_set_int(bsf->priv_data, "color_range", fullRange_, 0);
+        else {
+            av_opt_set_int(bsf->priv_data, "video_full_range_flag", fullRange_, 0);
+            if (av_cmp_q(canvas_.aspect, {1, 1})) av_opt_set_q(bsf->priv_data, "sample_aspect_ratio", canvas_.aspect, 0);
+        }
         check(av_bsf_init(bsf), "Color information");
     }
 
-    void segment(const Segment& s) {
-        const Source& src = *s.source;
-        FrameDecoder decoder(src, 1);
-        const AVRational tb = src.video()->time_base;
-        const int64_t start = src.frame(s.first).pts;
-        Fitter fitter(main_, src, width_, height_, tenBit_);
-        const int64_t begin = clock_;
-        for (int n = s.first; n <= s.last; n++) {
-            FramePtr f = fitter.fit(decoder.get(n), matrix_, fullRange_);
-#ifndef __ANDROID__
-            if (video_->pix_fmt != f->format) f = toPlanar(f.get(), video_->pix_fmt);
-#endif
-            f->pts = begin + av_rescale_q(src.frame(n).pts - start, tb, timeBase_);
-            clock_ = begin + av_rescale_q(src.frameEnd(n) - start, tb, timeBase_);
-            f->duration = clock_ - f->pts;
-            f->color_range = video_->color_range;
-            f->colorspace = video_->colorspace;
-            f->color_primaries = video_->color_primaries;
-            f->color_trc = video_->color_trc;
-            f->sample_aspect_ratio = video_->sample_aspect_ratio;
-            durations_[f->pts] = f->duration;
-            sent_++;
-            send(f.get());
-            sound_->writeUntil(av_rescale_q(clock_, timeBase_, NANO));
-            out_.report(clock_ * av_q2d(timeBase_) / total_);
+    /** Hands out all frames of the result, with their times. */
+    template <class Use>
+    void eachFrame(Use use) {
+        const AVPixelFormat format = inputFormat(target_.encoder, target_.tenBit);
+        int64_t clock = 0;  // end of the last frame, in timeBase_
+        for (auto& s : segments_) {
+            const Source& src = *s.source;
+            FrameDecoder decoder(src, 1, encoding_.phoneDecoder);
+            const AVRational tb = src.video()->time_base;
+            const int64_t start = src.frame(s.first).pts, begin = clock;
+            Fitter fitter(canvas_, src, &src == &main_, format);
+            for (int n = s.first; n <= s.last; n++) {
+                const AVFrame* decoded = decoder.get(n);
+                const FramePtr f = fitter.fit(decoded, decoder.planes(), matrix_, fullRange_);
+                f->pts = begin + av_rescale_q(src.frame(n).pts - start, tb, timeBase_);
+                clock = begin + av_rescale_q(src.frameEnd(n) - start, tb, timeBase_);
+                f->duration = clock - f->pts;
+                f->color_range = format_.range;
+                f->colorspace = format_.matrix;
+                f->color_primaries = format_.primaries;
+                f->color_trc = format_.curve;
+                f->sample_aspect_ratio = canvas_.aspect;
+                use(f.get());
+            }
         }
     }
 
-    void send(const AVFrame* frame) {
+    /** Sends a frame, or null after the last one, and hands out the packets that are ready. */
+    template <class Use>
+    void encode(AVCodecContext* c, const AVFrame* frame, Use use) {
         const char* what = "The video encoder stopped";
         for (int err = AVERROR(EAGAIN); err == AVERROR(EAGAIN);) {
-            err = avcodec_send_frame(video_.get(), frame);
+            err = avcodec_send_frame(c, frame);
             if (err != AVERROR(EAGAIN)) check(err, what);
             for (;;) {
-                const int got = avcodec_receive_packet(video_.get(), packet_.get());
+                const int got = avcodec_receive_packet(c, packet_.get());
                 if (got == AVERROR(EAGAIN) || got == AVERROR_EOF) break;
                 check(got, what);
-                if (packet_->pts <= lastVideo_) throw Error("The phone's video encoder returned frames out of order.");
-                lastVideo_ = packet_->pts;
-                packet_->dts = packet_->pts;
-                // Encoders do not pass frame lengths on, and the last one matters.
-                if (auto it = durations_.find(packet_->pts); it != durations_.end()) {
-                    packet_->duration = it->second;
-                    durations_.erase(durations_.begin(), std::next(it));
-                }
-                written_++;
-                check(av_bsf_send_packet(tagger_.get(), packet_.get()), "Color information");
-                check(av_bsf_receive_packet(tagger_.get(), packet_.get()), "Color information");
-                av_packet_rescale_ts(packet_.get(), video_->time_base, videoStream_->time_base);
-                packet_->stream_index = videoStream_->index;
-                out_.write(packet_.get());
+                use(packet_.get());
+                av_packet_unref(packet_.get());
             }
         }
+    }
+
+    void write(AVPacket* p) {
+        // Encoders do not pass frame lengths on, and the last one matters.
+        const auto it = durations_.find(p->pts);
+        if (it == durations_.end()) throw Error("The video encoder returned a frame that it did not get.");
+        p->duration = it->second;
+        durations_.erase(it);
+        // The phone's encoders return frames in the order in which they are shown.
+        if (p->dts == AV_NOPTS_VALUE || isPhones(target_.encoder)) p->dts = p->pts;
+        if (p->dts <= lastVideo_) throw Error("The video encoder returned frames out of order.");
+        lastVideo_ = p->dts;
+        check(av_bsf_send_packet(tagger_.get(), p), "Color information");
+        check(av_bsf_receive_packet(tagger_.get(), p), "Color information");
+        av_packet_rescale_ts(p, video_->time_base, videoStream_->time_base);
+        p->stream_index = videoStream_->index;
+        out_.write(p);
+        written_++;
+        tellProgress();
     }
 
     const std::vector<Segment>& segments_;
     const Source& main_;
     const std::vector<SoundTrack>& tracks_;
     const int64_t start_;
+    const Look look_;
+    const Extras& extras_;
+    const VideoEncoding encoding_;
+    const Target target_;
+    const bool twice_;
+    const Canvas canvas_;
     Output out_;
     std::unique_ptr<SoundTracks> sound_;
+    std::unique_ptr<SubtitleTracks> texts_;
+    VideoFormat format_{};
     CodecPtr video_;
     BsfPtr tagger_;
-    bool tenBit_ = false;
     AVStream* videoStream_ = nullptr;
     PacketPtr packet_ = newPacket();
-    std::map<int64_t, int64_t> durations_;
+    std::map<int64_t, int64_t> durations_;  // of the frames that are still in the encoder
     AVRational timeBase_{};
-    int width_ = 0, height_ = 0;
     AVColorSpace matrix_ = AVCOL_SPC_UNSPECIFIED;
     bool fullRange_ = false;
-    int64_t clock_ = 0;  // end of the last frame sent, in timeBase_
     int64_t lastVideo_ = INT64_MIN;
-    int sent_ = 0, written_ = 0;
-    double total_ = 0;
+    int count_ = 0, sent_ = 0, written_ = 0;  // frames
+    double total_ = 0;  // seconds
 };
 
 }  // namespace
 
-const char* outputCodec(const Source& main) {
-    return targetFor(main).hevc ? "hevc" : "h264";
+const char* outputCodec(const Source& main, Container container, const VideoEncoding& encoding) {
+    return avcodec_get_name(codecOf(targetFor(main, container, encoding).encoder));
 }
 
-std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<Segment>& segments) {
+std::pair<int, int> outputSize(const Source& main, Container container, const VideoEncoding& encoding) {
+    const Canvas c = canvasFor(main, container, encoding.side);
+    return c.rotation % 180 ? std::pair{c.height, c.width} : std::pair{c.width, c.height};
+}
+
+std::string encodeProblem(Container container) {
+    if (canHold(container, AV_CODEC_ID_H264) || canHold(container, AV_CODEC_ID_HEVC)) return "";
+    return std::string(label(container)) + " files need MPEG-1 or MPEG-2 video, which this app cannot make. Choose another file type.";
+}
+
+std::string encodeProblem(const Source& main, Container container, const VideoEncoding& encoding) {
+    if (auto problem = encodeProblem(container); !problem.empty() || encoding.encoder == Encoder::Auto) return problem;
+    const AVCodecID codec = codecOf(encoding.encoder);
+    if (!canHold(container, codec))
+        return std::string(label(container)) + " files cannot hold " + displayName(codec) + " video. Choose another encoder or file type.";
+    const Canvas size = canvasFor(main, container, encoding.side);
+    if (canEncode(encoding.encoder, size.width, size.height, false) || canEncode(encoding.encoder, size.width, size.height, true)) return "";
+    return nameOf(encoding.encoder) + " does not take " + std::to_string(size.width) + "×" + std::to_string(size.height) +
+           " video. Choose another size or encoder.";
+}
+
+std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<Segment>& segments, Container container,
+                                          const VideoEncoding& encoding) {
     std::vector<std::string> v;
     const AVCodecParameters* par = main.videoParams();
     const bool hdr = par->color_trc == AVCOL_TRC_SMPTE2084 || par->color_trc == AVCOL_TRC_ARIB_STD_B67;
-    const int kept = targetFor(main).tenBit ? 10 : 8;
+    const Target target = targetFor(main, container, encoding);
+    const bool phones = isPhones(target.encoder);
+    const int kept = target.tenBit ? 10 : 8;
     if (main.bitDepth() > kept)
-        v.push_back("This video is " + std::to_string(main.bitDepth()) + "-bit" + (hdr ? " HDR" : "") +
-                    ". This phone's encoder can only keep " + std::to_string(kept) +
+        v.push_back("This video is " + std::to_string(main.bitDepth()) + "-bit" + (hdr ? " HDR" : "") + ". " +
+                    (encoding.encoder == Encoder::Auto ? "This phone's encoder" : nameOf(target.encoder)) + " can only keep " + std::to_string(kept) +
                     " bits, so smooth areas such as skies may show bands.");
     const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(par->format));
     if (d && (d->log2_chroma_w != 1 || d->log2_chroma_h != 1))
-        v.push_back("This video stores color in more detail than the phone's encoder can. Fine color edges "
+        v.push_back("This video stores color in more detail than the " + std::string(phones ? "phone's encoder can" : "new one will") + ". Fine color edges "
                     "will be softer.");
-    if (par->width % 2 || par->height % 2)
-        v.push_back("The output will be " + std::to_string(FFALIGN(par->width, 2)) + "×" +
-                    std::to_string(FFALIGN(par->height, 2)) + ", because encoders need even sizes.");
+    const bool smaller = encoding.side && encoding.side < std::min(par->width, par->height);
+    if (!smaller && (par->width % 2 || par->height % 2)) {
+        const Canvas size = canvasFor(main, container, encoding.side);
+        v.push_back("The output will be " + std::to_string(size.width) + "×" + std::to_string(size.height) + ", because encoders need even sizes.");
+    }
+    if (phones && !storesLook(container) && av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_MASTERING_DISPLAY_METADATA))
+        v.push_back(std::string(label(container)) + " files cannot store how bright this HDR video may get, so screens may show it darker or brighter.");
     const Segment& s = firstOf(main, segments);
-    if (sourceBitrate(main, s.first, s.last) > 100e6)
+    if (phones && !encoding.bitrate && !main.images() && sourceBitrate(main, s.first, s.last) > 100e6)
         v.push_back("This video uses more than 100 Mbit/s. The output is limited to that.");
+    if (target.encoder == Encoder::PhoneH264 && encoding.bitrate) {
+        // Measured on a phone: whatever it is asked for, it makes 0.035 to 0.04 bits for each pixel or more. Its HEVC encoder has no such limit.
+        const Canvas size = canvasFor(main, container, encoding.side);
+        const double fps = (s.last - s.first + 1) / seconds(main, s.first, s.last);
+        if (double(encoding.bitrate) < 0.04 * size.width * size.height * fps)
+            v.push_back("The phone's H.264 encoder may not get down to this bitrate, so the file can get larger. HEVC, x264 or a smaller picture help.");
+    }
     for (auto& s : segments) {
         const AVCodecParameters* o = s.source->videoParams();
         const bool otherHdr = o->color_trc == AVCOL_TRC_SMPTE2084 || o->color_trc == AVCOL_TRC_ARIB_STD_B67;
@@ -461,6 +572,7 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
 }
 
 int64_t reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
-                         int64_t start, Container container, int outFd, const Progress& progress) {
-    return Job(main, segments, tracks, start, container, outFd, progress).run();
+                         int64_t start, Container container, int outFd, const Progress& progress, const Look& look,
+                         const Extras& extras, const VideoEncoding& encoding) {
+    return Job(main, segments, tracks, start, container, outFd, progress, look, extras, encoding).run();
 }

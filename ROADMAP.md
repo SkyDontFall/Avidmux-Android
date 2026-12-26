@@ -7,11 +7,10 @@ one before it passes on a real phone.
 **Copying stays the core.** Effects and layers always re-encode the picture, and the app says so. An edit without them can
 still be exported without re-encoding, exactly as today.
 
-`BUILD_PROMPT.md` covers the current phase, Phase 3. Lists of FFmpeg features and licenses below should
+`BUILD_PROMPT.md` covers the current phase, Phase 4. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
-**Where things stand:** Phases 1, 2 and 3 are done, on one phone. Phase 4 comes next. It starts with its brief, a new
-`BUILD_PROMPT.md`.
+**Where things stand:** Phases 1 to 4 are done, on one phone. Phase 5 is next.
 
 What the headings say:
 
@@ -24,16 +23,17 @@ shown every requirement of its brief and of this file, one by one, in `docs/phas
 
 ## Last step of every phase: the phase check
 
-Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): test everything
-the phase asks for, on the desktop first and then on a real phone, note and fix bugs, and repeat until a full
-round finds none. Only then is the phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its last milestone.
+Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): test what the phase changed and what
+those changes can affect, in code and on the screen, on the desktop first and then on a real phone. Note and fix bugs, and repeat only the
+checks that a fix can affect, until none is open. Only then is the phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its
+last milestone.
 
 **The design check comes just before it:** [docs/design-check.md](docs/design-check.md) questions why things were done
 the way they were and whether there is a better way: faster, lighter on memory and battery, simpler or cleaner. The
 phase check then tests what it changed. Every new `BUILD_PROMPT.md` must list it as the milestone before the last.
 
 **Landscape too:** in every phase, everything must work properly in landscape mode as well as portrait. The
-phase check ends by testing this.
+phase check tests this for the screens that the phase can affect.
 
 **Which phones:** a phase needs one real phone, the one available. That proves the app on that phone only, and every
 document says so. Do not claim that hardware encoding or decoding works on phones in general before the phone tests
@@ -112,7 +112,23 @@ container, saving only the audio, and preview.
 **Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
 [release on GitHub](#after-the-phase-check-the-release-on-github), with the debug APK only.
 
-## Phase 4: formats and encoder settings (not started)
+## Phase 4: formats and encoder settings (done, 26 December 2026)
+
+All tests pass on the test phone (Android 16), version 0.4.0, except one that skips itself because of bug 35. Another test covers it there.
+[docs/phase-4-checks.md](docs/phase-4-checks.md) lists what shows that each requirement is met, `BUGS_FIXED.md` the bugs found on
+the way, [docs/formats.md](docs/formats.md) what works in which file type, and
+[docs/design-decisions.md](docs/design-decisions.md) what the design check found.
+
+Known limits (`README.md` has all of them):
+
+- **[Bug 35](BUGS.md) is open:** in videos from the phone's encoder, lines that players cut off can hold old bytes from memory. The user decided on 26 December 2026 to release 0.4.0 with it. Phase 5 repairs it.
+- The last checks were done on one phone only. Encoders and decoders differ between phones.
+- A file with a chosen size is never larger, but only two passes in software come close to it.
+- The encoders in the app take much time and memory for 4K.
+- Dolby Vision and HDR10+ data is lost when re-encoding.
+- Android's own reader does not find everything in every file type. The app says so before the export.
+- Subtitles that are pictures, data tracks, attached files and further video tracks are named and left out. The app does not show subtitles over the picture.
+- AV1 and VP9 with the phone's encoder are offered only where the phone has a chip for them. No test phone has one.
 
 Four parts, built in this order. Each has its own "done when" and leaves a working app to try out, but **a part is not
 released on its own.** The design check and the phase check come once, after the last part, and only then is there a release.
@@ -129,13 +145,13 @@ first with a shipping APK. The brief plans all of this before the work starts:
 
 - **The signing key:** the user makes it and keeps it safe, with a backup, outside the project. It never goes into Git. If it
   is lost, no later version can update the installed app. The add-ons of Phases 8 and 9 need the same key.
-- **The data of the installed app:** an APK with another key cannot replace the installed app without deleting its data. The
-  brief decides how the data is kept when a phone changes from today's debug APK, and how the two APKs behave on one phone.
+- **One app:** the shipping and the debug APK have the same ID, `app.reelseam`, and the same key, so each can replace the other. The ID is
+  new in 0.4.0, so 0.3.0 stays beside it until the user removes it; edits move as projects.
 - **Leaving out unused code (R8)** makes the APK much smaller: 14 MB instead of 42 MB, measured in Phase 3. The brief decides whether to use it.
 - **Tests:** the phone tests install only the debug build today. The brief says how the shipping APK itself is tested on the phone.
 
-**Done when:** the signed shipping APK is installed on the test phone and has passed the tests set in the brief, and the change from the
-debug APK went as planned, without losing data unexpectedly.
+**Done when:** the signed shipping APK is installed on the test phone and has passed the tests set in the brief, and the debug APK can
+replace it and the other way round without losing data.
 
 ### Part A: screen and small changes
 
@@ -160,7 +176,8 @@ debug APK went as planned, without losing data unexpectedly.
   - They are made in the background and only for the part on screen, so that opening a video does not get slower. They go
     to the app's cache folder, with a size limit set in the brief.
   - The waveform shows the selected audio track after its shift and gain, as it will be exported.
-  - The small pictures come from keyframes near their place, so they are a guide only. The still picture stays the exact one.
+  - The small pictures come from keyframes near their place, so they are a guide only. Zoomed in to a few frames, they show
+    the frames themselves (bug 33). The still picture stays the exact one.
 - **Snapping:** while the user drags a marker or a segment, it snaps to cuts, markers, named markers and the current position when
   it comes near, with a short vibration. It can be turned off, and never moves anything that the user does not drag.
 - **Named markers:** the user sets any number of points with a name, and jumps to them in "Go to…". They stay with their frame when
@@ -181,7 +198,8 @@ debug APK went as planned, without losing data unexpectedly.
     put the marker where the position line is, also when the two markers swap places.
   - The marked part goes from the start marker up to the end marker. The frame at the end marker is not part of it. Both
     markers at the same place mark nothing, and what needs a marked part is then switched off.
-  - On the last frame, "Set end" marks up to the end of the video, as that frame could not be marked otherwise.
+  - On the last frame, "Set end" marks up to the end of the video, as that frame could not be marked otherwise. After
+    playing to the end, the position line is at the end too (bug 34).
   - "Go to…", the "Marked" line, cut, copy, delete, "Keep only the marked part" and exports of the marked part follow the
     new rule. Projects saved before open with the same frames marked.
 - **Choose how much the app may see: all videos or only some.** Today the app can read only the files the user picks, one
@@ -260,7 +278,7 @@ debug APK went as planned, without losing data unexpectedly.
   the phone can also play them is noted.
 - **What only some phones can do,** such as AV1 encoding in hardware: an entry is offered once it has passed on at least one
   real phone, and then only on phones that report the ability. Until then it is marked "untested", with the reason, and
-  is not offered. The table names the phones.
+  is not offered. The table counts the phones, but does not name them.
 
 **Done when:** every entry in the brief's list is either offered, with its checks passed, or marked "no" or "untested" with
 the reason. "Untested" is allowed only if the test phone lacks the hardware, so it does not hold up the phase. Entries added
@@ -658,6 +676,11 @@ and the main app works and says what is wrong without the add-on, with an old ve
 
 **Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
 [release on GitHub](#after-the-phase-check-the-release-on-github), for the main app and the add-on.
+
+## Idea: a small version for very basic use (not decided)
+
+The user wants to be able to make a stripped-down app later. [docs/basic-version.md](docs/basic-version.md) lists what each library does, its size,
+what is lost without it, and where to start in the code. Update it when a phase adds a library.
 
 ## Not planned
 

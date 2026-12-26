@@ -4,10 +4,12 @@
 
     python testclips/phone_tests.py            see the exit codes below
     python testclips/phone_tests.py --list     only the tests found in the code, desktop tests too; needs no phone
+    python testclips/phone_tests.py --only ExportTest,PlayTest#veryShortSoundStartsEveryTime
+                                               only these classes and tests, with the same proof for each of them
 
-Exit code 0, "ALL PASSED": every test passed, with the committed code. Only this counts for a phase check.
-Exit code 2, "TESTS PASSED, COMMIT NOT PROVEN": every test passed, but some code is not committed. Useful while fixing a bug.
-Any other exit code: the last lines say what is wrong.
+Exit code 0, "ALL PASSED", or "CHOSEN TESTS PASSED" with --only: each of these tests passed, with the committed code.
+Exit code 2, "TESTS PASSED, COMMIT NOT PROVEN": they passed, but some code is not committed. Useful while fixing a bug.
+Any other exit code: the last lines say what is wrong. Only the tests listed there as VALID PASS passed, with the committed code.
 
 Copy the clips first with push.sh, see "Test" in README.md. $ADB can name the adb to use.
 Three lists of tests must agree: those in the code, those that Android's test runner finds without a filter, and those that ran.
@@ -17,6 +19,7 @@ another class, with arguments, other annotations and comments anywhere between. 
 tests in nested, abstract or open classes (which other classes can inherit), parameterized tests, JUnit 3 classes, @[Test ...], Test
 imported under another name, and Java files. If it misses something else, the list of the test runner differs.
 """
+import collections
 import hashlib
 import os
 import re
@@ -27,16 +30,17 @@ from collections import Counter
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
+# The app is tested as a copy with an ID of its own, so that the installed app keeps its edits and its signature.
 RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 APKS = {
-    "app.avidmuxport": "app/build/outputs/apk/debug/app-debug.apk",
-    "app.avidmuxport.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
+    "app.reelseam.check": "app/build/outputs/apk/debug/app-debug.apk",
+    "app.reelseam.check.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
     "app.avidmuxport.engine.test": "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk",
 }
 # Test app, its code, and the class left out as an experiment.
 SUITES = [
     ("app.avidmuxport.engine.test", "engine/src/androidTest", "app.avidmuxport.engine.SmartCutTest"),
-    ("app.avidmuxport.test", "app/src/androidTest", None),
+    ("app.reelseam.check.test", "app/src/androidTest", None),
 ]
 
 # What engine/ffmpeg/build.sh makes. It goes into the apps, but git ignores it. BUILD_INFO.txt is written last.
@@ -45,7 +49,7 @@ FFMPEG += ["engine/ffmpeg/out/BUILD_INFO.txt"]
 
 # Where push.sh puts the clips: all of them for the engine, some for the app.
 CLIPS = "/sdcard/Android/data/app.avidmuxport.engine.test/files/clips"
-APP_CLIPS = "/sdcard/Android/data/app.avidmuxport/files/clips"
+APP_CLIPS = "/sdcard/Android/data/app.reelseam.check/files/clips"
 
 COMMENT_OR_STRING = re.compile(r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|/\*.*?\*/|//[^\n]*', re.S)
 TEST = re.compile(r"@(?:org\.junit\.)?Test\b")
@@ -118,6 +122,25 @@ def problems(expected, output):
     return found
 
 
+def ran_to_the_end(expected, output):
+    """Whether the runner itself closed the run, with the right numbers. If the app broke off, any test before that can be the cause."""
+    failures = sum(status in (-1, -2) for _, status in results(output)[1])
+    n = len(expected)
+    end = f"Tests run: {n},  Failures: {failures}" if failures else f"OK ({n} test{'s' if n != 1 else ''})"
+    return [line.strip() for line in output.splitlines()].count(end) == 1
+
+
+def choose(names, tests):
+    """The tests that --only names, by class or Class#test, with or without the package. Stops at a name that fits none, or several classes."""
+    chosen = set()
+    for name in names.split(","):
+        fits = [t for t in tests if name and name in (t, t.split("#")[0], t.rsplit(".", 1)[1], t.rsplit(".", 1)[1].split("#")[0])]
+        if len({t.split("#")[0] for t in fits}) != 1:
+            sys.exit(f"--only: {name!r} is {'in several classes, so add the package' if fits else 'no phone test, or an experiment. See --list'}. No test was run.")
+        chosen.update(fits)
+    return chosen
+
+
 def adb(*args):
     try:
         run = subprocess.run([os.environ.get("ADB", "adb"), *args], capture_output=True)
@@ -158,18 +181,21 @@ def stop_if_changed(before, when):
 
 
 def check_ffmpeg():
-    """Stops if FFmpeg was not built, or not since its build script or a patch changed. Gradle only checks that it exists.
+    """Stops unless the libraries are those that the build script made from its present text and patches. Gradle only checks that they exist.
 
-    Building it here would need MSYS2 or Linux, and the internet.
+    Building them here would need MSYS2 or Linux, and the internet.
     """
     if missing := [f for f in FFMPEG if not (PROJECT / f).is_file()]:
         sys.exit(f"FFmpeg is not built completely: no {', '.join(missing)}. Run engine/ffmpeg/build.sh. No test was run.")
-    oldest = min((PROJECT / f).stat().st_mtime_ns for f in FFMPEG)
-    patches = PROJECT / "engine/ffmpeg/patches"  # The time of the folder shows a patch that was removed.
-    newer = [f for f in (PROJECT / "engine/ffmpeg/build.sh", patches, *patches.iterdir()) if f.stat().st_mtime_ns > oldest]
-    if newer:
-        sys.exit(f"FFmpeg is older than {', '.join(f.name for f in newer)}. Run engine/ffmpeg/build.sh. No test was run.")
-    print("FFmpeg is newer than its build script and patches:", *(PROJECT / FFMPEG[-1]).read_text("utf-8").splitlines()[:5], sep="\n  ")
+    info = (PROJECT / FFMPEG[-1]).read_text("utf-8")
+    noted = {name: digest for digest, name in re.findall(r"^([0-9a-f]{64}) +(\S+)$", info, re.M)}
+    script = PROJECT / "engine/ffmpeg"
+    files = [script / "build.sh", *sorted((script / "patches").glob("*.patch"))]
+    here = {f.relative_to(script).as_posix(): f for f in files} | {Path(f).name: PROJECT / f for f in FFMPEG[:-1]}
+    wrong = [n for n in sorted({*noted, *here}) if n not in here or hashlib.sha256(here[n].read_bytes()).hexdigest() != noted.get(n)]
+    if wrong:
+        sys.exit(f"FFmpeg was not built from this script, or was changed since: {', '.join(wrong)}. Run engine/ffmpeg/build.sh. No test was run.")
+    print("FFmpeg was built from this script and these patches:", *info.split("sources:")[0].splitlines(), sep="\n  ")
 
 
 def check_clips():
@@ -188,10 +214,9 @@ def clips_on_phone():
     for folder in (CLIPS, APP_CLIPS):
         listing = adb("shell", f"cd {folder} && find . -type f -exec sha256sum {{}} +")
         there = {name: digest for digest, name in re.findall(r"^([0-9a-f]{64})  \./(.+)$", listing, re.M)}
-        # push.sh puts the app's clips into one folder, without "sounds/". No two clips may have the same name then.
-        here = made if folder == CLIPS else {n.rsplit("/", 1)[-1]: digest for n, digest in made.items()}
-        if len(here) < len(made):
-            sys.exit("Two clips in different folders have the same name. No test was run.")
+        # push.sh puts the app's clips into one folder, without "sounds/". A name that several folders have counts as unknown there.
+        alone = collections.Counter(n.rsplit("/", 1)[-1] for n in made)
+        here = made if folder == CLIPS else {n.rsplit("/", 1)[-1]: digest for n, digest in made.items() if alone[n.rsplit("/", 1)[-1]] == 1}
         # A clip that the app's tests need and do not find makes them fail, so only the engine's list must be complete.
         names = {*there, *here} if folder == CLIPS else there
         wrong = [n for n in sorted(names) if there.get(n) != here.get(n)]
@@ -206,7 +231,7 @@ def build():
     """Makes the APKs from the code as it is now. Gradle compares contents, so it makes again exactly what changed."""
     gradle = PROJECT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     tasks = [":app:assembleDebug", ":app:assembleDebugAndroidTest", ":engine:assembleDebugAndroidTest"]
-    run = subprocess.run([str(gradle), *tasks, "--console=plain"], cwd=PROJECT, capture_output=True)
+    run = subprocess.run([str(gradle), *tasks, "-PcheckId", "--console=plain"], cwd=PROJECT, capture_output=True)
     if run.returncode:
         sys.exit((run.stdout + run.stderr).decode("utf-8", "replace")[-3000:] + "\nThe build failed. No test was run.")
 
@@ -235,7 +260,11 @@ def main():
             tests = tests_in_folder(folder)
             print(f"{folder}: {len(tests)}", *tests, sep="\n  ")
         return 0
-    if sys.argv[1:]:
+    chosen = None
+    if len(sys.argv) == 3 and sys.argv[1] == "--only":
+        chosen = choose(sys.argv[2], [t for _, folder, experiment in SUITES for t in tests_in_folder(folder)
+                                      if not (experiment and t.startswith(experiment + "#"))])
+    elif sys.argv[1:]:
         sys.exit(__doc__)
     before = state()
     check_ffmpeg()
@@ -244,7 +273,7 @@ def main():
         sys.exit("No phone, or more than one. See: adb devices")
 
     print(f"Commit {before[0]}, uncommitted except documents: {before[1] or 'nothing'}")
-    print(f"Phone {adb('shell', 'getprop', 'ro.product.model')}, Android {adb('shell', 'getprop', 'ro.build.version.release')}")
+    print(f"Phone with Android {adb('shell', 'getprop', 'ro.build.version.release')}")
     build()
     stop_if_changed(before, "during the build. No test was run")
     print("Built from this code:")
@@ -255,11 +284,15 @@ def main():
     if wrong:
         sys.exit("No test was run.")
     logs = Path(tempfile.mkdtemp(prefix="avidmux-phone-"))
+    valid = set()
     for app, folder, experiment in SUITES:
         stop_if_changed(before, f"before the tests of {app}")
         in_code = tests_in_folder(folder)
+        if chosen is not None and not chosen & set(in_code):
+            print(f"\n{app}: no test was chosen")
+            continue
         left_out = [t for t in in_code if experiment and t.startswith(experiment + "#")]
-        expected = [t for t in in_code if t not in left_out]
+        expected = [t for t in in_code if t not in left_out and (chosen is None or t in chosen)]
 
         # "log" makes the runner name every test it finds, without running any.
         listing = adb("shell", "am", "instrument", "-w", "-r", "-e", "log", "true", f"{app}/{RUNNER}")
@@ -267,15 +300,18 @@ def main():
         (logs / f"{app}.list.txt").write_text(listing, "utf-8")
         here = [f"LIST: {p}" for p in problems(in_code, listing)]
 
-        without = ["-e", "notClass", experiment] if experiment else []
-        output = adb("shell", "am", "instrument", "-w", "-r", *without, f"{app}/{RUNNER}")
+        which = ["-e", "class", ",".join(expected)] if chosen is not None else ["-e", "notClass", experiment] if experiment else []
+        output = adb("shell", "am", "instrument", "-w", "-r", *which, f"{app}/{RUNNER}")
         (logs / f"{app}.run.txt").write_text(output, "utf-8")
         here += problems(expected, output)
 
-        passed = len({t for t, s in results(output)[1] if s == 0} & set(expected))
+        passed = {t for t, s in results(output)[1] if s == 0} & set(expected)
+        # A failed test does not take the pass from the others, if the run came to its end. Any other problem does.
+        if not before[1] and ran_to_the_end(expected, output) and all(p.startswith(("NOT PASSED ", 'NO "OK')) for p in here):
+            valid |= passed
         print(f"\n{app}", f"  in the code:             {len(in_code)}", f"  found by the runner:     {len(set(results(listing)[0]))}",
               f"  left out as experiments: {len(left_out)}", f"  expected to run:         {len(expected)}",
-              f"  ran:                     {len(set(results(output)[0]))}", f"  passed:                  {passed}",
+              f"  ran:                     {len(set(results(output)[0]))}", f"  passed:                  {len(passed)}",
               f"  problems:                {len(here)}", *here, sep="\n")
         for t in left_out:
             print(f"  left out: {t}")
@@ -283,12 +319,15 @@ def main():
     print(f"\nThe three lists in full: {logs}")
     stop_if_changed(before, "during the tests")
     if wrong:
+        print(*[f"VALID PASS {t}" for t in sorted(valid)], sep="\n")
         print(f"NOT PROVEN: {len(wrong)} problems")
         return 1
     if before[1]:
         print("TESTS PASSED, COMMIT NOT PROVEN: some code is not committed")
         return 2
-    print("ALL PASSED")
+    if chosen is not None:
+        print(f"{len(chosen)} tests were chosen. The others were not run")
+    print("ALL PASSED" if chosen is None else "CHOSEN TESTS PASSED")
     return 0
 
 

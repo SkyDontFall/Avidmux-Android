@@ -59,16 +59,21 @@ class EditPlayer(context: Context, private val listener: Listener) {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                // Without a decoder for the picture, ExoPlayer would play the sound alone.
-                fun missing(type: Int) = tracks.containsType(type) && !tracks.isTypeSelected(type)
-                if (missing(C.TRACK_TYPE_VIDEO)) reportUnplayable()
-                if (missing(C.TRACK_TYPE_AUDIO)) listener.onSoundProblem("This phone cannot play sound with these channels or this sample rate.")
+                requirePicture()
+                if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+                    listener.onSoundProblem("This phone cannot play sound with these channels or this sample rate.")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                requirePicture()
                 if (playbackState == Player.STATE_ENDED && playWhenReady) listener.onEnded()
             }
         })
+    }
+
+    /** Without a decoder for the picture, ExoPlayer would play the sound alone. It does not even list a picture in a format it does not know. */
+    private fun requirePicture() {
+        if (player.playbackState == Player.STATE_READY && !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) reportUnplayable()
     }
 
     private fun reportUnplayable() {
@@ -88,6 +93,13 @@ class EditPlayer(context: Context, private val listener: Listener) {
 
     /** Gets ready to play this with the sound of [track], if any. Finds out early whether the phone can. */
     fun show(timeline: Timeline, main: VideoSource, track: SoundTrack?) {
+        if (timeline.segments.any { it.source.info.isImages }) {
+            // The player knows only videos.
+            this.timeline = null
+            sound = null
+            player.clearMediaItems()
+            return listener.onSoundProblem(null)
+        }
         // The current sound may have failed; then only another edit is worth a try.
         val wanted = track?.let { PlayedSound(Edit(main, timeline.segments, ExportMode.Reencode, tracks = listOf(it)), it) }
         this.timeline = timeline
@@ -141,6 +153,9 @@ class EditPlayer(context: Context, private val listener: Listener) {
     private fun startOf(s: Segment): Long = if (s.isWhole()) s.source.info.playerOffsetUs else 0
 
     fun pause() = player.pause()
+
+    /** Whether the last frame has been played. */
+    val ended: Boolean get() = timeline != null && player.playbackState == Player.STATE_ENDED
 
     /** The frame on screen. While seeking, the one asked for. */
     fun frame(): Int {

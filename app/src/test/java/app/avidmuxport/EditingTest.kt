@@ -5,8 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Timeline
@@ -16,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class EditingTest : ScreenTest() {
     @Test
@@ -56,6 +55,32 @@ class EditingTest : ScreenTest() {
         assertEquals(listOf("h264_bf 0..149"), parts())
         press("Undo")
         assertEquals("reset can be undone", 2, parts().size)
+    }
+
+    @Test
+    fun aDamagedFrameIsNamedAndNotReplacedByAnother() {
+        val file = File(host.documents, "damaged.mov")
+        val bytes = File(clips, "mjpeg.mov").readBytes()
+        // Each frame of this clip is a JPEG picture, which starts with FF D8 FF.
+        val starts = (0..bytes.size - 3).filter { bytes[it] == 0xFF.toByte() && bytes[it + 1] == 0xD8.toByte() && bytes[it + 2] == 0xFF.toByte() }
+        assertEquals(150, starts.size)
+        bytes.fill(0, starts[50], starts[51])
+        file.writeBytes(bytes)
+        model.open(listOf(host.document("damaged.mov")))
+        waitFor("opened") { state.opening == null && state.draft != null }
+        waitFor("still") { state.picture != null }
+        model.goTo(50)
+        waitFor("the problem") { state.pictureProblem != null }
+        assertNull("no other frame is shown", state.picture)
+        screen.onNodeWithText("Frame 50 could not be decoded.", substring = true).assertIsDisplayed()
+        picture("damaged frame")
+        model.goTo(51)
+        waitFor("the next frame") { state.picture != null }
+        assertEquals(51, state.pictureFrame?.frame)
+        assertNull(state.pictureProblem)
+        mark(50..50)
+        press("Delete marked part")
+        assertEquals("without it the video is whole again", listOf("damaged 0..49", "damaged 51..149"), parts())
     }
 
     @Test
@@ -118,7 +143,7 @@ class EditingTest : ScreenTest() {
         screen.waitForIdle()
         screen.onNodeWithText("Open the new file?").assertIsDisplayed()
         choose("Cancel")
-        assertEquals(10..20, draft.marked)
+        assertEquals(10..20, draft.markers.frames)
         model.open(listOf(host.clip("insert.mp4")))
         choose("Add to the end")
         waitFor("appended") { state.opening == null }
@@ -143,7 +168,9 @@ class EditingTest : ScreenTest() {
             up(0); up(1)
         }
         assertEquals("zooming does not move the current frame", before, draft.frame)
-        repeat(4) { press("Zoom in") }
+        press("More")
+        repeat(4) { choose("Zoom in on the timeline") }
+        choose("Mark everything")
         picture("zoomed")
         // Every frame is now wide enough for a finger: neighbors differ by exactly one.
         val hit = mutableListOf<Int>()
@@ -180,7 +207,7 @@ class EditingTest : ScreenTest() {
     @Test
     fun jpegOfDeepVideoSaysWhatIsLost() {
         open("hdr10.mp4")
-        screen.onNodeWithText("Save frame").performScrollTo().performClick()
+        choose("Save frame")
         choose("JPEG, smaller file")
         screen.onNodeWithText("JPEG cannot hold this HDR video's 10-bit brightness range", substring = true).assertIsDisplayed()
         assertEquals("nothing is saved before the answer", ExportState.Idle, model.exportState.value)
@@ -189,14 +216,10 @@ class EditingTest : ScreenTest() {
         assertEquals("image/jpeg", (model.exportState.value as ExportState.Saved).mimeType)
     }
 
-    private fun goTo(item: String) {
-        screen.onNodeWithText("Go to…").performScrollTo().performClick()
-        choose(item)
-    }
-
     @Test
     fun movingAround() {
         open("h264_bf.mp4")
+        choose("Go to…")
         press("Forward 2 s")
         assertEquals(50, draft.frame)
         press("Forward 60 s")
@@ -205,6 +228,7 @@ class EditingTest : ScreenTest() {
         assertEquals(124, draft.frame)
         press("Back 4 s")
         assertEquals(24, draft.frame)
+        press("Close")
         mark(30..59)
         press("Delete marked part")
         mark(10..99)
@@ -213,7 +237,7 @@ class EditingTest : ScreenTest() {
         goTo("Next cut")
         assertEquals(30, draft.frame)
         goTo("End marker")
-        assertEquals(99, draft.frame)
+        assertEquals("the first frame after the marked part", 100, draft.frame)
         goTo("Previous cut")
         assertEquals(30, draft.frame)
         goTo("Start marker")
@@ -246,5 +270,14 @@ class EditingTest : ScreenTest() {
         choose("Cancel")
         waitFor("stopped") { state.searching == null }
         assertEquals(101, draft.frame)
+    }
+
+    /** ExoPlayer does not even list a picture in one of these formats, and would play the sound alone. */
+    @Test
+    fun aPictureThatThePlayerDoesNotKnowIsSaid() {
+        for (name in listOf("prores.mov", "mpeg2.mov", "dnxhr.mkv", "mpeg1.mpg")) {
+            open(name)
+            screen.onNodeWithText("This phone cannot play $name", substring = true).assertExists()
+        }
     }
 }

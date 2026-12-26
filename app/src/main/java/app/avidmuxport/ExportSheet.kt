@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,14 +15,16 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,15 +32,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -51,50 +55,93 @@ import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
+import app.avidmuxport.engine.Extras
+import app.avidmuxport.engine.Look
 import app.avidmuxport.engine.MovedCut
+import app.avidmuxport.engine.NewPicture
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SizePlan
 import app.avidmuxport.engine.Sound
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
+import app.avidmuxport.engine.VideoSettings
+import app.avidmuxport.engine.planSize
+import app.avidmuxport.engine.problem
+import app.avidmuxport.engine.storesChapters
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Exports the marked part. */
+/** Exports the marked part, or everything if nothing is marked. */
 @Composable
 fun ExportSheet(
     state: EditorState,
     draft: Draft,
+    settings: Settings,
     onChoose: (ExportChoices) -> Unit,
+    onUsual: (VideoSettings) -> Unit,
+    onPhoneDecoder: (Boolean) -> Unit,
     onExport: (Edit, Container) -> Unit,
-    onPictures: (IntRange, PictureFormat) -> Unit,
+    onSave: (ExportJob) -> Unit,
     onGoTo: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val marked = draft.marked
-    val segments = remember(draft) { draft.markedSegments }
+    val exported = draft.exportFrames
+    val segments = remember(draft) { draft.exportSegments }
     val main = remember(draft) { state.mainOf(segments) }
     val info = main.source.info
     val container = state.export.container ?: Container.defaultFor(info)
-    val startUs = draft.timeline.startUs(marked.first)
+    val look = if (container.storesLook) state.export.look else Look()
+    val names = remember(draft) { draft.exportChapters().size }
+    /** With a [plan], for a copy that moves cuts. */
+    fun extras(plan: CopyPlan? = null) = Extras(
+        state.export.leaveOut, if (state.export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles,
+    )
     OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
+        if (container.isRaw) Text(rawLimits(segments), style = MaterialTheme.typography.bodyMedium)
+        LookSettings(state.export.look, container, state.picture) { onChoose(state.export.copy(look = it)) }
+        if (container.storesLook && !container.androidTurns && (info.rotation + look.turn) % 360 != 0) Warning(
+            "The file only says that the picture is turned. Android itself ignores that in ${container.label} files, so many galleries and " +
+                "players will show it the wrong way round. MP4 and MOV files do not have this problem.",
+        )
         Text(
-            (if (draft.allMarked) "The whole edit" else "The marked part, frames ${marked.first}–${marked.last}") +
+            draft.exportText + (if (exported == draft.timeline.all) "" else ", frames ${exported.first}–${exported.last}") +
                 ": ${formatTime(segments.sumOf { it.durationUs })}" +
                 if (segments.size > 1) " in ${segments.size} segments" else "",
         )
-        CopyChoice(state, draft, segments, main, container, { onExport(it, container) }, onGoTo)
+        // Another app can send a video while this is open.
+        key(state.main) { NameField(state.exportName!!) { onChoose(state.export.copy(name = it)) } }
+        val texts = remember(draft) { draft.subtitleTracks.flatMap { it.infoIn(segments.map { s -> s.source }.distinct()).values } }
+        FactSettings(info, container, texts, state.export.leaveOut) { onChoose(state.export.copy(leaveOut = it)) }
+        if (names > 0 && !container.isRaw) SwitchRow(
+            "Save named markers as chapters", if (names == 1) "1 chapter" else "$names chapters",
+            if (container.storesChapters) null else "${container.label} files cannot hold chapters.",
+            state.export.chapters && container.storesChapters, container.storesChapters,
+        ) { onChoose(state.export.copy(chapters = it)) }
+        SubtitlePlan(draft, segments, container, state.export.leaveOut)
+        val usual = settings.video
+        val video = state.export.video ?: usual
+        val decoding = decoding(state, segments, settings.phoneDecoder)
+        CopyChoice(state, draft, segments, main, container, look, { edit, plan -> onExport(edit.copy(extras = extras(plan)), container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
             draft = draft,
-            edit = remember(draft) { Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = startUs) },
+            edit = remember(draft, look, video) {
+                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video)
+            },
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
-            onExport = { onExport(it, container) },
+            isReady = decoding.isKnown || !decoding.wanted,
+            onExport = { onExport(it.copy(extras = extras(), phoneDecoder = decoding.byPhone), container) },
+            settings = { EncoderSettings(video, usual, info, decoding, { onChoose(state.export.copy(video = it)) }, onUsual, onPhoneDecoder) },
         ) {
+            if (decoding.wanted) decoding.problem?.let {
+                Text("Decodes in software, as the phone's decoder cannot be used here. $it", style = MaterialTheme.typography.bodyMedium)
+            }
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
                 val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
@@ -105,17 +152,17 @@ fun ExportSheet(
                 )
             }
         }
-        val count = marked.count()
+        val count = exported.count()
         var format by remember { mutableStateOf(PictureFormat.Png) }
         val sizes = segments.map { it.source.info.pictureSize(format) }.distinct()
         Choice(
             title = "Pictures",
-            description = "Saves every marked frame as a picture, " +
+            description = "Saves every ${if (exported == draft.timeline.all) "" else "marked "}frame as a picture, " +
                 (sizes.singleOrNull() ?: "each in the size of its video") + ".",
-            problem = ("$count frames are marked. Pictures can be saved for up to $MAX_PICTURES frames at a " +
+            problem = ("There are $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onPictures(marked, format) },
+            onClick = { onSave(ExportJob.Pictures(exported.map(draft.timeline::sourceFrame), exported.first, state.exportName!!, format)) },
         ) {
             Chips(PictureFormat.entries, format, { it.label }) { format = it }
             when {
@@ -126,20 +173,50 @@ fun ExportSheet(
                 )
             }
         }
+        AnimationChoice(info, segments) { onSave(ExportJob.Moving(segments, it, state.exportName!!)) }
+        ContactSheetChoice(info, draft.timeline, exported) { sheet, type ->
+            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, info.displayAspect, type, state.exportName!!))
+        }
     }
 }
+
+/** The name of the file, without its ending. What Android does not allow in names is replaced at once, so that the user sees it. */
+@Composable
+private fun NameField(now: String, onName: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(now) }
+    OutlinedTextField(
+        text, { text = fileName(it); onName(text) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+        placeholder = { Text(now) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        supportingText = if (keyboardIsTight()) null else ({ Text("A file that is already there is kept. Android then adds a number to this name.") }),
+    )
+}
+
+/** What an export of this edit holds. */
+val Draft.exportText: String get() = if (exportFrames == timeline.all) "The whole edit" else "The marked part"
 
 /** [problem] says why the picture cannot be copied. */
 private class CopyCheck(val problem: String?, val risky: Boolean, val sound: List<PlannedTrack>)
 
+/** Says so if Android itself would not find everything in the result. */
+@Composable
+private fun AndroidWarning(container: Container, video: String, sound: List<PlannedTrack>) {
+    if (container.isRaw) return
+    val hidden = Exporter.hiddenFromAndroid(container, video, sound).ifEmpty { return }.map(::codecLabel).distinct()
+    Warning(
+        (if (container == Container.Flv) "Android itself cannot read FLV files."
+        else "Android itself does not find ${listOfNames(hidden, "or")} in ${container.label} files.") +
+            " Many galleries and players depend on that and will not show or play it. Players that read such files themselves can.",
+    )
+}
+
 @Composable
 private fun CopyChoice(
-    state: EditorState, draft: Draft, segments: List<Segment>, main: OpenVideo, container: Container,
-    onExport: (Edit) -> Unit, onGoTo: (Int) -> Unit,
+    state: EditorState, draft: Draft, segments: List<Segment>, main: OpenVideo, container: Container, look: Look,
+    onExport: (Edit, CopyPlan) -> Unit, onGoTo: (Int) -> Unit,
 ) {
     val plan = remember(segments) { CopyPlan.of(segments) }
-    val edit = remember(draft, plan) {
-        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.timeline.startUs(draft.marked.first))) }
+    val edit = remember(draft, plan, look) {
+        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.exportStartUs), look = look) }
     }
     val check by produceState<CopyCheck?>(null, edit, container) {
         value = null
@@ -157,7 +234,11 @@ private fun CopyChoice(
     val converts = check?.sound.orEmpty().any { it.format != null }
     Choice(
         title = "Lossless",
-        description = (if (converts) "The picture is copied exactly, the sound is converted." else "Does not re-encode: picture and sound are copied exactly.") +
+        description = when {
+            container.isRaw -> "Does not re-encode: the picture is copied exactly."
+            converts -> "The picture is copied exactly, the sound is converted."
+            else -> "Does not re-encode: picture and sound are copied exactly."
+        } +
             " Can only cut at certain keyframes.",
         problem = check?.problem ?: "This part has no place where the video can be cut cleanly.".takeIf { plan == null },
         ready = check != null,
@@ -166,7 +247,7 @@ private fun CopyChoice(
             1 -> "Move 1 cut and export"
             else -> "Move ${moves.size} cuts and export"
         },
-        onClick = { edit?.let(onExport) },
+        onClick = { if (edit != null) onExport(edit, plan!!) },
     ) {
         if (plan == null) return@Choice
         if (moves.isEmpty()) Text("All cuts are clean and stay where they are.", style = MaterialTheme.typography.bodyMedium)
@@ -179,7 +260,7 @@ private fun CopyChoice(
             val shown = remember(segments) { Timeline.of(segments) }
             for (move in moves) {
                 val range = shown.framesOf(move.segment)
-                MovedCutRow(move, segments, draft.timeline, draft.marked.first + if (move.isEnd) range.last else range.first, onGoTo)
+                MovedCutRow(move, segments, draft.timeline, draft.exportFrames.first + if (move.isEnd) range.last else range.first, onGoTo)
             }
             if (plan.vanished > 0) Warning(
                 (if (plan.vanished == 1) "One cut" else "${plan.vanished} cuts") +
@@ -191,7 +272,11 @@ private fun CopyChoice(
                 if (moves.isEmpty()) "" else " instead of ${formatTime(segments.sumOf { it.durationUs })}",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
         )
-        check?.let { SoundPlanText(it.sound, draft, segments) }
+        if (container.isRaw && main.source.info.rotation != 0) Warning("This video is stored turned, and a raw stream cannot say so. The copy will lie on its side.")
+        check?.let {
+            SoundPlanText(it.sound, draft, segments, container)
+            AndroidWarning(container, main.source.info.codec, it.sound)
+        }
         if (check?.risky == true) Warning(
             "These parts were encoded with different settings. The settings are stored inside the video, " +
                 "and some players may stop or show errors where they change.",
@@ -217,13 +302,15 @@ private fun MovedCutRow(move: MovedCut, segments: List<Segment>, timeline: Timel
 
 /** What will happen to the sound, unless it is simply copied as it is. */
 @Composable
-private fun SoundPlanText(plan: List<PlannedTrack>, draft: Draft, segments: List<Segment>) {
+private fun SoundPlanText(plan: List<PlannedTrack>, draft: Draft, segments: List<Segment>, container: Container) {
+    if (container.isRaw) return
     val style = MaterialTheme.typography.bodyMedium
     val reasons = plan.mapNotNull { it.reason }.distinct()
     when {
         plan.isEmpty() -> if (segments.any { it.source.info.audio.isNotEmpty() }) Warning("The result has no sound, as all audio tracks are removed.")
         draft.sound == null && plan.all { it.format == null } -> {}
-        draft.sound == null && reasons.size == 1 && plan.all { it.reason != null } -> Text("The sound will be converted to AAC. ${reasons[0]}", style = style)
+        draft.sound == null && reasons.size == 1 && plan.all { it.reason != null } ->
+            Text("The sound will be converted to ${Exporter.usualCodec(container).label}. ${reasons[0]}", style = style)
         else -> plan.forEachIndexed { i, p -> Text(p.text(i), style = style) }
     }
     if (plan.any { p -> p.track.needsMeasuring(segments) }) Text("The volume of a normalized track is measured again first.", style = style)
@@ -234,14 +321,9 @@ private fun OptionsSheet(
     title: String, info: VideoInfo, container: Container, onContainer: (Container) -> Unit, onDismiss: () -> Unit,
     choices: @Composable ColumnScope.() -> Unit,
 ) = Sheet(title, onDismiss) {
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text("File type")
-        Chips(Container.entries, container, { it.label }, onContainer)
-    }
-    if (info.otherTracks > 0) Text(
-        "Subtitles and other extra tracks in this file will not be exported.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Text("File type")
+    Chips(Container.entries, container, { it.label }, onContainer)
+    leftOutText(info.others)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     choices()
 }
 
@@ -280,25 +362,67 @@ fun TypingDialog(onDismiss: () -> Unit, content: @Composable (tight: Boolean) ->
     }
 
 @Composable
-fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) =
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        all.forEach { FilterChip(it == chosen, { onChoose(it) }, { Text(label(it)) }) }
+fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Unit) = Chips(all, chosen, label, { true }, onChoose)
+
+@Composable
+fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, isPossible: (T) -> Boolean, onChoose: (T) -> Unit) =
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        all.forEach { FilterChip(it == chosen, { onChoose(it) }, { Text(label(it)) }, enabled = isPossible(it)) }
     }
 
 @Composable
-private fun Warning(text: String) =
+fun Warning(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
 
+/** What raw streams of these segments lack. */
+private fun rawLimits(segments: List<Segment>): String {
+    val first = segments[0].run { source.index.endUs(frames.first) - source.index.startUs(frames.first) }
+    val steady = segments.all { s -> s.frames.all { abs(s.source.index.run { endUs(it) - startUs(it) } - first) < 2_000 } }
+    val rate = segments.sumOf { it.frames.count() } * 1e6 / segments.sumOf { it.durationUs }
+    return "Only the picture, for other programs: no sound, no title, and nothing that says when each frame is shown. " +
+        (if (steady) "The other program must be told the frame rate: ${plain((rate * 1000).roundToInt() / 1000.0)} frames per second."
+        else "The frames of this part last for different times, which gets lost.") +
+        " Most Android apps cannot open such files. They are saved in Download/AvidmuxPort."
+}
+
+/** Looks for the phone's decoders for these segments in the background. */
+@Composable
+private fun decoding(state: EditorState, segments: List<Segment>, wanted: Boolean): Decoding {
+    val context = LocalContext.current
+    val sources = segments.map { it.source }.distinct()
+    val found by produceState<Result<String?>?>(null, sources) {
+        val decoders = PhoneDecoders(context)
+        value = withContext(Dispatchers.IO) {
+            Result.success(
+                sources.firstNotNullOfOrNull { source ->
+                    decoders.problem(source.info)?.let { if (sources.size > 1) "${state.videos.getValue(source).name}: $it" else it }
+                },
+            )
+        }
+    }
+    return Decoding(wanted, found?.getOrNull(), found != null)
+}
+
 /** What re-encoding will do to a video, found out in the background as it tries the phone's encoder. */
-private class Reencoding(val codec: String, val warnings: List<String>)
+private class Reencoding(val picture: NewPicture, val problem: String?, val warnings: List<String>, val size: SizePlan?)
 
 @Composable
 private fun ReencodeChoice(
     title: String, about: String, draft: Draft, edit: Edit, container: Container, wanted: Sound, onSound: (Sound) -> Unit,
-    onExport: (Edit) -> Unit, details: @Composable () -> Unit,
+    isReady: Boolean, onExport: (Edit) -> Unit, settings: @Composable () -> Unit, details: @Composable () -> Unit,
 ) {
-    val plan by produceState<Reencoding?>(null, edit) {
-        value = withContext(Dispatchers.Default) { Reencoding(Exporter.reencodedAs(edit.main), Exporter.reencodeWarnings(edit)) }
+    val context = LocalContext.current
+    val plan by produceState<Reencoding?>(null, edit, container, wanted) {
+        value = withContext(Dispatchers.IO) {
+            val picture = Exporter.newPicture(edit, container)
+            // Where the sound cannot be read, that is said anyway.
+            val size = try { Exporter.planSize(edit.copy(sound = wanted), container) } catch (_: EngineException) { null }
+            Reencoding(
+                picture, Exporter.encodeProblem(edit, container) ?: size?.problem(edit.video.fileSize!!),
+                Exporter.reencodeWarnings(edit, container) + listOfNotNull(sizeWarning(size, picture, edit.video.encoder), memoryWarning(edit.video.encoder, picture, freeMemory(context))),
+                size,
+            )
+        }
     }
     /** What happens to the sound if as much as possible is kept, or why it cannot be read. */
     val kept by produceState<Result<List<PlannedTrack>>?>(null, edit, container) {
@@ -317,24 +441,30 @@ private fun ReencodeChoice(
     val export = { onExport(edit.copy(sound = wanted)) }
     Choice(
         title = title,
-        description = "$about Re-encodes the picture" + plan?.let { " to ${it.codec}" }.orEmpty() +
-            ", which takes longer and loses a little quality.",
-        problem = kept?.exceptionOrNull()?.message,
-        ready = plan != null && kept != null,
+        description = "$about Re-encodes the picture" +
+            plan?.takeIf { it.problem == null }?.picture?.run { " to ${codecLabel(codec)}, $width×$height" }.orEmpty() +
+            ", which takes longer and loses some quality.",
+        problem = plan?.problem ?: kept?.exceptionOrNull()?.message,
+        ready = plan != null && kept != null && isReady,
         button = "Re-encode and export",
         onClick = { if (warnings.isEmpty()) export() else asking = true },
+        settings = { if (Exporter.encodeProblem(container) == null) settings() },
     ) {
         details()
+        plan?.size?.let { Text("For this size, the picture gets about ${bitrateLabel(it.kbps / 10 * 10)}.", style = MaterialTheme.typography.bodyMedium) }
         kept?.getOrNull()?.let { sound ->
             val copies = sound.any { it.format == null }
-            if (untouched && copies) Chips(Sound.entries, wanted, { it.label }, onSound)
-            if (!untouched || !copies || sound.any { it.format != null } && wanted == Sound.Original) SoundPlanText(sound, draft, edit.segments)
+            if (untouched && copies) Chips(
+                Sound.entries, wanted, { if (it == Sound.Original) "Keep original sound" else "Convert to ${Exporter.usualCodec(container).label}" }, onSound,
+            )
+            if (!untouched || !copies || sound.any { it.format != null } && wanted == Sound.Original) SoundPlanText(sound, draft, edit.segments, container)
             if (copies && (!untouched || wanted == Sound.Original)) Text(
                 (if (untouched) "The original sound" else "Copied sound") +
                     " can only be cut between its packets, so it may start or stop up to 50 ms from the picture.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        plan?.let { AndroidWarning(container, it.picture.codec, if (untouched && wanted == Sound.Converted) emptyList() else kept?.getOrNull().orEmpty()) }
         warnings.forEach { Warning(it) }
     }
     if (asking) Question(
@@ -359,56 +489,22 @@ val VideoInfo.jpegLoss: String?
     }
 
 @Composable
-private fun Choice(
+fun Choice(
     title: String, description: String, problem: String?, button: String, onClick: () -> Unit,
-    ready: Boolean = true, details: @Composable () -> Unit,
+    ready: Boolean = true, exports: Boolean = true, settings: @Composable () -> Unit = {}, details: @Composable () -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = MaterialTheme.typography.bodyMedium)
+            // They may be what solves the problem.
+            settings()
             if (problem == null) details()
             else Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null) { Text(button) }
+            val colors = if (exports) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()
+            Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null, colors = colors) { Text(button) }
         }
     }
 }
 
 private fun frames(n: Int) = if (n == 1) "1 frame" else "$n frames"
-
-/** Progress and outcome of the current export. */
-@Composable
-fun ExportStatus(state: ExportState, onCancel: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    when (state) {
-        ExportState.Idle -> {}
-        is ExportState.Failed -> Notice("Export failed. ${state.message}", onDismiss)
-        is ExportState.Running -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
-                    Text("Exporting ${state.title}, ${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                    LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
-                }
-                TextButton(onCancel) { Text("Cancel") }
-            }
-        }
-        is ExportState.Saved -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(),
-                    Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
-                )
-                TextButton({
-                    val view = Intent(Intent.ACTION_VIEW).setDataAndType(state.uri, state.mimeType)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    try {
-                        context.startActivity(view)
-                    } catch (_: ActivityNotFoundException) {
-                        // Nothing on the phone opens this type; the path above still says where it is.
-                    }
-                }) { Text("View") }
-                TextButton(onDismiss) { Text("OK") }
-            }
-        }
-    }
-}

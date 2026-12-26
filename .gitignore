@@ -23,7 +23,15 @@ captures/
 # Signing keys and secrets
 *.jks
 *.keystore
+*.p12
+*.proof
 keystore.properties
+
+# APKs and what belongs to them (tools/release.py)
+dist/
+
+# Python
+__pycache__/
 
 # OS files
 .DS_Store
@@ -39,3 +47,6 @@ testclips/out/
 
 # Engine built for the desktop (engine/src/hostTest/run.sh library)
 app/src/test/jniLibs/
+
+# CodeGraph index (local to each computer)
+.codegraph/

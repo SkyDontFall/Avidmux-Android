@@ -3,9 +3,32 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
+#include <unordered_set>
 
 #include "helpers.h"
 #include "reencode.h"
+
+/** Compares raw sound by its bytes: except at the cuts, each short run of them must come from the source. */
+static std::string rawProblem(const SourcePtr& from, const SourcePtr& to, int track, size_t cuts) {
+    constexpr size_t RUN = 96;
+    auto bytes = [&](const SourcePtr& s) {
+        std::string all;
+        auto packets = SoundPackets::of(s, track);
+        packets->seek(0, INT64_MAX);
+        for (PacketPtr pkt = newPacket(); packets->next(pkt.get()); av_packet_unref(pkt.get()))
+            all.append(reinterpret_cast<const char*>(pkt->data), pkt->size);
+        return all;
+    };
+    const std::string source = bytes(from), result = bytes(to);
+    const auto* par = from->soundStream(track)->codecpar;
+    const size_t frame = par->ch_layout.nb_channels * std::max(1, av_get_bits_per_sample(par->codec_id) / 8);
+    std::unordered_set<std::string_view> known;
+    for (size_t i = 0; i + RUN <= source.size(); i += frame) known.insert(std::string_view(source).substr(i, RUN));
+    size_t unknown = 0;
+    for (size_t i = 0; i + RUN <= result.size(); i += RUN) unknown += !known.contains(std::string_view(result).substr(i, RUN));
+    return result.empty() ? "there is no sound" : unknown > cuts ? "sound was changed" : "";
+}
 
 static bool test(const std::string& path) {
     const std::string name = path.substr(path.rfind('/') + 1);
@@ -25,19 +48,24 @@ static bool test(const std::string& path) {
         const int a = st[(i * 3 + i / 5) % st.size()];
         groups.push_back({s, a, *std::lower_bound(en.begin(), en.end(), a)});
     }
+    // Where every frame is a group of its own, take as many as in the other list.
+    const bool single = static_cast<int>(st.size()) == n;
     for (int i = 0; i < 24; i++) {
         const int a = (i * 53 + 7) % (n - 45);
         exact.push_back({s, a, a + 19 + i % 7});
     }
+    if (single) groups = exact;
 
     bool ok = true;
     char line[200];
     std::string notes;
-    for (Container c : {Container::Mp4, Container::Mkv})
+    for (Container c : {Container::Mp4, Container::Mkv, Container::Mov, Container::Ts, Container::Mpg, Container::Flv})
         for (bool copy : {true, false}) {
+            if (copy ? !pictureProblem(*s, c).empty() : !encodeProblem(c).empty()) continue;
+            if (c == Container::Flv && tracks > 1) continue;  // the app says that these hold only one
             const auto& segments = copy ? groups : exact;
             const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/join_" + name +
-                                    (copy ? "_c" : "_r") + (c == Container::Mp4 ? ".mp4" : ".mkv");
+                                    (copy ? "_c." : "_r.") + label(c);
             std::string why;
             if (!problemOf(*s, segments, c, !copy).empty() || (!copy && !tracks)) continue;
             try {
@@ -60,10 +88,12 @@ static bool test(const std::string& path) {
                 const auto shown = codes(r);
                 if (shown != want) why = "wrong frames";
                 else if (copy && packets != videoPacketHashes(r, 0, r.frameCount() - 1)) why = "packets differ";
-                else if (c == Container::Mp4 && !indexFirst(tmp)) why = "the index is not at the start";
+                else if (isMp4(c) && !indexFirst(tmp)) why = "the index is not at the start";
                 else if (audioTracks(r) != tracks) why = "audio tracks lost";
                 for (int t = 0; why.empty() && t < tracks; t++) {
                     // Compared with the source, whose own encoder delay is not our doing.
+                    const auto id = s->soundStream(t)->codecpar->codec_id;
+                    const bool uneven = id == AV_CODEC_ID_VORBIS || id == AV_CODEC_ID_EAC3;
                     const auto own = syncErrors(*s, fps, all, t, {}, false);
                     double worst[2] = {};
                     for (bool continuous : {false, true}) {
@@ -75,8 +105,13 @@ static bool test(const std::string& path) {
                     snprintf(line, sizeof line, " %s/%s %.0f %.0f", copy ? "copy" : "exact", muxerName(c),
                              worst[0] * 1000, worst[1] * 1000);
                     notes += line;
-                    if (std::max(worst[0], worst[1]) >= 0.05) why = "sound is off:" + std::string(line);
-                    // Every packet must come from the source.
+                    // Files shorten the last packet of a track, which only Vorbis and E-AC-3 cannot make up for by its size.
+                    if (worst[0] >= 0.05 || worst[1] >= (uneven ? 0.075 : 0.05)) why = "sound is off:" + std::string(line);
+                    // Every packet must come from the source. Files pack raw sound as they like.
+                    if (!strncmp(avcodec_get_name(s->soundStream(t)->codecpar->codec_id), "pcm_", 4)) {
+                        if (why.empty()) why = rawProblem(s, opened, t, segments.size());
+                        continue;
+                    }
                     auto from = audioPacketHashes(s, t);
                     std::sort(from.begin(), from.end());
                     for (auto h : audioPacketHashes(opened, t))

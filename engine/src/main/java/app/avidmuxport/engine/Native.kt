@@ -12,18 +12,22 @@ internal object Native {
     external fun version(): String
 
     external fun openSource(fd: Int, progress: Progress?): Long
+    /** [rate] pictures are shown in [per] seconds. */
+    external fun openImages(names: Array<String>, sizes: LongArray, rate: Int, per: Int, open: ImageOpener): Long
     external fun openSound(fd: Int, progress: Progress?): Long
     /** Of a video or an audio file. */
     external fun closeFile(file: Long)
     external fun describeSource(source: Long): String
+    external fun describeDetails(source: Long): String
     external fun describeSound(file: Long): String
+    external fun describeSubtitles(text: String): String
     external fun frameTimes(source: Long): LongArray
     external fun keyframes(source: Long): IntArray
     external fun copyStarts(source: Long): IntArray
     external fun copyEnds(source: Long): IntArray
     external fun joinStarts(source: Long): IntArray
 
-    external fun openDecoder(source: Long): Long
+    external fun openDecoder(source: Long, rough: Boolean): Long
     external fun closeDecoder(decoder: Long)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
 
@@ -35,8 +39,15 @@ internal object Native {
     external fun needsSetsInStream(first: Long, other: Long): Boolean
     external fun pictureProblem(source: Long, container: Int): String
     external fun soundFileFor(codec: String): Int
-    external fun outputCodec(source: Long): String
-    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray): String
+    external fun containerProblem(container: Int): String
+    // The array called encoding comes from VideoSettings.
+    external fun encodeProblem(main: Long, container: Int, encoding: LongArray): String
+    /** Codec, width and height, with spaces between them. */
+    external fun newPicture(main: Long, container: Int, encoding: LongArray): String
+    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray, container: Int, encoding: LongArray): String
+    /** Empty if the phone's decoder shows the same as software. */
+    external fun phoneDecoderDifference(sources: LongArray, ranges: IntArray, progress: Progress?): String
+    external fun breakPhoneDecoder(failAt: Int, changeAt: Int)
 
     // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
     external fun copyProblems(
@@ -47,17 +58,29 @@ internal object Native {
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, progress: Progress?,
     ): Double
+    /** What all these tracks have in packets if they are copied. */
+    external fun soundBytes(sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>): Long
     external fun exportCopy(
-        sources: LongArray, ranges: IntArray, start: Long,
-        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+        sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+        turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
+    /** [notes] is an empty folder that two passes may write to. */
     external fun exportReencode(
-        main: Long, sources: LongArray, ranges: IntArray, start: Long,
-        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+        main: Long, sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+        turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, notes: String, fd: Int, progress: Progress?,
     ): Long
     external fun saveSound(
         sources: LongArray, ranges: IntArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
+    ): Long
+    /** [ranges] has the first and last frame of each segment in turn. */
+    external fun writeAnimation(
+        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
+    )
+    external fun animationSize(
+        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
     ): Long
     external fun openStream(
         sources: LongArray, ranges: IntArray, start: Long,
@@ -65,6 +88,14 @@ internal object Native {
     ): Long
     external fun closeStream(stream: Long)
     external fun readStream(stream: Long, first: Long, out: ShortArray, count: Int)
+
+    external fun soundPieces(
+        sources: LongArray, ranges: IntArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+    ): LongArray
+    external fun openLoudness(file: Long, track: Int, channels: Int, inputs: Int, map: IntArray): Long
+    external fun closeLoudness(handle: Long)
+    external fun readLoudness(handle: Long, first: Long, out: ShortArray)
 
     external fun readAudio(source: Long, track: Int, rate: Int): FloatArray
     external fun audioPacketHashes(file: Long, track: Int): LongArray
@@ -77,7 +108,10 @@ object Engine {
 }
 
 /** A problem with a file or an export. The message is written for the user. */
-class EngineException(message: String) : Exception(message)
+open class EngineException(message: String) : Exception(message)
+
+/** The phone's decoder failed or showed something wrong. The app can still decode the video in software. */
+class PhoneDecoderException(message: String) : EngineException(message)
 
 /** Receives 0..1 on the calling thread. Return false to cancel. */
 fun interface Progress {

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import app.avidmuxport.engine.VideoSource
 import java.io.File
 import java.io.RandomAccessFile
@@ -17,14 +21,20 @@ import org.junit.Test
 
 class ExportingTest : ScreenTest() {
     private fun openSheet() {
-        screen.onNodeWithText("Export…").performScrollTo().performClick()
+        choose("Export…")
         // The sheet finds out in the background what is possible.
-        waitFor("sheet") { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
         repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
     }
 
+    /** Waits until the sheet has found out that this is possible. */
+    private fun ready(button: String): SemanticsNodeInteraction {
+        waitFor("ready: $button") { screen.onAllNodes(hasText(button) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        return screen.onNodeWithText(button)
+    }
+
     private fun export(button: String): VideoSource {
-        screen.onNodeWithText(button).performScrollTo().assertIsEnabled().performClick()
+        ready(button).performScrollTo().performClick()
         waitFor("exported") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
         val result = model.exportState.value
         assertTrue("$result", result is ExportState.Saved)
@@ -125,16 +135,15 @@ class ExportingTest : ScreenTest() {
 
     /** Opens a video of which only this share is left afterwards, as if its storage had failed. */
     private fun openAndShorten(share: Double, before: () -> Unit) {
-        model.open(listOf(host.document("mine.mp4", "h264_bf.mp4")))
-        waitFor("opened") { state.opening == null && state.draft != null }
+        open(host.document("mine.mp4", "h264_bf.mp4"))
         before()
         RandomAccessFile(File(host.documents, "mine.mp4"), "rw").use { it.setLength((it.length() * share).toLong()) }
     }
 
     @Test
     fun aVideoThatCanNoLongerBeReadIsNotExported() {
-        openAndShorten(0.7) { openSheet() }
-        screen.onNodeWithText("Export without re-encoding").performScrollTo().assertIsEnabled().performClick()
+        openAndShorten(0.7) { openSheet(); ready("Export without re-encoding") }
+        ready("Export without re-encoding").performScrollTo().performClick()
         waitFor("stopped") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
         val result = model.exportState.value
         assertTrue("$result", result is ExportState.Failed && "could not be read to its end" in result.message)
@@ -147,7 +156,9 @@ class ExportingTest : ScreenTest() {
         openSheet()
         picture("unreadable")
         // Both ways to export a video. Copying a single part would read its file only when it is exported.
-        waitFor("message") { screen.onAllNodesWithText("could not be read to its end", substring = true).fetchSemanticsNodes().size == 2 }
+        // The preview behind the sheet says it too if its frame was not decoded before.
+        val inSheet = hasText("could not be read to its end", substring = true) and hasAnySibling(hasText("Lossless") or hasText("Frame-exact"))
+        waitFor("message") { screen.onAllNodes(inSheet).fetchSemanticsNodes().size == 2 }
         screen.onNodeWithText("Move 2 cuts and export").assertIsNotEnabled()
         screen.onNodeWithText("Re-encode and export").assertIsNotEnabled()
     }
@@ -157,8 +168,108 @@ class ExportingTest : ScreenTest() {
         open("h264_bf.mp4", "h264_bf.mp4", "insert.mp4")
         mark(0..300)
         openSheet()
-        shows("301 frames are marked. Pictures can be saved for up to 300 frames at a time")
+        shows("There are 301 frames. Pictures can be saved for up to 300 frames at a time")
         screen.onNodeWithText("Save 301 pictures").assertIsNotEnabled()
+    }
+
+    @Test
+    fun theLookIsWrittenWithoutEncoding() {
+        open("h264_bf.mp4")
+        openSheet()
+        choose("MOV")
+        shows("Rotation and shape")
+        screen.onAllNodesWithText("Change").onFirst().performClick()  // the other one is for the encoder
+        choose("90° left")
+        choose("Other…")
+        screen.onNodeWithText("Width to height").performTextReplacement("4:")
+        screen.onNodeWithText("Set").assertIsNotEnabled()
+        screen.onNodeWithText("Width to height").performTextReplacement("4:5")
+        choose("Set")
+        picture("look")
+        shows("Some players ignore it.")
+        export("Export without re-encoding").use {
+            assertEquals(270, it.info.rotation)
+            assertEquals(4 / 5.0, it.info.displayAspect, 0.005)
+            assertEquals(150, it.index.count)
+        }
+        model.dismissExport()  // its message lies over the button
+        openSheet()
+        choose("TS")
+        shows("TS files cannot store another rotation or shape.")
+        export("Export without re-encoding").use { assertEquals(0, it.info.rotation) }
+    }
+
+    @Test
+    fun aTurnedVideoIsTurnedItselfWhereTheFileCannotSaySo() {
+        open("rot90.mp4")
+        openSheet()
+        choose("TS")
+        shows("TS files cannot say that this video is turned, so it would lie on its side.")
+        screen.onNodeWithText("Export without re-encoding").assertIsNotEnabled()
+        export("Re-encode and export").use {
+            assertEquals(0, it.info.rotation)
+            assertEquals(360 to 640, it.info.width to it.info.height)
+        }
+    }
+
+    @Test
+    fun rawStreamsSayWhatTheyLack() {
+        open("h264_bf.mp4")
+        openSheet()
+        choose("Raw HEVC")
+        shows("Raw HEVC files cannot hold H.264 video.")
+        choose("Raw H.264")
+        picture("raw")
+        shows("The other program must be told the frame rate: 25 frames per second.")
+        screen.onNodeWithText("Keep original sound").assertDoesNotExist()
+        screen.onNodeWithText("Export without re-encoding").performScrollTo().performClick()
+        waitFor("saved") { model.exportState.value is ExportState.Saved }
+        assertEquals("Download/AvidmuxPort/h264_bf.h264", (model.exportState.value as ExportState.Saved).place)
+        val entry = host.media.entries.values.single()
+        assertEquals("downloads", entry.kind)
+        assertTrue("starts with a start code", entry.file.readBytes().take(4) == listOf<Byte>(0, 0, 0, 1))
+        open("vfr.mp4")
+        openSheet()
+        choose("Raw H.264")
+        shows("The frames of this part last for different times, which gets lost.")
+    }
+
+    /** Waits until so many places of the sheet say this. */
+    private fun says(times: Int, text: String) = waitFor("$times times: $text") {
+        screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size == times
+    }
+
+    @Test
+    fun theSheetSaysWhatAndroidDoesNotFind() {
+        open("mpeg2.mov")
+        openSheet()
+        choose("MOV")
+        says(1, "Android itself does not find MPEG-2 in MOV files.")  // re-encoded it is found
+        choose("FLV")
+        says(1, "Android itself cannot read FLV files.")
+        says(1, "FLV files cannot hold MPEG-2 video.")
+        choose("MPG")
+        says(1, "MPG files need MPEG-1 or MPEG-2 video, which this app cannot make.")
+        says(0, "Android itself")
+        picture("mpg")
+        choose("MP4")
+        says(2, "Android itself does not find PCM in MP4 files.")  // which is what the clip has
+        open("sounds/surround.mkv")
+        openSheet()
+        says(2, "Android itself does not find AC3 in MKV files.")
+        shows("Convert to AAC").performClick()
+        says(1, "Android itself does not find AC3 in MKV files.")
+        picture("hidden_sound")
+        open("two_audio.mp4")
+        openSheet()
+        choose("FLV")
+        says(2, "FLV files hold only one audio track, and this edit has 2.")
+        open("rot90.mp4")
+        openSheet()
+        says(0, "Android itself")
+        shows("MKV").performClick()
+        says(1, "Android itself ignores that in MKV files")
+        picture("turned_mkv")
     }
 
     @Test

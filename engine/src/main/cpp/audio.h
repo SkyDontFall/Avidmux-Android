@@ -90,5 +90,28 @@ private:
     bool ready_ = false;  // the reader is at at_
 };
 
+/**
+ * How loud a track of a file is from moment to moment, for drawing it: the highest absolute sample value in each
+ * stretch of 5 ms. Stretch 0 begins at time 0 of the file's clock.
+ */
+class Loudness {
+public:
+    static constexpr int64_t STRETCH = 5000000;  // nanoseconds
+
+    /** Mixed to these channels. inputs and map are as in SoundTrack. */
+    Loudness(std::shared_ptr<const Media> media, int track, int channels, int inputs, std::vector<int> map);
+    /** Fills count stretches from number first on. Going on where the last call ended is fast. */
+    void read(int64_t first, float* out, int count);
+
+private:
+    std::shared_ptr<const Media> media_;
+    int track_;
+    AudioFormat format_;
+    std::unique_ptr<AudioReader> reader_;
+    int64_t next_ = INT64_MIN;  // the stretch the reader is at
+    std::vector<std::vector<float>> block_;
+    std::vector<float*> planes_;
+};
+
 /** The highest absolute sample value of the track before its gain, 1 being full scale. */
 double peakOf(const SoundTrack& track, const Layout& layout, const Progress& progress);

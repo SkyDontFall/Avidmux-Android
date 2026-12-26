@@ -1,36 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import org.robolectric.annotation.Config
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.compose.setContent
+import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.assertIsDisplayed
-import android.provider.MediaStore
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
-import androidx.media3.datasource.DataSpec
-import android.net.Uri
-import androidx.activity.compose.setContent
-import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import app.avidmuxport.engine.Channels
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
@@ -56,12 +54,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** The audio tracks of an edit: the audio sheet, exports, added files and projects. */
 class SoundScreenTest : ScreenTest() {
     private fun openAudio() {
-        screen.onNodeWithText("Audio: ", substring = true).performScrollTo().performClick()
-        screen.waitForIdle()
+        press("Audio: ${state.soundTracks.size} track" + if (state.soundTracks.size == 1) "" else "s, you hear track ${state.heardNumber + 1}")
         screen.onNodeWithText("Add audio file").performScrollTo().assertIsEnabled()
     }
 
@@ -243,9 +241,9 @@ class SoundScreenTest : ScreenTest() {
         picture("audio_settings")
         // What Android finds in each kind of file, see SoundTracksTest.
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Pcm)) } }
-        shows("PCM is only offered in MKV and audio files.")
+        shows("PCM is not offered in MP4, TS, MPG or FLV files.")
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Ac3), channels = Channels.Mix(1)) } }
-        shows("AC3 is only offered in MP4 and audio files.")
+        shows("AC3 is not offered in MKV, MOV, MPG or FLV files.")
         screen.waitForIdle()
         screen.activity.onBackPressedDispatcher.onBackPressed()
         val edit = Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound)
@@ -293,7 +291,7 @@ class SoundScreenTest : ScreenTest() {
         model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
         assertTrue(finished().note!!.contains("audio samples were too loud and were cut off (clipping)."))
         screen.waitForIdle()
-        shows("audio samples were too loud")
+        screen.onNodeWithText("audio samples were too loud", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -385,6 +383,10 @@ class SoundScreenTest : ScreenTest() {
         val saved = finished()
         assertEquals("Music/AvidmuxPort/h264_bf_audio.m4a", saved.place)
         assertEquals("audio/mp4", saved.mimeType)
+        // The sheet would hide the progress and the outcome, which closes by itself.
+        screen.waitForIdle()
+        screen.onNodeWithText("Add audio file").assertDoesNotExist()
+        screen.onNodeWithText("Saved to Music/AvidmuxPort/h264_bf_audio.m4a").assertIsDisplayed()
         assertEquals("0", host.media.entries.values.single().values.getAsString(MediaStore.MediaColumns.IS_PENDING))
         read(saved, SoundSource::open).use { assertEquals(3_000_000.0, it.durationUs.toDouble(), 50_000.0) }
     }
@@ -477,7 +479,7 @@ class SoundScreenTest : ScreenTest() {
         addSound("beep.mp3")
         model.changeSound { all -> all.changed(0) { it.copy(level = Level.Gain(3.0)) } }
         model.choose(ExportChoices(Container.Mp4))
-        screen.onNodeWithText("Export…").performScrollTo().performClick()
+        choose("Export…")
         waitFor("planned") { screen.onAllNodesWithText("Copy picture, convert sound").fetchSemanticsNodes().isNotEmpty() }
         picture("export_tracks")
         shows("The picture is copied exactly, the sound is converted.")

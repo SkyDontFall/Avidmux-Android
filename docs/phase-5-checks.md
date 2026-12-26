@@ -64,6 +64,23 @@ sample. FFmpeg's `lut3d` reads only files and works in RGB, so the LUT is read b
 stays in the build. Denoise looks at nine frames (five above 1080p, for memory). Hidden areas, pictures and drawings are our own code,
 as `delogo` has only 8 bits.
 
+(P) `EffectTimesTest`, 26 December 2026, on the third test phone, on `f30513a`: every effect of Part F works there, changes the picture,
+and gives the same picture after stepping back. Time for each 1080p frame, more than a frame through the `Stage` without effects
+(decoding and the conversion for the screen take about 30 ms):
+
+| Effect | 8 bits | 10 bits, HLG |
+|---|---|---|
+| Crop, turn, resize, fade (the usual ones, at most 15 ms) | 10.8 ms | 9.4 ms |
+| Colors | 12.7 ms | 13.2 ms |
+| LUT | 36.5 ms | 34.6 ms |
+| Sharpen | 12.1 ms | 12.6 ms |
+| Denoise, one frame after the other | 15.8 ms | 18.0 ms |
+| Hidden area (40 % × 40 %): blur, squares, filled | 10.9, 0.4, 12.7 ms | 12.2, 1.1, 12.6 ms |
+| Picture on top | 1.1 ms | 3.3 ms |
+| Two drawings | 2.2 ms | 5.1 ms |
+
+None comes near 125 ms.
+
 ## All phone tests
 
 (P) `testclips/phone_tests.py`, 26 December 2026, on the third test phone (Android 16), on `1221cc0` with nothing uncommitted: all

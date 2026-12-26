@@ -46,11 +46,13 @@ import app.avidmuxport.engine.SubtitleTrack
 import app.avidmuxport.engine.SubtitlesFrom
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.withEffectsOf
 import app.avidmuxport.engine.ZoomPart
 import app.avidmuxport.engine.changed
 import app.avidmuxport.engine.chapterMarkers
 import app.avidmuxport.engine.findBlack
 import app.avidmuxport.engine.findBorders
+import app.avidmuxport.engine.examineShake
 import app.avidmuxport.engine.follow
 import app.avidmuxport.engine.findScenes
 import app.avidmuxport.engine.Scenes
@@ -134,6 +136,8 @@ data class EditorState(
     val received: List<Uri> = emptyList(),
     /** An export beside its original, while the user looks at that. */
     val comparison: Comparison? = null,
+    /** Whether the still picture shows the current frame without its effects, for a comparison (G1). */
+    val showsBefore: Boolean = false,
 ) {
     /** All that this was made from must still be open. */
     fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let { isOpen(it.edit) } == true
@@ -162,7 +166,10 @@ data class EditorState(
     fun outputFor(format: PictureFormat): OutputPicture? = if (format == PictureFormat.Jpeg) output.withoutHdr(main!!.source) else output
 
     /** The current frame as an export has it before it is encoded. */
-    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output) }
+    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output).let { if (showsBefore) it.copy(finish = it.finish?.copy(effects = Effects())) else it } }
+
+    /** Whether the current frame has effects of its own that the user can compare with the frame before them. */
+    val canCompare: Boolean get() = draft?.run { timeline.segments[timeline.segmentAt(frame)].effects != Effects() } == true && output != null
 
     val hasUnsavedEdits: Boolean
         get() = draft?.sameEdit(saved) == false || draft?.markers != saved?.markers
@@ -570,6 +577,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val heard = state.value.heardTrack
         _state.update { it.copy(history = history) }
         val now = history.present
+        // A change shows its result.
+        if (now.timeline != before?.timeline) _state.update { it.copy(showsBefore = false) }
         if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || state.value.heardTrack != heard) playNew()
         if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
@@ -668,7 +677,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Lets the user set this on the picture, or no longer anything. */
     fun adjust(how: Adjusting?) {
         val before = state.value.wantedPicture
-        _state.update { it.copy(adjusting = how) }
+        _state.update { it.copy(adjusting = how, showsBefore = false) }
         val now = state.value.wantedPicture
         if (now != null && now != before && !state.value.playing) wantedFrame.trySend(now)
     }
@@ -736,6 +745,38 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 // Said as a time of the edit, where the user sees it.
                 val lost = found.lostUs?.let { us -> draft.timeline.run { startUs(frameOf(segmentAt(draft.frame), source.index.frameAt(us))) } }
                 _state.update { it.copy(message = if (lost == null) "The area follows it to the end of the part." else "Lost it at ${formatTime(lost)}. From there the area stays where it was last seen.") }
+            } catch (e: EngineException) {
+                _state.update { it.copy(message = e.message) }
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
+    /**
+     * Stabilizes these frames, as far as they come from the video [only] (G2): vid.stab examines each video's part first, with
+     * progress, and the user can cancel. Until then, nothing changes.
+     */
+    fun stabilize(frames: IntRange, only: Footage?) {
+        pause()
+        val draft = state.value.draft ?: return
+        if (searchJob?.isActive == true) return
+        val parts = draft.timeline.slice(frames).filter { (only == null || it.source == only) && it.source is VideoSource && it.frames.count() > 1 }.groupBy { it.source }
+        if (parts.isEmpty()) return _state.update { it.copy(message = "At least two frames of a video are needed to stabilize.") }
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, searchingFor = "Examining how the camera shakes. The picture is not stabilized yet.", message = null) }
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    var done = 0
+                    parts.mapValues { (source, segments) ->
+                        (source as VideoSource).examineShake(segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }) { part ->
+                            _state.update { it.copy(searching = ((done + part) / parts.size).toFloat()) }
+                            isActive
+                        }.also { done++ }
+                    }
+                }
+                changeEffects(frames, only) { s -> found[s.source]?.let { s.effects.copy(steady = it) } ?: s.effects }
+                _state.update { it.copy(message = "The picture is stabilized. It is a little larger, so that no edge shows.") }
             } catch (e: EngineException) {
                 _state.update { it.copy(message = e.message) }
             } finally {
@@ -1113,6 +1154,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             // Another frame in its place would be mistaken for it.
             _state.update { it.copy(picture = null, pictureFrame = frame, pictureProblem = e.message) }
         }
+    }
+
+    /** Gives the segments [to] the effects of these [kinds] that segment [from] has (G1). */
+    fun copyEffects(from: Int, to: Set<Int>, kinds: Set<String>) = edit { draft ->
+        val segments = draft.timeline.segments
+        val source = segments.getOrNull(from) ?: return@edit null
+        draft.copy(timeline = Timeline.of(segments.mapIndexed { i, s -> if (i in to && i != from) s.copy(effects = s.withEffectsOf(source, kinds)) else s }))
+    }
+
+    /** Shows the current frame without its effects, or with them again (G1: before and after with one tap). */
+    fun toggleBefore() {
+        if (state.value.playing || state.value.adjusting != null) return
+        _state.update { it.copy(showsBefore = !it.showsBefore) }
+        state.value.wantedPicture?.let { wantedFrame.trySend(it) }
     }
 
     // Playing

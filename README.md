@@ -89,12 +89,12 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
 ## Test
 
-The desktop tests need g++, pkg-config and the development files of FFmpeg and libass (in the UCRT64 shell of MSYS2:
-`pacman -S mingw-w64-ucrt-x86_64-{gcc,pkgconf,ffmpeg,libass}`).
+The desktop tests need g++, pkg-config and the development files of FFmpeg, libass and vid.stab (in the UCRT64 shell of MSYS2:
+`pacman -S mingw-w64-ucrt-x86_64-{gcc,pkgconf,ffmpeg,libass,vid.stab}`).
 
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test, decoder_test, effects_test, follow_test, hdr_test, scene_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test, decoder_test, effects_test, follow_test, steady_test, hdr_test, scene_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest -PcheckId

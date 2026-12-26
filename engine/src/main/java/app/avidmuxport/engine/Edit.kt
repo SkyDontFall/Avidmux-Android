@@ -82,6 +82,50 @@ data class Segment(val source: Footage, val frames: IntRange, val effects: Effec
 }
 
 /**
+ * The effects of this segment, with those of these [kinds] (as [Effects.names] calls them) from [from] (G1). Fades keep their length
+ * at the start or end; a zoom is stretched over the same share of this segment; pictures, drawings and texts keep their times from the
+ * segment's start. What belongs to one video comes along only to a segment of the same video: the crop, the path of a hidden area,
+ * the stabilizer and the video's own subtitles.
+ */
+fun Segment.withEffectsOf(from: Segment, kinds: Set<String>): Effects {
+    val same = from.source == source
+    val f = from.effects
+    var e = effects
+    val fromStart = from.source.index.startUs(from.frames.first)
+    val fromEnd = from.source.index.endUs(from.frames.last)
+    val start = source.index.startUs(frames.first)
+    val end = source.index.endUs(frames.last)
+    fun moved(t: Long) = (t - fromStart + start).coerceAtLeast(0)
+    fun stretched(t: Long) = start + ((t - fromStart).toDouble() * (end - start) / (fromEnd - fromStart).coerceAtLeast(1)).toLong()
+    fun Span.moved() = Span(startUs?.let(::moved), endUs?.let(::moved))
+    for (kind in kinds) e = when (kind) {
+        "turn" -> e.copy(turn = f.turn)
+        "mirror" -> e.copy(mirrored = f.mirrored, flipped = f.flipped)
+        "straighten" -> e.copy(tilt = f.tilt)
+        "crop" -> if (same) e.copy(crop = f.crop) else e
+        "zoom" -> e.copy(zoom = f.zoom?.run { copy(startUs = stretched(startUs), endUs = stretched(endUs)) })
+        "deinterlace" -> e.copy(deinterlaced = f.deinterlaced)
+        "fit" -> e.copy(fill = f.fill, border = f.border, blurred = f.blurred)
+        "fade" -> e.copy(
+            fadeIn = f.fadeIn?.run { copy(startUs = start, endUs = (start + endUs - startUs).coerceAtMost(end)) },
+            fadeOut = f.fadeOut?.run { copy(startUs = (end - (endUs - startUs)).coerceAtLeast(start), endUs = end) },
+        )
+        "denoise" -> e.copy(denoise = f.denoise)
+        "stabilize" -> if (same) e.copy(steady = f.steady) else e
+        "hidden areas" -> e.copy(hidden = f.hidden.map { (if (same) it else it.at(fromStart)).copy(span = it.span.moved()) })
+        "colors" -> e.copy(grade = f.grade.copy(lut = e.grade.lut))
+        "LUT" -> e.copy(grade = e.grade.copy(lut = f.grade.lut))
+        "sharpen" -> e.copy(sharpen = f.sharpen)
+        "pictures on top" -> e.copy(pictures = f.pictures.map { it.copy(span = it.span.moved()) })
+        "drawings" -> e.copy(drawings = f.drawings.map { it.copy(span = it.span.moved()) })
+        "text" -> e.copy(titles = f.titles.map { it.copy(span = it.span.moved()) })
+        "subtitles in the picture" -> if (same || f.subtitles?.file != null) e.copy(subtitles = f.subtitles) else e
+        else -> e
+    }
+    return e
+}
+
+/**
  * What to export: segments played one after the other. [main] sets the format of the picture. [tracks] are the audio
  * tracks; null means the user has not changed them, so they are the main video's. Only then does [sound] count, and
  * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first

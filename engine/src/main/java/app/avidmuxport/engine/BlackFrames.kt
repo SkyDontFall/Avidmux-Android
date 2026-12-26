@@ -43,6 +43,16 @@ fun VideoSource.follow(frames: IntRange, area: Area, progress: Progress? = null)
 }
 
 /**
+ * Examines how the camera shakes in these frames and keeps how each one moves so that the picture stays steady (G2: vid.stab), in a
+ * file for [Effects.steady]. Throws CancellationException when [progress] returns false.
+ */
+fun VideoSource.examineShake(frames: IntRange, progress: Progress? = null): EffectFile {
+    val v = Native.examineShake(handle, frames.first, frames.last, progress)
+    val text = buildString { for (i in 0 until v.size / 5) append("${v[5 * i].toLong()} ${v[5 * i + 1]} ${v[5 * i + 2]} ${v[5 * i + 3]} ${v[5 * i + 4]}\n") }
+    return EffectFile.store(text.toByteArray().inputStream(), "stabilized.stab")
+}
+
+/**
  * The part inside of the black borders of these frames of a video, after it is turned as [effects] say, or null if there are
  * none. Throws CancellationException when [progress] returns false.
  */

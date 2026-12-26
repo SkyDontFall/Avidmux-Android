@@ -209,6 +209,61 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals(listOf("hidden areas", "colors", "sharpen", "drawings"), effects[0].names)
     }
 
+    /** G1: the effects of a segment go to another one, and one tap shows the frame before and after them. */
+    @Test
+    fun copyEffectsBeforeAndAfter() {
+        open("h264_bf.mp4", "insert.mp4")
+        model.goTo(10)
+        press("Effects: none")
+        screen.onNodeWithText("Show before").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Brightness").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
+        screen.waitForIdle()
+        tap("Deinterlace")
+        assertEquals(listOf(listOf("deinterlace", "colors"), emptyList()), effects.map { it.names })
+        // Only the colors go to the other video.
+        tap("deinterlace")
+        screen.onNodeWithText("Segment 2", substring = true).performScrollTo().performClick()
+        screen.waitForIdle()
+        tap("Copy to 1 segment")
+        assertEquals(listOf(listOf("deinterlace", "colors"), listOf("colors")), effects.map { it.names })
+        assertEquals(40, effects[1].grade.brightness)
+        waitFor("the finished picture") { state.pictureFrame == state.wantedPicture && state.picture != null }
+        val after = state.picture!!.getPixel(100, 100)
+        screen.onNodeWithText("Show before").performClick()
+        screen.waitForIdle()
+        assertEquals(true, state.showsBefore)
+        waitFor("the picture before") { state.pictureFrame == state.wantedPicture && state.picture != null }
+        assertEquals(Effects(), state.pictureFrame!!.finish!!.effects)
+        assertNotEquals("brighter after", after, state.picture!!.getPixel(100, 100))
+        screen.onNodeWithText("Before: show after").performClick()
+        screen.waitForIdle()
+        assertEquals(false, state.showsBefore)
+        // A change shows its result at once.
+        screen.onNodeWithText("Show before").performClick()
+        screen.waitForIdle()
+        screen.onNodeWithContentDescription("Brightness").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(20f) }
+        screen.waitForIdle()
+        assertEquals(false, state.showsBefore)
+    }
+
+    /** G2: the stabilizer examines the video first, and the still picture then shows it stabilized. */
+    @Test
+    fun stabilizer() {
+        open("h264_bf.mp4")
+        press("Effects: none")
+        tap("Examine and stabilize")
+        waitFor("examined") { state.searching == null && state.message != null }
+        assertEquals("The picture is stabilized. It is a little larger, so that no edge shows.", state.message)
+        val moves = effects[0].steady!!
+        assertEquals(draft.timeline.lastFrame + 1, moves.file.readLines().size)
+        assertEquals(listOf("stabilize"), effects[0].names)
+        model.dismissMessage()
+        waitFor("the stabilized picture") { state.pictureFrame == state.wantedPicture && state.picture != null }
+        assertNull(state.pictureProblem)
+        tap("Remove")
+        assertNull(effects[0].steady)
+    }
+
     /** A hidden area follows what it covers (F7), and stands still again on request. */
     @Test
     fun areaFollowsSomething() {

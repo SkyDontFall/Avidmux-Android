@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * How long each effect takes for a 1080p frame on this phone (A2 and G3 in BUILD_PROMPT.md), and that each one of Part F works here
+ * How long each effect takes for a 1080p frame on this phone (A2 and G3 in BUILD_PROMPT.md), and the stabilizer's examination (G2), and that each one of Part F works here
  * and gives the same picture when stepping back. The times go to the log with the tag EffectTimes and to files/results/effect_times.txt.
  */
 class EffectTimesTest {
@@ -45,6 +45,11 @@ class EffectTimesTest {
         for (name in listOf("size_1920x1080.mp4", "size_hlg_1920x1080.mp4")) Clips.open(name).use { video ->
             val size = video.info.seenSize
             val output = OutputPicture(video, size)
+            // G2: how long vid.stab takes to examine a frame, and moves that surely change the picture, to time the stabilized frames.
+            val examined = System.nanoTime()
+            video.examineShake(0..29)
+            lines += "$name, examining the shake: %.1f ms for each frame".format((System.nanoTime() - examined) / 1e6 / 30)
+            val moves = EffectFile.store((0..60).joinToString("") { "${video.index.startUs(it)} 0.01 -0.005 0.002 3\n" }.byteInputStream(), "moves.stab")
             val cases = linkedMapOf(
                 "nothing" to Effects.NONE,
                 "crop, turn, resize, fade (the usual ones)" to Effects(turn = 180, crop = Crop(0, 0, size.width - 240, size.height - 136), fadeIn = Fade(0, 10_000_000)),
@@ -58,6 +63,7 @@ class EffectTimesTest {
                 "picture on top" to Effects(pictures = listOf(Overlay(logo, 16.0 / 9, 0.6, 0.1, 0.3))),
                 "drawings" to Effects(drawings = listOf(Drawing(Figure.Arrow, listOf(Point(0.1, 0.1), Point(0.6, 0.5)), thickness = 16), Drawing(Figure.Oval, listOf(Point(0.2, 0.2), Point(0.8, 0.9))))),
                 "text" to TEXT_LOOK,
+                "stabilizer" to Effects(steady = moves),
             )
             val first = 20
             val frames = first until first + 15
@@ -81,6 +87,6 @@ class EffectTimesTest {
         lines.forEach { Log.i("EffectTimes", it) }
         File(context.filesDir, "results").apply { mkdirs() }.resolve("effect_times.txt").writeText(lines.joinToString("\n", postfix = "\n"))
         assertNotEquals(0, lines.size)
-        assertEquals(24, lines.size)
+        assertEquals(28, lines.size)
     }
 }

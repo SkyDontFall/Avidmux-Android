@@ -25,6 +25,10 @@ draws libass's pictures itself, with the depth of the output. FreeType is built 
 with only what libass needs, and libass without font search, as the app brings its one font (Noto Sans in
 `engine/src/main/assets/fonts`) and gives it to libass. libass also leaves out libunibreak, so long lines break only at spaces.
 
+For the stabilizer, `build.sh` also makes vid.stab 1.1.2 (GPL-2.0-or-later), from the archive of its tag on GitHub, as a static
+library that the engine links. It finds and smooths how the camera moves; the engine moves the frames itself, so that 10 bits stay
+10 bits. It is built without OpenMP, and its SSE2 code is for x86 only. MSYS2 makes its desktop library from a commit near this tag.
+
 x264 has no releases, so `build.sh` names a commit of its stable branch.
 
 `patches/` has four changes to FFmpeg: `0001` reads how the phone's encoder wants its pictures laid out, `0002` lets the phone's

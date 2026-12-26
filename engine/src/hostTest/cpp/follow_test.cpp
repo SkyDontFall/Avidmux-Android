@@ -167,11 +167,19 @@ const std::map<std::string, std::function<std::string()>> TESTS = {
                      if (memcmp(a->data[p] + y * a->linesize[p], b->data[p] + y * b->linesize[p], p ? W / 2 : W))
                          throw std::runtime_error("frame " + std::to_string(n) + " is hidden elsewhere");
          }
+         // G1: outside its time, the area is not hidden; the first frame of the time is.
+         Effects timed = e;
+         timed.hidden[0].span = {timeOf(30), timeOf(40)};
+         Stage stageTimed(*s, decoder, timed, {W, H}, colors), plain(*s, decoder, Effects{}, {W, H}, colors);
+         const auto same = [&](const FramePtr& a, const FramePtr& b) { return memcmp(a->data[0], b->data[0], size_t(a->linesize[0]) * H) == 0; };
+         if (!same(stageTimed.get(29), plain.get(29)) || !same(stageTimed.get(41), plain.get(41))) throw std::runtime_error("hidden outside its time");
+         if (!same(stageTimed.get(30), stage.get(30)) || same(stageTimed.get(30), plain.get(30))) throw std::runtime_error("not hidden in its time");
          remove(path.c_str());
-         // The engine reads paths.
-         const Effects read = Effects::parse("hide 2 0.1 0.1 0.2 0.2\npath 0 0 0.2 0.2 40000 0.3 0.25\n");
+         // The engine reads paths and times.
+         const Effects read = Effects::parse("hide 2 -1 -1 0.1 0.1 0.2 0.2\npath 0 0 0.2 0.2 40000 0.3 0.25\n");
          if (read.hidden[0].path.size() != 2 || read.hidden[0].at(39999).left != 0.1 || std::abs(read.hidden[0].at(40000).left - 0.2) > 1e-12)
              throw std::runtime_error("a path is not read as it was written");
+         if (Effects::parse("hide 0 500 900 0.1 0.1 0.2 0.2\n").hidden[0].span != Effects::Span{500, 900}) throw std::runtime_error("the time of an area is not read");
          bool refused = false;
          try {
              Effects::parse("path 0 0 0.2 0.2\n");

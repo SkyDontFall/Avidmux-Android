@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  * ExoPlayer's own effects for playing an edit with effects, as the engine makes them (A3 in BUILD_PROMPT.md): turn, change of sides,
  * straightening, crop, zoom, fit into the output and fades, for each frame those of its segment. The player gives each frame the time
  * of the edit since the place where playing started, which [startUs] holds. Borders of another color than black, blurred borders,
- * deinterlacing, denoising, hidden areas, LUTs, sharpening, pictures on top, drawings and the conversion of HDR are not shown;
+ * deinterlacing, denoising, the stabilizer, hidden areas, LUTs, sharpening, pictures on top, drawings and the conversion of HDR are not shown;
  * [notShown] names them. The other changes of the colors are shown.
  */
 @OptIn(UnstableApi::class)
@@ -61,6 +61,7 @@ class PlayingEffects(private val timeline: Timeline, private val output: OutputP
             if (effects.any { it.border != Fade.BLACK || it.blurred }) add("the color of the borders")
             if (effects.any { it.deinterlaced }) add("deinterlacing")
             if (effects.any { it.denoise > 0 }) add("denoising")
+            if (effects.any { it.steady != null }) add("the stabilizer")
             if (effects.any { it.hidden.isNotEmpty() }) add("hidden areas")
             if (effects.any { it.grade.lut != null }) add("the LUT")
             if (effects.any { it.sharpen > 0 }) add("sharpening")

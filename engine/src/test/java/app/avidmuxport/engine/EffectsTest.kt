@@ -87,7 +87,7 @@ class EffectsTest {
         )
         assertEquals(
             listOf(
-                "denoise 25", "sharpen 50", "look 10 -20 30 -40", "lut ${lut.file.path}", "hide 1 0.1 0.2 0.3 0.4",
+                "denoise 25", "sharpen 50", "look 10 -20 30 -40", "lut ${lut.file.path}", "hide 1 -1 -1 0.1 0.2 0.3 0.4",
                 "picture 80 1000000 -1 0.5 0.25 0.2 ${logo.file.path}", "draw 4 ${0xE53935} 16 -1 2000000 0.1 0.2 0.3 0.4 0.5 0.25",
             ),
             e.toNative().lines(),
@@ -143,12 +143,62 @@ class EffectsTest {
         assertEquals(Area(0.1, 0.1, 0.3, 0.3), Area(0.1, 0.1, 0.3, 0.3).placed(5, Area(0.1, 0.1, 0.3, 0.3)))
         val e = Effects(hidden = listOf(Area(0.1, 0.1, 0.1, 0.1), area))
         assertEquals(
-            listOf("hide 0 0.1 0.1 0.1 0.1", "hide 1 0.4 0.4 0.2 0.2", "path 1 0 0.5 0.5 40000 0.6 0.45 80000 0.95 0.5"),
+            listOf("hide 0 -1 -1 0.1 0.1 0.1 0.1", "hide 1 -1 -1 0.4 0.4 0.2 0.2", "path 1 0 0.5 0.5 40000 0.6 0.45 80000 0.95 0.5"),
             e.toNative().lines(),
         )
         assertEquals(e, Effects.fromJson(e.toJson()))
         assertThrows(IllegalArgumentException::class.java) { Area(0.4, 0.4, 0.2, 0.2, path = path.reversed()) }
         assertThrows(IllegalArgumentException::class.java) { Area(0.4, 0.4, 0.2, 0.2, path = listOf(PathStep(0, 2.5, 0.5))) }
+    }
+
+    /** G1: the effects of one segment go to another, all or chosen ones, with their times moved to it. */
+    @Test
+    fun effectsAreCopied() {
+        val a = FakeFootage("a", 100)
+        val b = FakeFootage("b", 100)
+        val lut = EffectFile("0123456789abcdef0123456789abcdef.cube", "warm.cube")
+        val from = Segment(
+            a, 25..74,
+            Effects(
+                turn = 90, crop = Crop(0, 0, 200, 200), sharpen = 30, grade = Grade(10, 0, 0, 0, lut),
+                fadeIn = Fade(1_000_000, 1_400_000), fadeOut = Fade(2_600_000, 3_000_000, Fade.WHITE),
+                zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(2.0), 1_000_000, 3_000_000),
+                hidden = listOf(Area(0.4, 0.4, 0.2, 0.2, path = listOf(PathStep(1_000_000, 0.3, 0.3), PathStep(2_000_000, 0.6, 0.6)), span = Span(1_200_000, null))),
+                titles = listOf(Title("Hi", span = Span(1_500_000, 2_000_000))),
+            ),
+        )
+        // The second half of the same video, and all of another one, which is twice as long.
+        val same = Segment(a, 75..99, Effects(denoise = 20))
+        val other = Segment(b, 0..99)
+        val all = from.effects.names.toSet()
+        val toSame = same.withEffectsOf(from, all)
+        assertEquals(20, toSame.denoise)
+        assertEquals(from.effects.crop, toSame.crop)
+        assertEquals(from.effects.hidden.single().path, toSame.hidden.single().path)
+        assertEquals(Span(3_200_000, null), toSame.hidden.single().span)
+        assertEquals(Fade(3_000_000, 3_400_000), toSame.fadeIn)
+        assertEquals(Fade(3_600_000, 4_000_000, Fade.WHITE), toSame.fadeOut)
+        // Over the same share: the zoom took all of the segment.
+        assertEquals(3_000_000L to 4_000_000L, toSame.zoom!!.run { startUs to endUs })
+        val toOther = other.withEffectsOf(from, all)
+        assertNull("the crop belongs to its video", toOther.crop)
+        // Another video has its own times: the area stands where it was at the start of the segment.
+        toOther.hidden.single().run { assertEquals(listOf(0.2, 0.2, 0.2, 0.2), listOf(left, top, width, height).map { Math.round(it * 1000) / 1000.0 }) }
+        assertEquals(emptyList<PathStep>() to Span(200_000, null), toOther.hidden.single().run { path to span })
+        assertEquals(Span(500_000, 1_000_000), toOther.titles.single().span)
+        assertEquals(0L to 4_000_000L, toOther.zoom!!.run { startUs to endUs })
+        assertEquals(90, toOther.turn)
+        // The stabilizer belongs to its video.
+        val moves = EffectFile("00112233445566778899aabbccddeeff.stab", "stabilized.stab")
+        val steady = from.copy(effects = Effects(steady = moves))
+        assertEquals(listOf("stabilize"), steady.effects.names)
+        assertEquals(listOf("steady ${moves.file.path}"), steady.effects.toNative().lines())
+        assertEquals(steady.effects, Effects.fromJson(steady.effects.toJson()))
+        assertEquals(moves, same.withEffectsOf(steady, setOf("stabilize")).steady)
+        assertNull(other.withEffectsOf(steady, setOf("stabilize")).steady)
+        // Only the chosen ones.
+        val some = other.withEffectsOf(from, setOf("sharpen", "LUT"))
+        assertEquals(Effects(sharpen = 30, grade = Grade(lut = lut)), some)
     }
 
     /** The colors as one matrix, for playing: what C++ calculates for each sample, before it keeps them within 0 and 1. */

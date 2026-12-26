@@ -72,6 +72,14 @@ fun GradeSettings(draft: Draft, model: EditorViewModel, segment: Segment, frames
 
     Setting("Sharpen") { Picker(levelName(now.sharpen), LEVELS, ::levelName) { v -> change { it.copy(sharpen = v) } } }
     Setting("Denoise") { Picker(levelName(now.denoise), LEVELS, ::levelName) { v -> change { it.copy(denoise = v) } } }
+    Setting("Stabilize") {
+        if (now.steady == null) FilledTonalButton({ model.stabilize(frames, only) }) { Text("Examine and stabilize") }
+        else {
+            Text("Stabilized", style = MaterialTheme.typography.bodyMedium)
+            TextButton({ model.stabilize(frames, only) }) { Text("Again") }
+            TextButton({ change { it.copy(steady = null) } }) { Text("Remove") }
+        }
+    }
 
     Heading("Hidden areas")
     now.hidden.forEachIndexed { i, area ->
@@ -86,6 +94,7 @@ fun GradeSettings(draft: Draft, model: EditorViewModel, segment: Segment, frames
             TextButton({ model.followArea(i, segment, frames, only) }) { Text("Follow from here") }
             if (area.path.isNotEmpty()) TextButton({ model.stopFollowing(i, segment, frames, only) }) { Text("Stop following") }
         }
+        SpanSetting(area.span, hereUs) { s -> change { e -> e.copy(hidden = e.hidden.mapIndexed { j, a -> if (j == i) a.copy(span = s) else a }) } }
     }
     if (now.hidden.size < Effects.MOST_ITEMS) TextButton({
         change { it.copy(hidden = it.hidden + Area(0.35, 0.35, 0.3, 0.3)) }
@@ -223,7 +232,7 @@ fun GradeAdjustments(how: Adjusting, now: Effects, model: EditorViewModel, frame
 }
 
 @Composable
-private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall)
+fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall)
 
 /** From -100 to 100. Moving it makes one undo step when the finger lets go. */
 @Composable

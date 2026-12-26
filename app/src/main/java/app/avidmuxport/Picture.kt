@@ -50,7 +50,7 @@ import java.util.Locale
  * just a value, as several touches can come before the screen is drawn again.
  */
 @Composable
-fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?, onPart: (Crop) -> Unit, onDrawn: (Drawing) -> Unit) {
+fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?, onPart: (Crop) -> Unit, onDrawn: (Drawing) -> Unit, onCompare: () -> Unit = {}) {
     // Playing shows the effects too, so the picture has the shape of the output.
     val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame, state.output) } else state.pictureFrame
     val aspect = shown?.aspect?.toFloat()
@@ -83,6 +83,9 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             }
         }
         ZoomEnd(zoomed)
+        if (!state.playing && state.adjusting == null && (state.canCompare || state.showsBefore)) FilledTonalButton(onCompare, Modifier.align(Alignment.TopStart).padding(4.dp)) {
+            Text(if (state.showsBefore) "Before: show after" else "Show before")
+        }
         if (onFullScreen != null && state.adjusting == null) IconButton(onFullScreen, Modifier.align(Alignment.BottomEnd)) {
             Icon(
                 painterResource(R.drawable.ic_full_screen), "Full screen",

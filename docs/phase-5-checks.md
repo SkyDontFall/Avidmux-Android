@@ -148,6 +148,46 @@ areas, as before.
 
 Not yet tested on a phone.
 
+## Part G: comfort and speed (milestone 13)
+
+**G1.** A time range: every effect can be given to the marked part only (that part becomes a segment of its own); pictures, drawings,
+texts and now hidden areas also have their own "Starts here" and "Ends here" inside a segment. Before and after: one tap on "Show
+before" shows the still frame without its effects, and "Before: show after" shows it with them again; any change, playing or setting
+something on the picture shows the result again. Copy the effects: "Copy these effects" takes all of them or the chosen kinds to the
+chosen other segments. Fades keep their length at the start or the end, a zoom is stretched over the same share of the segment, and
+pictures, drawings, texts and hidden areas keep their times from its start. The crop, an area that follows something, the stabilizer and a
+video's own subtitles belong to their video and go only to segments of the same video.
+
+Checks: `areaThatFollows`, `effectsAreCopied` (each kind, the times, and what stays with its video), `copyEffectsBeforeAndAfter` (the
+panel, and the picture before and after), and in `follow_test` "path": an area outside its time is not hidden, in its time it is.
+
+**G2.** The stabilizer: "Examine and stabilize" lets vid.stab 1.1.2 examine the frames first, with progress and Cancel; the dialog says
+that the picture is not stabilized yet, and nothing changes before the end. vid.stab finds the motion of the camera on frames of at most
+640 pixels and smooths it over 15 frames before and after; it makes the picture larger by one zoom for all frames (`optzoom=1`), so that
+no edge shows. The moves of the frames are kept in a file of the project's effects. The engine moves the frames itself, with its own
+bilinear code, after the hidden areas, so that 10 bits stay 10 bits and an area stays on what it hides.
+
+**Library:** vid.stab 1.1.2, checked on 27 December 2026: GPL-2.0-or-later (each source file and `LICENSE`), which fits GPL-3.0. The
+archive of the tag on GitHub has the SHA-256 `96db34d4…709d`; MSYS2 builds its desktop library from a commit near this tag, so the two
+are not quite the same code. Built without OpenMP; its SSE2 code is for x86 only, and `build.sh` stops if it would be used. **Size:** the
+stripped engine grows from 3,996,376 to 4,085,768 bytes (89 KB). Part F and G together add at most 3.03 MB, below the limit of 5 MB.
+
+Desktop, 27 December 2026: `steady_test` writes its own lossless clip (640×360, 60 frames) of a still scene that shakes by up to 8 pixels
+and 0.6 degrees in each frame.
+
+| What | Check | Result |
+|---|---|---|
+| The shaking clip, stabilized | The mean difference of the middle half from frame to frame: less than a third of that without the stabilizer | 15.0 levels before, 0.6 after; 5.3 % larger; 4.0 ms for each frame to examine |
+| Moves by whole pixels, 8 and 10 bits, 4:2:0 | Each sample exactly where it was moved; edges repeated; the format stays | as calculated |
+| The file of the moves | Read as written; files with times out of order, moves too large or other words are refused; the step for each time | as calculated |
+
+The unit test `stabilizer` examines a real clip from the panel: one move for each frame, and the still picture shows it.
+
+**G3.** The GPU only for filters that need more than 125 ms for a 1080p frame. See the times of Part F above and the stabilizer below:
+none comes near 125 ms, so this is left out.
+
+Not yet tested on a phone.
+
 ## All phone tests
 
 (P) `testclips/phone_tests.py`, 26 December 2026, on the third test phone (Android 16), on `1221cc0` with nothing uncommitted: all

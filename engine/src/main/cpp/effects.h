@@ -27,6 +27,12 @@ struct Effects {
     int denoise = 0, sharpen = 0;
 
     /** A part of the picture that nobody shall see, in shares of the picture as players show it, before it is turned. */
+    struct Span {
+        int64_t from = -1, to = -1;
+        bool has(int64_t time) const { return (from < 0 || time >= from) && (to < 0 || time <= to); }
+        bool operator==(const Span&) const = default;
+    };
+
     struct Area {
         double left = 0, top = 0, width = 0, height = 0;
         /** Blurred, in large squares of one color, or filled from its edges, which suits logos. */
@@ -41,6 +47,8 @@ struct Effects {
             bool operator==(const Step&) const = default;
         };
         std::vector<Step> path;
+        /** When it is hidden, in times of the source (G1). */
+        Span span;
         /** Where it is at this time. */
         Area at(int64_t time) const;
         bool operator==(const Area&) const = default;
@@ -56,12 +64,6 @@ struct Effects {
     } look;
 
     /** The times of the source in which something is seen, from and to the frame that starts there. -1 is the start or the end of all. */
-    struct Span {
-        int64_t from = -1, to = -1;
-        bool has(int64_t time) const { return (from < 0 || time >= from) && (to < 0 || time <= to); }
-        bool operator==(const Span&) const = default;
-    };
-
     /** A picture on top, such as a logo: its place and width in shares of the output, with the shape of the picture. */
     struct Picture {
         std::string file;
@@ -104,6 +106,9 @@ struct Effects {
         bool on() const { return track >= 0 || !file.empty(); }
         bool operator==(const Burned&) const = default;
     } subtitles;
+
+    /** The file of how each frame moves so that the picture stays steady, see steady.h (G2), or empty. */
+    std::string steady;
 
     /** Straightens the picture: clockwise around its middle, in tenths of a degree. What lies outside of it then is a border. */
     int tilt = 0;

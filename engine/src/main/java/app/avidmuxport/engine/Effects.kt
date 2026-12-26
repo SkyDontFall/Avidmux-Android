@@ -241,7 +241,11 @@ data class PathStep(val us: Long, val x: Double, val y: Double)
  * [path], it follows something that moves: at each time it stands where the last step before says, and before the first step
  * at the first one.
  */
-data class Area(val left: Double, val top: Double, val width: Double, val height: Double, val how: Hiding = Hiding.Blur, val path: List<PathStep> = emptyList()) {
+data class Area(
+    val left: Double, val top: Double, val width: Double, val height: Double, val how: Hiding = Hiding.Blur, val path: List<PathStep> = emptyList(),
+    /** When it is hidden (G1). */
+    val span: Span = Span.ALWAYS,
+) {
     init {
         require(width >= SMALLEST && height >= SMALLEST && left >= -0.00001 && top >= -0.00001 && left + width <= 1.00001 && top + height <= 1.00001) { "bad area $this" }
         require(path.zipWithNext().all { (a, b) -> a.us < b.us } && path.all { it.x in -1.0..2.0 && it.y in -1.0..2.0 }) { "bad path" }
@@ -256,11 +260,11 @@ data class Area(val left: Double, val top: Double, val width: Double, val height
 
     /** The area after the user put it at [box] at the time [us]: its path moves with it. */
     fun placed(us: Long, box: Area): Area {
-        if (path.isEmpty()) return box.copy(how = how)
+        if (path.isEmpty()) return box.copy(how = how, span = span)
         val now = at(us)
         val dx = box.left + box.width / 2 - (now.left + now.width / 2)
         val dy = box.top + box.height / 2 - (now.top + now.height / 2)
-        return box.copy(how = how, path = path.map { it.copy(x = (it.x + dx).coerceIn(-1.0, 2.0), y = (it.y + dy).coerceIn(-1.0, 2.0)) })
+        return box.copy(how = how, span = span, path = path.map { it.copy(x = (it.x + dx).coerceIn(-1.0, 2.0), y = (it.y + dy).coerceIn(-1.0, 2.0)) })
     }
 
     /** Where it lies in the picture after the effects' turn and change of sides, as [Effects.wholeSize]. The same as turnedArea() in C++. */
@@ -381,6 +385,8 @@ data class Effects(
     val drawings: List<Drawing> = emptyList(),
     val titles: List<Title> = emptyList(),
     val subtitles: Burn? = null,
+    /** How each frame of the video moves so that the picture stays steady, as the stabilizer found it (G2). */
+    val steady: EffectFile? = null,
 ) {
     init {
         require(turn in 0..270 && turn % 90 == 0) { "bad turn $turn" }
@@ -431,6 +437,7 @@ data class Effects(
             if (fill != Fill.Borders) add("fit")
             if (fadeIn != null || fadeOut != null) add("fade")
             if (denoise > 0) add("denoise")
+            if (steady != null) add("stabilize")
             if (hidden.isNotEmpty()) add("hidden areas")
             if (grade.copy(lut = null) != Grade.NONE) add("colors")
             if (grade.lut != null) add("LUT")
@@ -484,15 +491,16 @@ data class Effects(
         if (sharpen > 0) add("sharpen $sharpen")
         grade.run { if (copy(lut = null) != Grade.NONE) add("look $brightness $contrast $saturation $warmth") }
         grade.lut?.let { add("lut ${it.file.path}") }
-        for (a in hidden) add("hide ${a.how.ordinal} ${a.left} ${a.top} ${a.width} ${a.height}")
-        hidden.forEachIndexed { i, a -> if (a.path.isNotEmpty()) add("path $i " + a.path.joinToString(" ") { "${it.us} ${it.x} ${it.y}" }) }
         fun Span.native() = "${startUs ?: -1} ${endUs ?: -1}"
+        for (a in hidden) add("hide ${a.how.ordinal} ${a.span.native()} ${a.left} ${a.top} ${a.width} ${a.height}")
+        hidden.forEachIndexed { i, a -> if (a.path.isNotEmpty()) add("path $i " + a.path.joinToString(" ") { "${it.us} ${it.x} ${it.y}" }) }
         for (p in pictures) add("picture ${p.opacity} ${p.span.native()} ${p.left} ${p.top} ${p.width} ${p.file.file.path}")
         for (d in drawings) add("draw ${d.figure.ordinal} ${d.color} ${d.thickness} ${d.span.native()} " + d.points.joinToString(" ") { "${it.x} ${it.y}" })
         // The text in one line: backslashes and line breaks as \\ and \n.
         for (t in titles) add("text ${t.align} ${t.x} ${t.y} ${t.size} ${t.color} ${t.edge.ordinal} ${t.span.native()} " +
             t.text.replace("\\", "\\\\").replace("\r\n", "\n").replace('\r', '\n').replace("\n", "\\n"))
         subtitles?.run { add(if (file != null) "subtitlefile $size ${file.file.path}" else "subtitles $size $track") }
+        steady?.let { add("steady ${it.file.path}") }
     }.joinToString("\n")
 
     /** Only what is not as usual. */
@@ -522,7 +530,7 @@ data class Effects(
         if (sharpen != 0) put("sharpen", sharpen)
         if (hidden.isNotEmpty()) put("hidden", JSONArray(hidden.map {
             JSONObject().put("left", it.left).put("top", it.top).put("width", it.width).put("height", it.height).put("how", it.how.name.lowercase())
-                .apply { if (it.path.isNotEmpty()) put("path", JSONArray(it.path.flatMap { s -> listOf(s.us, s.x, s.y) })) }
+                .putSpan(it.span).apply { if (it.path.isNotEmpty()) put("path", JSONArray(it.path.flatMap { s -> listOf(s.us, s.x, s.y) })) }
         }))
         if (pictures.isNotEmpty()) put("pictures", JSONArray(pictures.map {
             JSONObject().put("file", it.file.toJson()).put("aspect", it.aspect).put("left", it.left).put("top", it.top).put("width", it.width).put("opacity", it.opacity).putSpan(it.span)
@@ -535,6 +543,7 @@ data class Effects(
             JSONObject().put("text", t.text).put("x", t.x).put("y", t.y).put("align", t.align).put("size", t.size).put("color", t.color)
                 .put("edge", t.edge.name.lowercase()).putSpan(t.span)
         }))
+        steady?.let { put("steady", it.toJson()) }
         subtitles?.let { b -> put("subtitles", JSONObject().put("size", b.size).apply { if (b.file != null) put("file", b.file.toJson()) else put("track", b.track) }) }
     }
 
@@ -578,7 +587,7 @@ data class Effects(
                     val steps = optJSONArray("path") ?: JSONArray()
                     if (steps.length() % 3 != 0) throw JSONException("bad path")
                     Area(getDouble("left"), getDouble("top"), getDouble("width"), getDouble("height"), enumOf("how"),
-                        List(steps.length() / 3) { PathStep(steps.getLong(3 * it), steps.getDouble(3 * it + 1), steps.getDouble(3 * it + 2)) })
+                        List(steps.length() / 3) { PathStep(steps.getLong(3 * it), steps.getDouble(3 * it + 1), steps.getDouble(3 * it + 2)) }, span())
                 },
                 list("pictures") { Overlay(getJSONObject("file").toFile(), getDouble("aspect"), getDouble("left"), getDouble("top"), getDouble("width"), getInt("opacity"), span()) },
                 list("drawings") {
@@ -588,6 +597,7 @@ data class Effects(
                 },
                 list("titles") { Title(getString("text"), getDouble("x"), getDouble("y"), getInt("align"), getInt("size"), getInt("color"), enumOf("edge"), span()) },
                 optJSONObject("subtitles")?.run { Burn(if (has("file")) -1 else getInt("track"), optJSONObject("file")?.toFile(), getInt("size")) },
+                optJSONObject("steady")?.toFile(),
             )
         }
     }

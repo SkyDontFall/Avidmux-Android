@@ -99,6 +99,10 @@ private val components = listOf(
         "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz", "libass-license",
     ),
     Component(
+        "vid.stab 1.1.2", "Finds how the camera shakes, for the stabilizer. Copyright © 2007–2011 Georg Martius. Used under the GNU General Public License, version 3 or later.",
+        "https://github.com/georgmartius/vid.stab/archive/refs/tags/v1.1.2.tar.gz", "GPL-3.0",
+    ),
+    Component(
         "FreeType 2.15.0",
         "Reads the font for libass. Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). " +
             "All rights reserved. Used under the FreeType License.",

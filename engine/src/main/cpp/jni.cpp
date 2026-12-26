@@ -27,6 +27,7 @@
 #include "render.h"
 #include "images.h"
 #include "follow.h"
+#include "steady.h"
 #include "looks.h"
 #include "text.h"
 #include "stage.h"
@@ -465,9 +466,21 @@ JNI(jdoubleArray, followArea)(JNIEnv* env, jobject, jlong source, jint first, ji
     return guard(env, [&] {
         const Source& s = *sourceAt(source);
         const auto timeOf = [&](int n) { return double(av_rescale_q(s.frame(n).pts - s.frame(0).pts, s.video()->time_base, {1, 1000000})); };
-        const Followed f = follow(s, first, last, {left, top, width, height}, progressFrom(env, progress));
+        Effects::Area area;
+        area.left = left, area.top = top, area.width = width, area.height = height;
+        const Followed f = follow(s, first, last, area, progressFrom(env, progress));
         std::vector<double> out{f.lost < 0 ? -1. : timeOf(f.lost)};
         for (size_t i = 0; i < f.middles.size(); i++) out.insert(out.end(), {timeOf(first + int(i)), f.middles[i].first, f.middles[i].second});
+        jdoubleArray array = env->NewDoubleArray(jsize(out.size()));
+        env->SetDoubleArrayRegion(array, 0, jsize(out.size()), out.data());
+        return array;
+    });
+}
+JNI(jdoubleArray, examineShake)(JNIEnv* env, jobject, jlong source, jint first, jint last, jobject progress) {
+    return guard(env, [&] {
+        const std::vector<Steady> found = examineShake(*sourceAt(source), first, last, progressFrom(env, progress));
+        std::vector<double> out;
+        for (const Steady& s : found) out.insert(out.end(), {double(s.time), s.x, s.y, s.angle, s.zoom});
         jdoubleArray array = env->NewDoubleArray(jsize(out.size()));
         env->SetDoubleArrayRegion(array, 0, jsize(out.size()), out.data());
         return array;

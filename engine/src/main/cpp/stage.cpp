@@ -325,6 +325,7 @@ Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects
         if (auto problem = toneProblem(source.videoParams()); !problem.empty()) throw Error(problem);
         tones_ = std::make_unique<ToneMapper>(first->color_trc, peakOf(source.videoParams(), first), colors.curve == AVCOL_TRC_IEC61966_2_1);
     }
+    if (!effects.steady.empty()) steady_ = readSteady(effects.steady);
     for (const auto& p : {effects.zoom.start, effects.zoom.end})
         if (!(p.size >= 0.01 && p.left >= 0 && p.top >= 0 && p.left + p.size <= 1.0001 && p.top + p.size <= 1.0001)) throw Error("The zoom is not valid.");
     if (effects.denoise < 0 || effects.denoise > 100 || effects.sharpen < 0 || effects.sharpen > 100) throw Error("Denoise and sharpen go from 0 to 100.");
@@ -348,13 +349,14 @@ FramePtr Stage::get(int n) {
     FramePtr f = upright(effects_.denoise ? denoised(n) : plain(n));
     if (!effects_.hidden.empty() || look_) {
         f = own(std::move(f));
-        if (!effects_.hidden.empty()) {
-            std::vector<Effects::Area> now;
-            for (const auto& area : effects_.hidden) now.push_back(area.at(time));
-            hideAreas(f.get(), now, effects_.turn, effects_.mirrored, effects_.flipped);
-        }
+        std::vector<Effects::Area> now;
+        for (const auto& area : effects_.hidden)
+            if (area.span.has(time)) now.push_back(area.at(time));
+        if (!now.empty()) hideAreas(f.get(), now, effects_.turn, effects_.mirrored, effects_.flipped);
         if (look_) look_->apply(f.get());
     }
+    // After the hidden areas, which stay on what they hide; the colors do not change the motion.
+    if (!steady_.empty()) f = steadied(f.get(), steadyAt(steady_, time));
     f = fitted(std::move(f), time);
     if (effects_.sharpen) {
         if (!sharpener_)

@@ -3,6 +3,7 @@ package app.avidmuxport
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,7 @@ import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.Motion
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.VideoInfo
 import app.avidmuxport.engine.ZoomPart
@@ -195,9 +197,33 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         if (info.interlaced && !now.deinterlaced) Warning("The file says that this video is interlaced. Deinterlace it if you see fine lines where something moves.")
 
         if (!now.isNone) TextButton({ change { Effects.NONE } }) { Text("Remove these effects") }
+        if (!now.isNone && draft.timeline.segments.size > 1) CopyEffects(draft, segment, model)
         Small("The still picture shows effects exactly. Playing shows them too, apart from what it says. Backwards, the first picture stays until the part ends.")
     }
     asking?.let { Question(it, model, { model.changeSpeed(frames, only, it, keepsPitch = segment.speed.keepsPitch) }) { asking = null } }
+}
+
+/** Copies the effects of [segment], all or chosen ones, to the other segments that the user chooses (G1). */
+@Composable
+private fun CopyEffects(draft: Draft, segment: Segment, model: EditorViewModel) {
+    val index = draft.timeline.segments.indexOf(segment)
+    val kinds = segment.effects.names
+    var left by remember(segment) { mutableStateOf(emptySet<String>()) }
+    var to by remember(draft.timeline.segments.size, index) { mutableStateOf(emptySet<Int>()) }
+    Heading("Copy these effects")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (kind in kinds) FilterChip(kind !in left, { left = if (kind in left) left - kind else left + kind }, { Text(kind) })
+    }
+    Text("To", style = MaterialTheme.typography.bodyMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (i in draft.timeline.segments.indices) if (i != index) FilterChip(i in to, { to = if (i in to) to - i else to + i }, { Text("Segment ${i + 1}, ${formatTime(draft.timeline.startUsOf(i))}") })
+    }
+    val chosen = kinds.toSet() - left
+    FilledTonalButton({ model.copyEffects(index, to, chosen); to = emptySet() }, enabled = to.isNotEmpty() && chosen.isNotEmpty()) {
+        Text(if (to.size == 1) "Copy to 1 segment" else "Copy to ${to.size} segments")
+    }
+    if (segment.effects.crop != null || segment.effects.hidden.any { it.path.isNotEmpty() } || segment.effects.subtitles?.track?.let { it >= 0 } == true)
+        Small("The crop, an area that follows something and the video's own subtitles go only to segments of the same video.")
 }
 
 /** What the panel asks for in a dialog. */

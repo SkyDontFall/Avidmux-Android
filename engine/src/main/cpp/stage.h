@@ -9,6 +9,7 @@
 #include "effects.h"
 #include "render.h"
 #include "resample.h"
+#include "steady.h"
 #include "tone.h"
 
 /** Makes frames whose memory is used again, as getting new memory takes longer than most of what is done with it. Not thread-safe. */
@@ -106,6 +107,7 @@ private:
     std::unique_ptr<ColorChange> look_;
     std::vector<Layer> layers_;
     std::unique_ptr<TextLayer> text_;
+    std::vector<Steady> steady_;
     std::unique_ptr<ToneMapper> tones_;  // for an HDR video in a normal output
     struct Lines {
         Weights across[2], down[2];  // for brightness and for color

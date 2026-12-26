@@ -40,6 +40,9 @@ HARFBUZZ_VERSION=15.2.0
 HARFBUZZ_SHA256=e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
 LIBASS_VERSION=0.17.5
 LIBASS_SHA256=2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+# For the stabilizer (G2). Not in FFmpeg: the engine uses vid.stab itself. GPL-2.0-or-later. The tag's archive from GitHub.
+VIDSTAB_VERSION=1.1.2
+VIDSTAB_SHA256=96db34d48a9e3aa13736a48744b56dfb76731ac9bb5193c716de8534c9fd709d
 API=29
 PAGE_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
@@ -96,6 +99,7 @@ fetch "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VE
 fetch "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VERSION/fribidi-$FRIBIDI_VERSION.tar.xz" "$FRIBIDI_SHA256"
 fetch "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VERSION/harfbuzz-$HARFBUZZ_VERSION.tar.xz" "$HARFBUZZ_SHA256"
 fetch "https://github.com/libass/libass/releases/download/$LIBASS_VERSION/libass-$LIBASS_VERSION.tar.xz" "$LIBASS_SHA256"
+fetch "https://github.com/georgmartius/vid.stab/archive/refs/tags/v$VIDSTAB_VERSION.tar.gz" "$VIDSTAB_SHA256" "vid.stab-$VIDSTAB_VERSION.tar.gz"
 
 if command -v gpg >/dev/null; then
   export GNUPGHOME="$WORK/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
@@ -118,6 +122,7 @@ tar -xf "$WORK/dl/x264-$X264_COMMIT.tar.gz" -C "$WORK/src" &
 tar -xf "$WORK/dl/x265_$X265_VERSION.tar.gz" -C "$WORK/src" &
 tar -xf "$WORK/dl/SVT-AV1-v$SVTAV1_VERSION.tar.gz" -C "$WORK/src" &
 tar -xf "$WORK/dl/libvpx-$VPX_VERSION.tar.gz" -C "$WORK/src" &
+tar -xf "$WORK/dl/vid.stab-$VIDSTAB_VERSION.tar.gz" -C "$WORK/src" &
 for t in freetype-$FREETYPE_VERSION fribidi-$FRIBIDI_VERSION harfbuzz-$HARFBUZZ_VERSION libass-$LIBASS_VERSION; do tar -xf "$WORK/dl/$t.tar.xz" -C "$WORK/src" & done
 wait
 
@@ -235,6 +240,12 @@ meson_static "libass-$LIBASS_VERSION" -Dfontconfig=disabled -Drequire-system-fon
   -Dtest=disabled -Dcompare=disabled -Dprofile=disabled -Dfuzz=disabled -Dcheckasm=disabled
 grep -q "FRIBIDI\|fribidi" "$STAGE/lib/pkgconfig/libass.pc" || die "libass is without FriBidi"
 
+# --- vid.stab, for the stabilizer: static, linked into the engine. Without OpenMP; its SSE2 code is for x86 only. ---
+cd "$WORK/src/vid.stab-$VIDSTAB_VERSION"
+cmake_static . build -DBUILD_SHARED_LIBS=OFF -DUSE_OMP=OFF
+"$NINJA" -C build install
+grep -q "USE_SSE2" build/build.ninja && die "vid.stab would use x86 code"
+
 # --- FFmpeg ---
 join() { local IFS=,; echo "$*"; }
 DEMUXERS=(mov matroska mpegts avi flv asf mpegps mxf mp3 aac flac wav ogg ac3 eac3 srt ass webvtt
@@ -304,7 +315,7 @@ JNILIBS="$HERE/../src/main/jniLibs/arm64-v8a"
 rm -rf "$HERE/out"; mkdir -p "$HERE/out" "$JNILIBS"
 cp -r "$STAGE/include" "$HERE/out/include"
 mkdir -p "$HERE/out/lib"
-for lib in ass harfbuzz fribidi freetype; do cp "$STAGE/lib/lib$lib.a" "$HERE/out/lib/"; done
+for lib in ass harfbuzz fribidi freetype vidstab; do cp "$STAGE/lib/lib$lib.a" "$HERE/out/lib/"; done
 for lib in avutil swresample swscale avcodec avformat avfilter; do
   so="$STAGE/lib/lib$lib.so"
   while read -r align; do
@@ -315,12 +326,13 @@ for lib in avutil swresample swscale avcodec avformat avfilter; do
 done
 { echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "libwebp $WEBP_VERSION"
   echo "x264 $X264_COMMIT"; echo "x265 $X265_VERSION"; echo "SVT-AV1 $SVTAV1_VERSION"; echo "libvpx $VPX_VERSION"
-  echo "FreeType $FREETYPE_VERSION"; echo "FriBidi $FRIBIDI_VERSION"; echo "HarfBuzz $HARFBUZZ_VERSION"; echo "libass $LIBASS_VERSION"; echo "NDK $NDK_REVISION"
+  echo "FreeType $FREETYPE_VERSION"; echo "FriBidi $FRIBIDI_VERSION"; echo "HarfBuzz $HARFBUZZ_VERSION"; echo "libass $LIBASS_VERSION"; echo "vid.stab $VIDSTAB_VERSION"; echo "NDK $NDK_REVISION"
   echo "sources: https://ffmpeg.org/releases/ https://downloads.videolan.org/pub/videolan/dav1d/"
   echo "  https://downloads.xiph.org/releases/opus/ https://sourceforge.net/projects/lame/files/lame/"
   echo "  https://storage.googleapis.com/downloads.webmproject.org/releases/webp/ https://code.videolan.org/videolan/x264"
   echo "  https://bitbucket.org/multicoreware/x265_git https://gitlab.com/AOMediaCodec/SVT-AV1 https://github.com/webmproject/libvpx"
   echo "  https://download.savannah.gnu.org/releases/freetype/ https://github.com/fribidi/fribidi https://github.com/harfbuzz/harfbuzz https://github.com/libass/libass"
+  echo "  https://github.com/georgmartius/vid.stab"
   echo "SHA-256 of what they were made from, and of the libraries. testclips/phone_tests.py compares them:"
   echo "$MADE_FROM"
   (cd "$JNILIBS" && sha256sum lib*.so | tr -d '*')

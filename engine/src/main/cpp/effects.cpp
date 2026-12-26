@@ -64,7 +64,7 @@ Effects Effects::parse(const std::string& text) {
         else if (name == "hide") {
             Area a;
             int how = 0;
-            in >> how >> a.left >> a.top >> a.width >> a.height;
+            in >> how >> a.span.from >> a.span.to >> a.left >> a.top >> a.width >> a.height;
             if (how < 0 || how > 2 || !(a.width > 0 && a.height > 0)) throw Error("This area cannot be hidden: " + line);
             a.how = static_cast<Area::How>(how);
             e.hidden.push_back(a);
@@ -115,6 +115,9 @@ Effects Effects::parse(const std::string& text) {
         } else if (name == "subtitles") in >> e.subtitles.size >> e.subtitles.track;
         else if (name == "subtitlefile") {
             if (!(in >> e.subtitles.size) || (e.subtitles.file = rest(in)).empty()) throw Error("These subtitles cannot be read: " + line);
+        }
+        else if (name == "steady") {
+            if ((e.steady = rest(in)).empty()) throw Error("The stabilizer's file is missing: " + line);
         }
         else throw Error("This effect is not known: " + name);
         if (in.fail()) throw Error("This effect cannot be read: " + line);

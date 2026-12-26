@@ -55,15 +55,17 @@ internal fun List<NamedMarker>.fit(frames: Long): Boolean =
  * while [subtitles] is null, the result has all that the videos have. Without a [canvas], the size of the result follows the
  * main video, and without a [rate], all frames keep their times. With [sdr], a main video with
  * HDR gets normal colors.
+ * The position is where the current frame starts or, with [atEnd], after the last frame, which is then the current one.
  * Never changes; every operation returns a new one.
  */
 data class Draft(
     val timeline: Timeline, val markers: Markers = Markers(0, timeline.frameCount), val frame: Int = 0,
     val sound: List<SoundTrack>? = null, val named: List<NamedMarker> = emptyList(),
     val subtitles: List<SubtitleTrack>? = null, val canvas: PictureSize? = null,
-    val rate: FrameRate? = null, val sdr: Boolean = false,
+    val rate: FrameRate? = null, val sdr: Boolean = false, val atEnd: Boolean = false,
 ) {
     init {
+        require(!atEnd || frame == timeline.lastFrame) { "frame $frame is not the end" }
         require(frame in timeline.all && markers.end <= timeline.frameCount) { "bad frame $frame or $markers" }
         require(named.fit(timeline.frameCount.toLong())) { "bad named markers $named" }
     }
@@ -198,6 +200,9 @@ data class Draft(
         return if (after == before) this else copy(sound = after)
     }
 
+    /** Where the position line is. */
+    val positionUs: Long get() = if (atEnd) timeline.durationUs else timeline.startUs(frame)
+
     val allMarked: Boolean get() = markers.start == 0 && markers.end == timeline.frameCount
     /** Empty if nothing is marked. */
     val markedSegments: List<Segment> get() = timeline.slice(markers.frames)
@@ -216,8 +221,11 @@ data class Draft(
     /** The added audio files in use. */
     val addedSounds: List<AddedSound> get() = sound.orEmpty().mapNotNull { (it.from as? SoundFrom.Added)?.file }.distinct()
 
-    fun goTo(frame: Int) = copy(frame = frame.coerceIn(timeline.all))
-    fun markStart() = copy(markers = markers.withStart(frame))
+    fun goTo(frame: Int) = copy(frame = frame.coerceIn(timeline.all), atEnd = false)
+    fun goToEnd() = copy(frame = timeline.lastFrame, atEnd = true)
+
+    /** At the end, the last frame counts, as nothing comes after the end. The position goes to the marker. */
+    fun markStart() = copy(markers = markers.withStart(frame), atEnd = false)
 
     /** On the last frame, the end marker goes to the end of the video, as no frame starts there. */
     fun markEnd() = copy(markers = markers.withEnd(if (frame == timeline.lastFrame) timeline.frameCount else frame))

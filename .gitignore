@@ -47,3 +47,6 @@ testclips/out/
 
 # Engine built for the desktop (engine/src/hostTest/run.sh library)
 app/src/test/jniLibs/
+
+# CodeGraph index (local to each computer)
+.codegraph/

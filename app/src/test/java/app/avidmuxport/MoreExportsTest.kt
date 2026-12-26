@@ -20,7 +20,7 @@ import org.junit.Test
 class MoreExportsTest : ScreenTest() {
     private fun openExport() {
         choose("Export…")
-        waitFor("sheet") { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun click(text: String) {

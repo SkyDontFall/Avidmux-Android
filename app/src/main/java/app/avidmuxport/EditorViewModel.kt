@@ -835,6 +835,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         look { it.goTo(frame) }
     }
 
+    /** Behind the last frame, which is then shown. */
+    fun goToEnd() {
+        pause(showFrame = false)
+        look { it.goToEnd() }
+    }
+
     fun step(frames: Int) {
         state.value.draft?.let { goTo(it.frame + frames) }
     }
@@ -953,7 +959,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Moves the current frame along without decoding a still for it. */
     private fun followPlayer() = _state.update { s ->
         val history = s.history
-        if (!s.playing || history == null) s else s.copy(history = history.look(history.present.goTo(editPlayer.frame())))
+        if (!s.playing || history == null) s else s.copy(history = history.look(history.present.run { if (editPlayer.ended) goToEnd() else goTo(editPlayer.frame()) }))
     }
 
     /** Without [showFrame], the caller has to go to some frame next. */

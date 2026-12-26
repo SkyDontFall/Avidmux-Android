@@ -271,8 +271,7 @@ def sound(temp):
     press("Audio.*")
     press("More for track 1")
     press("Save as audio file…")
-    press("Save", 20)
-    touch("keyevent KEYCODE_BACK")
+    press("Save", 20)  # the sheet closes by itself, so that the message can be seen (bug 29)
     check(streams(pull(saved(60), temp)), ["aac"], "only the sound")
 
 
@@ -328,6 +327,12 @@ def press_folder(name):
     raise Failed(f"no folder {name!r} that can be pressed. {on_screen()}")
 
 
+def to_the_top():
+    """Android's list of folders begins with the one that was used last."""
+    press("Show roots", 20)
+    press(rf"{re.escape(shell('settings get global device_name'))}.*|(?i:.*(internal|phone) storage.*)")
+
+
 def images(temp):
     """A folder of numbered pictures, chosen in Android's own list of folders, which can show others of the user."""
     global private
@@ -338,6 +343,7 @@ def images(temp):
     press("Open")
     private = True
     press("Image sequence from a folder…")
+    to_the_top()
     for folder in Path(PICTURES).parts[2:]:
         press_folder(folder)
         wait(f"Files in {re.escape(folder)}")
@@ -403,6 +409,12 @@ def picker():
         press("Continue")
     wait(f"Locate {re.escape(picked)}", 30)
     press("Do not open")
+    # A tap while the question closes would go to the wrong place.
+    for _ in range(20):
+        if not matching("Do not open"):
+            break
+        time.sleep(0.5)
+    time.sleep(1)
     print("  ok: without access again, the app asks for the file", flush=True)
 
     shell(f"pm grant {PACKAGE} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")

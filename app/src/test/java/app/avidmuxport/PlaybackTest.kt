@@ -95,6 +95,7 @@ class PlaybackTest {
         assertEquals("never goes back", seen.sorted(), seen)
         assertEquals(5, seen.first())
         assertEquals(draft.timeline.lastFrame, seen.last())
+        assertEquals("the last frame was played to its end", draft.timeline.durationUs, draft.positionUs)
         // The clock of the test runs in steps of 10 ms and the display follows every 33 ms.
         assertTrue("$seen", seen.zipWithNext().all { (a, b) -> b - a <= 3 })
     }

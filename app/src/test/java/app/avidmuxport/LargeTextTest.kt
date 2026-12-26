@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -29,12 +38,14 @@ class LargeTextTest : ScreenTest() {
         picture("large_$where")
         val texts = screen.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
         for (node in texts) {
+            if (SemanticsActions.SetText in node.config) continue // what is typed moves inside its field
             val found = mutableListOf<TextLayoutResult>()
             screen.runOnUiThread { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(found) }
             for (layout in found) {
                 val text = layout.layoutInput.text.text
                 val lines = 0..<layout.lineCount
-                val cutOff = lines.any { layout.isLineEllipsized(it) || layout.getLineRight(it) - layout.getLineLeft(it) > layout.size.width + 1 || layout.getLineBottom(it) > layout.size.height + 1 }
+                // A text that needs more lines than it may have ends without a sign.
+                val cutOff = layout.getLineEnd(layout.lineCount - 1) < text.length || lines.any { layout.isLineEllipsized(it) || layout.getLineRight(it) - layout.getLineLeft(it) > layout.size.width + 1 || layout.getLineBottom(it) > layout.size.height + 1 }
                 if (cutOff && !names.matches(text)) broken += "$where, cut off: $text"
                 for (line in 0..<layout.lineCount - 1) {
                     val end = layout.getLineEnd(line)
@@ -91,6 +102,31 @@ class LargeTextTest : ScreenTest() {
         look("list $where")
     }
 
+    /** What is in the dialogs, without the dialogs: with a text field in a dialog, Compose never gets idle on the desktop. */
+    private fun typing(where: String) {
+        fun show(what: String, content: @Composable () -> Unit) {
+            screen.runOnUiThread { screen.activity.setContent { MaterialTheme { Box(Modifier.size(560.dp, 93.dp)) { content() } } } }
+            screen.waitForIdle()
+            screen.onNode(hasSetTextAction()).performTextReplacement("1")
+            look("$what $where")
+        }
+        show("time") { TimeEntry(5_000_000, true, {}) {} }
+        show("name") { NameEntry("Marker 1", true, true, {}) {} }
+        show("language") { LanguageEntry(true, {}) {} }
+    }
+
+    /** On a low screen, a long question must be readable to its end. */
+    private fun questions(where: String) {
+        fun show(what: String, content: @Composable () -> Unit) {
+            screen.runOnUiThread { screen.activity.setContent { MaterialTheme { content() } } }
+            look("$what $where")
+        }
+        val gone = "holiday.mp4 could not be opened. The file could not be read: java.io.FileNotFoundException: No item at content://media/external/video/media/12345"
+        show("locate a video") { LocateQuestion(MissingVideo("holiday.mp4", gone, null)) {} }
+        show("new files") { ReceivedQuestion(2, true) {} }
+        show("question") { Question("Save as JPEG?", "$gone $gone", "Save JPEG", {}, {}) }
+    }
+
     private fun whole() = assertEquals("words that are broken", "", broken.joinToString("\n"))
 
     @Test fun editorInPortrait() { editor("portrait"); whole() }
@@ -101,4 +137,7 @@ class LargeTextTest : ScreenTest() {
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun exportInLandscape() { exportSheet("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun audioInLandscape() { soundSheet("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun listInLandscape() { picker("landscape"); whole() }
+    @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun typingInLandscape() { typing("landscape"); whole() }
+    /** Android makes dialogs narrow in landscape, the desktop does not. So the whole screen is as large as a dialog on the phone. */
+    @Test @Config(qualifiers = "w360dp-h339dp-land-340dpi", fontScale = 1.5f) fun questionsInLandscape() { questions("landscape"); whole() }
 }

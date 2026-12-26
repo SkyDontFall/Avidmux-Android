@@ -191,4 +191,21 @@ class LayoutTest : ScreenTest() {
         screen.onNode(hasText("Inspired by Avidemux", substring = true)).assertIsDisplayed()
         assertTrue(exists("Inspired by Avidemux, the video editor for computers. This app is a separate project and contains none of its code. https://avidemux.org"))
     }
+
+    /** Another app can hand over a video while this page is open. */
+    @Test
+    fun theInformationGivesWayToWhatOpens() {
+        open("h264_bf.mp4")
+        screen.onNodeWithContentDescription("About and licenses").performClick()
+        assertTrue(exists("Show diagnostic log"))
+        open("insert.mp4")
+        assertFalse("the video is hidden", exists("Show diagnostic log"))
+
+        mark(0..20)
+        model.deleteMarked()
+        screen.onNodeWithContentDescription("About and licenses").performClick()
+        model.open(listOf(host.clip("h264_bf.mp4")))
+        assertEquals(1, state.received.size)
+        waitFor("the question") { exists("Replace") }
+    }
 }

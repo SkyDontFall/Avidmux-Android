@@ -24,7 +24,7 @@ import org.junit.Test
 class PrivateDataTest : ScreenTest() {
     private fun openSheet() {
         choose("Export…")
-        waitFor("sheet") { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
         repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
     }
 

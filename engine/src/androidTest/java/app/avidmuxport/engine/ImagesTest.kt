@@ -27,7 +27,9 @@ class ImagesTest {
             for (container in USUAL) Clips.export(Edit.exactTrim(source, 5..24), container).use { out ->
                 assertEquals(name, (5..24).toList(), out.codes(0..19))
                 assertEquals(name, 760_000L, out.index.startUs(19) - out.index.startUs(0))
-                assertEquals(name, if (name == "png16") 10 else 8, out.info.bitDepth)
+                // Not every phone's encoder takes 10 bits: then the user was told before, and 8 bits are kept.
+                val only8 = Exporter.reencodeWarnings(Edit.exactTrim(source, 5..24), container).any { "can only keep 8 bits" in it }
+                assertEquals(name, if (name == "png16" && !only8) 10 else 8, out.info.bitDepth)
                 // Colors that look the same: green, yellow, blue, magenta, cyan and red, each away from its edges.
                 StillDecoder(source).use { a ->
                     StillDecoder(out).use { b ->

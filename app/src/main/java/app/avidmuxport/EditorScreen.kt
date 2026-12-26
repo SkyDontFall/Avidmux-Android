@@ -102,8 +102,15 @@ private const val MAX_CONTROLS = 0.62f
 @Composable
 fun EditorScreen(model: EditorViewModel) {
     var about by rememberSaveable { mutableStateOf(false) }
-    if (about) return AboutScreen { about = false }
     val state by model.state.collectAsStateWithLifecycle()
+    if (about) {
+        // Another app can hand over a video meanwhile. Then the user has to see it, or the question or message about it.
+        val shown = state.origin to state.message
+        val before = remember { shown }
+        val asked = state.received.isNotEmpty()
+        LaunchedEffect(shown, asked) { if (asked || shown != before) about = false }
+        return AboutScreen { about = false }
+    }
     val onPicked = { picking: Picking, uris: List<Uri> ->
         when (picking) {
             Picking.Open -> model.open(uris)
@@ -414,7 +421,7 @@ private fun Editing(
     Column {
         // Two lines if they do not fit into one, as with long videos on narrow screens.
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
-            Text("${formatTime(timeline.startUs(frame))} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 6.dp), style = mono)
+            Text("${formatTime(draft.positionUs)} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 6.dp), style = mono)
             val key = timeline.isKeyframe(frame)
             val last = timeline.lastFrame.toString()
             Text(
@@ -653,11 +660,11 @@ private fun SaveFrameButton(info: VideoInfo, output: OutputPicture?, enabled: Bo
 
 /** New videos came in while there are changes that would be lost. */
 @Composable
-private fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
+fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorViewModel.Received) -> Unit) = AlertDialog(
     onDismissRequest = { onAnswer(EditorViewModel.Received.Ignore) },
     title = { Text(if (count == 1) "Open the new file?" else "Open the $count new files?") },
     text = {
-        Text(
+        QuestionText(
             if (editing) "Opening replaces your current edit, which has not been saved. You can also add to it."
             else "Your last edit was not saved. Opening something else discards it.",
         )
@@ -671,13 +678,13 @@ private fun ReceivedQuestion(count: Int, editing: Boolean, onAnswer: (EditorView
 
 /** Never guesses: a project only opens with the very videos it was made from. */
 @Composable
-private fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
+fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
     val files = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) onAnswer(it) }
     val folders = rememberLauncherForActivityResult(OpenDocumentTree()) { if (it != null) onAnswer(missing.series!!.copy(folder = it).uri) }
     AlertDialog(
         onDismissRequest = {},
         title = { Text("Locate ${missing.name}") },
-        text = { Text("${missing.problem}\n\nPlease choose the ${if (missing.series == null) "original file" else "folder with the original pictures"}.") },
+        text = { QuestionText("${missing.problem}\n\nPlease choose the ${if (missing.series == null) "original file" else "folder with the original pictures"}.") },
         confirmButton = {
             if (missing.series == null) TextButton({ files.launch(arrayOf("*/*")) }) { Text("Choose file") }
             else TextButton({ folders.launch(null) }) { Text("Choose folder") }
@@ -686,11 +693,15 @@ private fun LocateQuestion(missing: MissingVideo, onAnswer: (Uri?) -> Unit) {
     )
 }
 
+/** Can be scrolled: on a low screen, a dialog has little room between its title and its buttons. */
+@Composable
+private fun QuestionText(text: String) = Text(text, Modifier.verticalScroll(rememberScrollState()))
+
 @Composable
 fun Question(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(
     onDismissRequest = onNo,
     title = { Text(title) },
-    text = { Text(text) },
+    text = { QuestionText(text) },
     confirmButton = { TextButton(onYes) { Text(yes) } },
     dismissButton = { TextButton(onNo) { Text("Cancel") } },
 )

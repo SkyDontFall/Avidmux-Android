@@ -23,7 +23,7 @@ It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.26
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.3.0. All its features (Phases 1 to 3) are tested on one phone. [docs/phase-3-checks.md](docs/phase-3-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.4.0 (Phases 1 to 4) is done and tested on one phone with Android 16, with [one known bug](BUGS.md) open. [docs/phase-4-checks.md](docs/phase-4-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -39,7 +39,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 
 ## Known limitations
 
-- Tested on one phone so far, with Android 17; the phone's decoder on two. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
+- Tested on one phone so far, with Android 16. Earlier versions and the phone's decoder were also tested on two phones with Android 17. It cannot play MPEG-2, but edits and exports it. Encoders and decoders differ between phones.
 - In H.264 and HEVC, a part can follow another without re-encoding only at a keyframe after which nothing refers back to earlier frames (IDR). Files with open groups of pictures may have few or none, so that only an exact export can cut them.
 - Joining videos that were encoded with different settings stores those settings inside the stream. Some players may not handle that at the cuts. The app warns about it. H.264 joins in MP4 are labelled `avc1`, because Android does not read `avc3`.
 - Playing an edit is close, but not exact at the cuts. The still picture shows exactly which frame it is.
@@ -47,6 +47,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - A project holds references to videos, not the videos themselves. If one was moved or changed, the app asks you to locate the original.
 - Exact cuts that re-encode only a few frames ("smart cut") are not included; see [docs/smart-cut.md](docs/smart-cut.md).
 - 10-bit and HDR video stays 10-bit with x265, SVT-AV1 and libvpx, and with those of the phone's encoders that support it. If the chosen one does not, the app says so and asks first. The automatic choice makes 8-bit video from 10-bit H.264. 12-bit becomes 10-bit, and 4:2:2 or 4:4:4 color becomes 4:2:0. The app warns about each of these.
+- If you re-encode with the phone's encoder and the width or height is not a multiple of 16, as with 1080p, the file can hold old bytes from the phone's memory in lines that players cut off. Where they come from is not known. The picture that you see is right. x264, x265, SVT-AV1, libvpx and lossless copies do not have this ([bug 35](BUGS.md)).
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - The phone's encoders accept typically up to 4K, and the automatic bitrate is at most 100 Mbit/s. The encoders in the app take any size, but need much time and memory for 4K.
@@ -65,6 +66,8 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - One track is heard at a time while playing. Tracks cannot be mixed together.
 - Subtitles that are pictures (DVD, Blu-ray, DVB), data tracks, attached files and extra video tracks are not exported. The export names them.
 - Subtitles and chapters need MP4, MOV or MKV files. Only MKV keeps the places, fonts and effects of ASS subtitles. The app does not show subtitles over the picture.
+- Long videos need more memory, because the app keeps a list of all frames: about 20 MB more for each hour at 25 frames a second. A video of 10 hours needed about 200 MB more than one of 6 seconds.
+- Android removes the place from MP4 videos before this app can read them, both from its own list and with "From files" (seen with Android 16). The app then does not show a place, and exports have none. The original file still has it. The place in MKV files is shown.
 - A lossless copy keeps the compressed picture as it is. If a camera hides facts such as the place in the picture itself, they stay there; only re-encoding removes them.
 - Files whose timestamps jump backwards by more than a second, such as joined recordings, are refused.
 - Some H.264 keyframes cannot start a lossless cut because later frames need earlier ones. The app then uses the previous keyframe that can.
@@ -95,6 +98,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest -PcheckId
     testclips/push.sh                                     # copies the clips to the phone
     python testclips/phone_tests.py                       # builds and installs again if needed, runs both test apps, checks that every test ran and passed
+    python testclips/phone_tests.py --only ExportTest     # the same for the named classes or tests (Class#test), with commas between them
     python testclips/shipping_tests.py                    # uses a copy of the shipping APK through its screen, as R8 may remove too much from it
 
 The app's phone tests use a copy of the app, `app.reelseam.check`, which `-PcheckId` makes. It is named "AvidmuxPort test copy" and has an icon in another color. So the tests touch neither the installed app nor its edits. `shipping_tests.py` removes the copy at the end, with its clips; run `push.sh` again before the next `phone_tests.py`.
@@ -106,13 +110,13 @@ The app's phone tests use a copy of the app, `app.reelseam.check`, which `-Pchec
 `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
 `HardwareDecodingTest` compares the phone's decoder with software for each kind of clip that the phone has a chip for, and prints which those are.
 
-These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. For a phase check, follow "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md) as well. `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
+These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. A phase check runs only the tests that the phase can affect: follow "What to test", "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md). `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
 
 Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips or the engine library are missing. With it they fail, also if one is older than its source.
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.reelseam`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
+[docs/phase-4-checks.md](docs/phase-4-checks.md), [docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

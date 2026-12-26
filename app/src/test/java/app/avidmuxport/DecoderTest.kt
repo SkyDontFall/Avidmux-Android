@@ -49,7 +49,7 @@ class DecoderTest : ScreenTest() {
 
     private fun openSheet() {
         choose("Export…")
-        waitFor("sheet") { screen.onAllNodesWithText("Frame-exact").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Frame-exact").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun openSettings() {

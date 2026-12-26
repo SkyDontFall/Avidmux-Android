@@ -226,6 +226,41 @@ class TimelineArtTest : ScreenTest() {
     }
 
     @Test
+    fun zoomedInEveryFrameIsShown() {
+        open("h264_bf.mp4")
+        val source = state.main!!.source
+        val key = source.index.keyframeAfter(40)!!
+        model.mark(Markers(key - 3, key)); model.keepMarked()
+        screen.waitForIdle()
+        // Without a keyframe, and one is right behind it. As wide as the screen, and much smaller.
+        for (perHeight in listOf(20e3, 1e4)) {
+            val shown = slots(draft.timeline, 0.0, 120e3, perHeight)
+            assertEquals(listOf(key - 3, key - 2, key - 1), shown.map { it.picture.frame }.distinct())
+            for (slot in shown) assertEquals(slot.picture.frame - key + 3, draft.timeline.frameAt((slot.startUs + slot.endUs) / 2))
+            assertEquals("whole frames", setOf(0L, 40_000L, 80_000L), shown.map { it.startUs }.filter { it % 40_000 == 0L }.toSet())
+            assertEquals(0L to 120_000L, shown.first().startUs to shown.last().endUs)
+            shown.zipWithNext().forEach { (a, b) -> assertEquals(a.endUs, b.startUs) }
+        }
+        assertEquals("only frames of the edit", setOf(key - 2), slots(draft.timeline, 0.0, 120e3, 1e6).map { it.picture.frame }.toSet())
+        waitFor("the pictures") { (key - 3..<key).all { frame -> model.art.pictures.value.keys.any { it.frame == frame } } }
+        picture("every_frame")
+    }
+
+    @Test
+    fun theFingerReachesTheEnd() {
+        open("h264_bf.mp4")
+        model.mark(Markers(0, 4)); model.keepMarked()
+        fun touch(us: Long) { timeline.performTouchInput { down(Offset(x(us), 20.dp.toPx())); up() }; screen.waitForIdle() }
+        touch(160_000)
+        assertEquals(3 to 160_000L, draft.frame to draft.positionUs)
+        waitFor("time") { screen.onAllNodes(androidx.compose.ui.test.hasText("00:00.160 / 00:00.160")).fetchSemanticsNodes().isNotEmpty() }
+        touch(130_000)
+        assertEquals(3 to 120_000L, draft.frame to draft.positionUs)
+        touch(90_000)
+        assertEquals(2 to 80_000L, draft.frame to draft.positionUs)
+    }
+
+    @Test
     fun whatWasNotUsedForTheLongestTimeGoesFirst() {
         val folder = Files.createTempDirectory("art").toFile()
         val cache = ArtCache(folder, limit = 1000)

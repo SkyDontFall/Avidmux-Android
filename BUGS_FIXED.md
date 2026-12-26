@@ -326,6 +326,70 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   line, and so do the texts. With text above 120 %, the time jumps take two rows.
 - **Test:** `LargeTextTest`, which failed before the fix. It opens the screens in both directions with text of 150 % and looks at every text on them
 
+### 29. After saving an audio track, the audio sheet hides the progress and the outcome
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** While exporting, the app shows the progress and "Cancel", and then where the file is.
+- **Steps:** Open "Audio", choose "Save as audio file…" for a track and tap "Save".
+- **Expected:** The progress with "Cancel", then "Saved to Music/AvidmuxPort/…".
+- **Actual:** The audio sheet stays open above both. The message closes itself after 6 seconds, so the user may never see where the file is.
+- **Cause:** Only the dialog was closed when the export started. Now the sheet closes with it, like the export sheet.
+- **Test:** `SoundScreenTest.onlyTheSoundIsSaved`, which failed before the fix, and L16 of the landscape list
+
+### 30. The page "About and licenses" hides a video that another app hands over
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** Another app can hand over videos with "Open with" and "Share". With unsaved work, the app asks what to do with them.
+- **Steps:** Open "About and licenses". Go to a gallery and open a video with this app.
+- **Expected:** The video, or the question whether it replaces the edit.
+- **Actual:** The page stays, as if nothing had happened. The video or the question is behind it.
+- **Cause:** The page was drawn in place of the editor, whatever happened there. Now it closes when a video opens, or a question or message appears.
+- **Test:** `LayoutTest.theInformationGivesWayToWhatOpens`, which failed before the fix
+
+### 31. In landscape, the label of the language field loses its last word
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** No text is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text a little larger than normal and hold the phone in landscape. Open "Audio", "Settings", tap the language and type.
+- **Expected:** The whole label "Language, by name or code".
+- **Actual:** "Language, by name or". Nothing shows that a word is missing.
+- **Cause:** Above the keyboard, the field shares one row with the languages that were found, and its label has only one line. `LargeTextTest` did not open this dialog, and
+  did not notice a text that ends after its last allowed line. Now the label is "Language or code".
+- **Test:** `LargeTextTest.typingInLandscape`, which failed before the fix, and L15 of the landscape list
+
+### 32. In landscape, the end of a long question cannot be read
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** No text is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text larger than normal. Save a project, move its video to another folder, hold the phone in landscape and open the project.
+- **Expected:** The whole question "Locate …", which ends with "Please choose the original file."
+- **Actual:** The text stops in the middle of the reason, and cannot be scrolled. Both buttons can be used.
+- **Cause:** The text of the questions had no scrolling, unlike the longer dialogs of the app. Now all three have it: "Locate …", "Open the new file?", and the one that
+  asks before saving a JPEG picture and before an export whose result will differ.
+- **Test:** `LargeTextTest.questionsInLandscape`, which failed before the fix, and L25 of the landscape list
+
+### 33. Small pictures show a frame that is not there
+
+- **Status:** fixed. The user found it on 26 December 2026
+- **Requirement:** The small pictures help to find cuts by eye.
+- **Steps:** Open `flash.mp4`, mark frames 125 to 128 and choose "Keep only the marked part".
+- **Expected:** Four white pictures, as all four frames are white.
+- **Actual:** The second half is dark.
+- **Cause:** Every small picture was the nearest keyframe, however far away. Here it was one outside the edit. Now it is a keyframe of the edit only.
+  With fewer than 8 frames in each small picture, or without a keyframe in the part, the frame itself is shown, and pictures begin and end with their frames.
+- **Test:** `TimelineArtTest.zoomedInEveryFrameIsShown`
+
+### 34. The position line cannot reach the end
+
+- **Status:** fixed. The user found it on 26 December 2026
+- **Requirement:** The position line shows how far the video was played.
+- **Steps:** Play a very short edit to its end.
+- **Expected:** The line is at the end, and the time is that of the end.
+- **Actual:** Both stay at the start of the last frame, as if it had not been played.
+- **Cause:** The position was only a frame number, and the line was where that frame starts. Now it can also be behind the last frame, after playing and with
+  the finger. The last frame stays on screen. "Set end" marks up to the end, as before, and "Set start" marks from the start of the last frame.
+- **Test:** `DraftTest.thePositionCanBeBehindTheLastFrame`, `TimelineArtTest.theFingerReachesTheEnd`, `PlaybackTest.playsAcrossCutsAndFiles`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

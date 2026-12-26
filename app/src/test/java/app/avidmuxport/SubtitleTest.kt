@@ -53,7 +53,7 @@ class SubtitleTest : ScreenTest() {
 
     private fun openExport(type: String) {
         choose("Export…")
-        waitFor("sheet") { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
         screen.onNodeWithText(type).performScrollTo().performClick()
         repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
     }
@@ -108,7 +108,7 @@ class SubtitleTest : ScreenTest() {
         screen.onNodeWithText("On at first").performScrollTo().assertIsSelected()
         picture("subtitles_added")
         screen.onNodeWithText("Language…").performScrollTo().performClick()
-        screen.onNodeWithText("Language, by name or code").performTextInput("spanish")
+        screen.onNodeWithText("Language or code").performTextInput("spanish")
         screen.onNodeWithText("Spanish (spa)").performClick()
         shows("Track 1: Spanish")
         screen.onNodeWithText("On at first").performScrollTo().performClick().assertIsNotSelected()

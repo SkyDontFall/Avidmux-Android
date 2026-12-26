@@ -32,7 +32,7 @@ class EncoderTest : ScreenTest() {
 
     private fun openSheet(change: Boolean = true) {
         choose("Export…")
-        waitFor("sheet") { screen.onAllNodesWithText("Frame-exact").fetchSemanticsNodes().isNotEmpty() }
+        waitForSheet { screen.onAllNodesWithText("Frame-exact").fetchSemanticsNodes().isNotEmpty() }
         if (change) {
             // The first one is for the rotation.
             screen.onAllNodesWithText("Change").onLast().performScrollTo().performClick()

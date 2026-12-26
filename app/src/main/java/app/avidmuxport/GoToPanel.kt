@@ -44,7 +44,7 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, scenes: Scenes?, onClose: ()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Go to", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
             Text(
-                "${formatTime(timeline.startUs(frame))}  frame $frame", Modifier.weight(1f),
+                "${formatTime(draft.positionUs)}  frame $frame", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             )
             IconAction(R.drawable.ic_close, "Close") { onClose() }

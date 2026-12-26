@@ -74,8 +74,20 @@ class HardwareDecodingTest {
     }
 
     /**
+     * One phone's encoder makes another file from the same bytes in about 1 of 250 runs: the first packet is the same, and all others differ. Only
+     * then the export is made again, at most twice. A picture that is wrong each time stays wrong, and one that is wrong elsewhere looks different.
+     */
+    private fun settled(usual: LongArray, export: () -> LongArray): LongArray {
+        fun isOtherRun(p: LongArray) = p.size == usual.size && p[0] == usual[0] && (1..<p.size).all { p[it] != usual[it] }
+        var made = export()
+        repeat(2) { if (isOtherRun(made)) made = export() }
+        return made
+    }
+
+    /**
      * The same where the test above cannot finish. Encoders take blocks of 16 by 16. Below a picture whose height is not a multiple of that,
-     * FFmpeg leaves in the encoder's buffer what was there before, so that two exports can differ (bug 35 in BUGS.md). Sizes of whole blocks have no such rows.
+     * FFmpeg leaves in the encoder's buffer what was there before, so that two exports can differ (bug 35 in BUGS.md). These sizes have no such rows.
+     * The encoder can drop the change of a single sample. That each one is right is what everyKindGivesTheSamePictures shows.
      */
     @Test
     fun thePhonesEncoderGetsTheSamePictures() {
@@ -83,9 +95,15 @@ class HardwareDecodingTest {
         for ((name, side) in listOf("size_1280x720.mp4" to 0, "size_1920x1080.mp4" to 720, "size_hlg_1920x1080.mp4" to 720, "vp9.mp4" to 144)) Clips.open(name).use { video ->
             if (phoneDecoder(video.info).problem != null) return@use
             val settings = VideoSettings(VideoEncoder.PhoneHevc, 6_000, side = side)
-            val software = packets(video, false, settings)
-            assumeTrue(software.contentEquals(packets(video, false, settings)))
-            assertTrue("$name, $side", software.contentEquals(packets(video, true, settings)))
+            var software = packets(video, false, settings)
+            val second = settled(software) { packets(video, false, settings) }
+            if (!software.contentEquals(second)) {
+                // Perhaps the first one was the rare one.
+                software = second
+                assumeTrue(software.contentEquals(packets(video, false, settings)))
+            }
+            fun byPhone(parts: List<Segment> = shuffled(video)) = settled(software) { packets(video, true, settings, parts) }
+            assertTrue("$name, $side", software.contentEquals(byPhone()))
             compared++
             // The change is only in the lowest bit of 10, which an encoder may leave out.
             if (video.info.bitDepth > 8) return@use
@@ -93,11 +111,15 @@ class HardwareDecodingTest {
             val place = video.index.count - 2 * (video.index.count / 3) + 5  // of frame 5, as the last part comes first
             fun firstWrong(other: LongArray) = software.indices.firstOrNull { software[it] != other.getOrNull(it) }
             breakPhoneDecoder(changeAt = 5)
-            assertEquals("$name, $side: one sample", place, firstWrong(packets(video, true, settings)))
+            assertEquals("$name, $side: one sample", place, firstWrong(byPhone()))
             breakPhoneDecoder()
             val (last, first, middle) = shuffled(video)
             val swapped = listOf(0..4, 6..6, 5..5, 7..first.frames.last).map { Segment(video, it) }
-            assertEquals("$name, $side: two frames", place, firstWrong(packets(video, true, settings, listOf(last) + swapped + middle)))
+            assertEquals("$name, $side: two frames", place, firstWrong(byPhone(listOf(last) + swapped + middle)))
+            // From the second packet on, an error can look like the rare other file.
+            val start = last.frames.first
+            val early = listOf(start..start, start + 2..start + 2, start + 1..start + 1, start + 3..last.frames.last).map { Segment(video, it) }
+            assertEquals("$name, $side: the second frame", 1, firstWrong(byPhone(early + first + middle)))
         }
         assertTrue("nothing was compared", compared > 0)
     }

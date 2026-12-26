@@ -1,10 +1,13 @@
 # Checks of Phase 4
 
 The requirements are those of the Phase 4 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
-desktop. **Status: in work, started 24 December 2026.**
+desktop. **Status: done, 26 December 2026,** version 0.4.0, with one open bug that the user accepted ([bug 35](../BUGS.md)). The table "Final round" says what was tested on which commit.
 
-**Which results count.** A pass counts until a later change can affect it, as "[What to test](phase-check.md#what-to-test)" says since 26 December 2026.
-After such a change, only the related tests and checks by hand are done again.
+**Which results count.** The user decided on 25 December 2026 that a test which passed consistently can be skipped if no later change can affect it
+([phase check](phase-check.md#what-to-test)). Each result below names its commit. After `b7c3e50`, five commits changed code of the app: `6d28668` closes the
+audio sheet when an audio file is saved, and the page "About and licenses" when something opens ([bugs 29 and 30](../BUGS_FIXED.md)). `55f9c91` shortens one label
+([bug 31](../BUGS_FIXED.md)). `67a12f9` lets the text of a question scroll ([bug 32](../BUGS_FIXED.md)), and nothing else depends on it. `b4584f9`
+changed the small pictures and the position at the end ([bugs 33 and 34](../BUGS_FIXED.md)). `80c42bf` changed only tests. The C++ code of the engine is the same in all of them.
 
 ## Measured before the work started
 
@@ -40,7 +43,7 @@ The brief lists what earlier phases built and what must not change. Their tests 
 | **Change of the signing key** | Not needed any more: no earlier version has the ID `app.reelseam`. The proof and `KeyChangeTest` are gone |
 | **`release.py sign`** with a throwaway key: one certificate for both APKs, version, ID, native libraries, alignment, and only the debug APK can be debugged | Pass, all 7 checks, from commit `6f25c36` |
 | **FFmpeg, built again** with the script that writes checksums | All 6 libraries are the same byte for byte |
-| Signed with the user's key: shipping over debug and back, and a project of 0.3.0 opens | Not done yet; needs the key |
+| Signed with the user's key: shipping over debug and back, and a project of 0.3.0 opens | Pass. 26 Dec, the signed APKs of `0f0f8fc`. The user installed the debug, the shipping and again the debug APK by hand, as this phone refuses `app.reelseam` through `adb`. Android accepted each, and the edit was there both times. The project of 0.3.0: see "By hand". Both APKs have the same certificate, only arm64 libraries at 16 KB and no permission for the internet |
 
 ## Part A
 
@@ -175,6 +178,225 @@ The phone's decoder needs 44 to 78 % less. On the test phone it is slower than s
 | A forced difference is caught before the export, and the decoder is not used again | `DecoderTest.aDecoderThatShowsSomethingWrongIsNotUsedAgain` |
 | (P) Both choices give the same pictures for each codec and bit depth that the test phone decodes in hardware | `HardwareDecodingTest.everyKindGivesTheSamePictures` on both phones: 65 clips with H.264, HEVC and VP9, the last two also with 10 bits, and on the newer phone 6 more with AV1, 8 and 10 bits. 48 frames of each are the same in every sample, and so are whole exports with the parts in another order. Without `0004` in [patches](../engine/ffmpeg/patches), 10 bits became 8 |
 | Every way from the phone's layout to an encoder gives the same file: as it is, in planes, with fewer bits, smaller, between black bars | `decoder_test`: 115 videos, 9 more have pictures that phones do not decode |
-| (P) The same with the phone's encoder | `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile` on both phones |
+| (P) The same with the phone's encoder | `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile` on both phones with Android 17; `.thePhonesEncoderGetsTheSamePictures` on the one with Android 16 |
 | (P) A failure and one wrong sample are noticed on the phone too | `HardwareDecodingTest.whatGoesWrongIsNoticed` |
 | (P) What the phones do not decode in hardware | MPEG-2, MPEG-4 and H.264 with 10 bits; the test phone also not AV1 |
+
+## Landscape
+
+Done on the test phone with Android 16, a screen of 2712 x 1220 pixels at 480 dpi, and Android's text set to 145 %. A script pressed the buttons through `adb`, turned the phone,
+compared the texts before and after, and looked for texts and buttons under the keyboard, the camera and the system bars. Then Claude looked at the pictures.
+
+Hold the phone in landscape. [phase-check.md](phase-check.md#the-landscape-list) has the pass rule for every row; the last but one column
+only adds to it. Use `h264_bf.mp4` unless another clip is named. "Turn" means: turn the phone to portrait and back.
+
+| | Screen | Do | Also passes only if | Result |
+|---|---|---|---|---|
+| L1 | Start screen | Use all four entries of "Open video or project". Open a file under "Recent", then "Clear list". Make an edit, end the app with `adb shell am crash`, start it: "Continue"; do it again: "Discard" | "Continue" brings the edit back, "Discard" does not | Passed. 25 Dec, `6d28668` without its change to `EditorScreen.kt` |
+| L2 | Files from other apps | With an unsaved edit open, hand over a video with "Open with": once each "Cancel", "Add to the end" and "Replace". Then end the app with `am crash`, and hand over a video again: "Discard and open" | The edit is unchanged, longer, or replaced, in this order | Passed. 26 Dec, `0f0f8fc` |
+| L3 | Opening, messages | Open a file that is not a video. Open `sounds/surround.mp4`. Cancel while a long video is being read | The progress and "Cancel" are visible. The message names the problem, and "OK" closes it. The picture does not move | Passed. 25 Dec, `b7c3e50` |
+| L4 | Picture and playing | Play, pause, and turn while playing. Drag the handle beside the picture to its smallest and largest size, turn, and drag it back. Pinch to zoom, move the picture, "Show the whole picture" | Playing goes on after turning. Landscape and portrait keep a size each. The picture is not stretched | Passed. 26 Dec, `0f0f8fc` |
+| L5 | Full screen | "Full screen", every button of the bar, move the bar to another corner, tap the picture to hide and show everything, use the timeline, leave with the button and with "Back". The same with `size_1080x1920.mp4` | The bar is where it was left when full screen is opened again. The upright video turns the screen upright, and afterwards it turns back | Passed. 26 Dec, `0f0f8fc` |
+| L6 | Timeline | Tap, drag, pinch to zoom. Drag each marker by its grip. Long press on a segment and drag it to another place. The overview below the timeline while zoomed in. Waveform and small pictures with a longer video | The frame number and the picture follow. A line shows where a drag snaps to | Passed. 26 Dec, `0f0f8fc`. With the four white frames of bug 33 too, also upright. Pinching was not done, as `adb` has only one finger: both zoom buttons were used, and `PictureViewTest` does it with two fingers |
+| L7 | "Show all controls" | Switch it on in "More". Both zoom buttons, all eight jumps, "Go to…", the button for the audio. Switch it off | Every row can be reached by scrolling, and everything of version 0.3.0 is there | Passed. 25 Dec, `6d28668`. 23 controls and the button for the audio |
+| L8 | "Go to…" | Every button. "Time…" typed with the keyboard. "Name this frame…", jump to the name, rename and remove it. Search for a black frame with `black/h264.mp4`, and cancel one search. Close with "Close" and with "Back" | The panel stays open after a jump. The field, "Go", "Add" and "Cancel" stay visible above the keyboard | Passed. 26 Dec, `0f0f8fc` |
+| L9 | Editing | "Set start", "Set end", undo, redo, cut, copy, paste, delete, and every entry of "More", with its four switches | The timeline shows each change, and undo takes it back | Passed. 25 Dec, `6d28668` |
+| L10 | "Add video" | All eight entries. For one, turn while the file browser is open (bug 11 b) | The video is added at the chosen place each time | Passed. 25 Dec, `6d28668` |
+| L11 | "Videos on this phone" | Open it for the first time and answer Android's question with some videos: "Allow more videos". Then all videos. Choose three in an order of your own, turn, "Add at the end". Refuse everything: "Allow access" or "Android's settings" | The numbers show the order, and the videos are added in that order. Nothing chosen is lost by turning | Passed. 25 Dec, `6d28668` without its change to `EditorScreen.kt` |
+| L12 | "Image sequence" | Open the folder `images/png`, choose the series, each of the rates and a typed one, turn. The same with a folder without pictures | The length follows the rate. The field stays visible above the keyboard | Passed. 25 Dec, `b7c3e50` |
+| L13 | "Save frame" | PNG and JPEG with `h264_bf.mp4`. JPEG with `pairs/other_depth.mp4`: once "Cancel", once "Save JPEG" | The question appears only for the second clip | Passed. 26 Dec, `0f0f8fc` |
+| L14 | Audio sheet | Every entry of a track's menu, "Hear this", "Default", "Add video track", "Add audio file", "Back to the video's own tracks" | The list shows each change | Passed. 25 Dec, `6d28668` |
+| L15 | Settings of a track | Each one: language, "Move by", volume, "Normalize" (also cancel it), channels, "Choose each channel" with 5.1, sample rate, format, bitrate. Normalize, change the marked part, then "Measure again" | The number fields and "Set" stay visible above the keyboard. All six channels can be set | Passed. 26 Dec, `55f9c91`. The first time, the label of the language field lost its last word (bug 31). Now it is whole. Measuring was cancelled with a sound of 50 minutes, as it is over at once with a short one |
+| L16 | "Save as audio file" | Save a track as it is, and one converted to AC3 | The warning about AC3 files can be read before saving | Passed. 25 Dec, `6d28668` |
+| L17 | "Subtitles…" | Add a file with Unicode and one without. For the second, look at the letters and choose. Language, "On at first", "Remove", "Back to the video's own tracks", "Add video track" with a video that has some | The lines to compare change with the choice. The list shows each change | Passed. 26 Dec, `55f9c91` |
+| L18 | "About this video" | `described.mp4`: read all of it. Turn | The last line can be read | Passed. 25 Dec, `6d28668` without its change to `EditorScreen.kt` |
+| L19 | Export sheet: the file | All seven file types. "Name" with the keyboard. "Rotation and shape": all directions, all shapes and a typed one. "What the file says" of `described.mp4`: "Keep the place", "Change", each switch. "Save named markers as chapters". Close it and open it again | The choices are still there. Each warning can be read to its end | Passed. 26 Dec: file types, name, rotation and shapes on `6d28668`; place, facts and markers on `55f9c91`, with `described.mkv`, as Android removes the place from the MP4 file. The clip has a date, title, comment and people, so there was no switch for a camera or other notes |
+| L20 | Export sheet: "Lossless" and "Frame-exact" | "Lossless" with a cut that moves, and its "Go to". "Frame-exact" with each choice of sound. With `pairs/other_depth.mp4`, the question before re-encoding: "Cancel", then "Export anyway" | Each export is saved | Passed. 26 Dec, `0f0f8fc` |
+| L21 | "Encoder settings" | Every encoder. Each of the three kinds of quality with a typed bitrate and file size, "Two passes", speed, size of the picture, keyframes, decoder. "Reset", "Use for every video". Turn | The number fields stay visible above the keyboard. Nothing is lost by turning | Passed. 26 Dec, `6d28668`. All seven encoders of the menu |
+| L22 | More to export | "Pictures" with 3 marked frames in both formats. "GIF or animated WebP": "Set up", every choice of both types, save. "Contact sheet": "Set up", every choice, save | The expected size changes with the choices. All files are saved | Passed. 26 Dec, `6d28668` |
+| L23 | While exporting, and after it | Cancel one export in the app and one in the notification. Leave the app during another and come back. Then "View", "Compare" and closing the message. Refuse and allow Android's question about notifications, each before an export | Progress and "Cancel" stay in sight while the controls are scrolled. Exports are saved whatever the answer. Cancelled ones leave no file | Passed. 25 Dec, `6d28668` without its change to `EditorScreen.kt` |
+| L24 | "Compare" | Drag the line, zoom in, the frame slider, "Previous frame" and "Next frame", turn, close. Again with "Compare it with the original" in "More" | Both sides show the same frame number | Passed. 25 Dec, `b7c3e50` |
+| L25 | Projects | "Save project", "Save project as…", open it again. Move its video to another folder and open it once more: "Do not open", then "Choose file". The same with the folder of an image sequence: "Choose folder" | The edit is the same as when it was saved | Passed. 25 Dec, `b7c3e50`: saved, saved as, opened again. 26 Dec, `55f9c91`: the moved video and folder are located, and the edits are as saved; `67a12f9`: both questions in landscape. The end of their text could not be read before (bug 32) |
+| L26 | About and licenses | Scroll to the end, open one license and one link. Diagnostic log: "Share", "Clear". Go back with "Back" and with the gesture | The last line of the license can be read | Passed. 25 Dec, `6d28668` |
+
+### Which row shows which part of the screen
+
+| Code | Kind | Row |
+|---|---|---|
+| `EditorScreen`, `Editor`, `Side`, `Controls`, `TopBar` | The main screen, its two layouts, the controls, the bar on top | L1 to L25 |
+| `OpenButton` | Menu | L1 |
+| `Welcome`, with "Your last edit was not saved" and "Recent" | Start screen, with a card and a list | L1 |
+| `ReceivedQuestion` | Dialog | L2 |
+| `Opening`, `Message`, `Messages`, `Notice`, `ShortLived` | Progress, messages | L3, L23 |
+| `Picture`, `ZoomEnd`, `SizeHandle` | Picture, button, handle | L4 |
+| `FullScreen`, `Turned`, `Bar` | Full screen with its movable bar | L5 |
+| `TimelineView`, `Overview`, `WantArt`, `Editing` | Timeline, overview, small pictures and waveform, buttons for moving | L6 |
+| `TimeJumps` | Eight buttons | L7, L8 |
+| `GoToPanel`, `Place`, `TypingDialog`, `TextEntry`, `TimeEntry`, `NameEntry`, "Looking for a black frame…" | Panel, dialogs | L8 |
+| `EditButtons`, `IconAction` | Buttons and the menu "More" | L9 |
+| `AddButton` | Menu | L10 |
+| `WithMediaPicker`, `MediaPicker`, `LibraryCell` | The app's own list of videos | L11 |
+| `WithImagePicker`, `SeriesSheet`, `SeriesRow` | Sheet | L12 |
+| `SaveFrameButton`, `Question` | Menu, dialog | L13; `Question` also L20 |
+| `SoundSheet`, `TrackCard`, `FileButtons` | Sheet, menu of a track, the row with "Export…" | L14; `TrackCard` of the subtitles L17 |
+| `TrackSettings`, `Setting`, `NumberSetting`, `Picker`, `LanguageEntry`, `MappingDialog`, "Looking for the highest peak…" | Settings with their menus, dialogs | L15 |
+| `SaveSoundSheet` | Dialog | L16 |
+| `SubtitleSheet`, `CodingDialog` | Sheet, dialog | L17 |
+| `InfoSheet` | Sheet | L18 |
+| `ExportSheet`, `OptionsSheet`, `NameField`, `LookSettings`, `LookedAt`, `ShapeEntry`, `FactSettings`, `SwitchRow`, `SubtitlePlan`, `AndroidWarning` | Sheet and its parts | L19 |
+| `CopyChoice`, `MovedCutRow`, `ReencodeChoice`, `Choice`, `SoundPlanText` | Parts of the export sheet | L20 |
+| `EncoderSettings` | Part of the export sheet | L21 |
+| `AnimationChoice`, `ContactSheetChoice` | Parts of the export sheet with their own dialogs | L22 |
+| `ExportStatus`, `AskForNotifications` | Progress and result, Android's question | L23 |
+| `CompareScreen`, `Side`, `Line` | Screen | L24 |
+| `SaveProjectButton`, `LocateQuestion` | Menu, dialog | L25 |
+| `AboutScreen`, `Components`, `LicenseText`, `LogText` | Screen with three views | L26 |
+| `Sheet`, `Chips`, `Small`, `Warning`, `AppTheme` | Frame of the sheets, choices, text styles, colors | Every row that uses them |
+
+## By hand, on the phone
+
+The clips are in `testclips/out`. Copy the ones named here to the phone's `Download` folder. Phase 4 changed the player, the engine and its
+libraries, so no result of [phase-3-checks.md](phase-3-checks.md#by-hand-on-the-phone) counts any more. Each check there is done again, here or
+in the row named below. The projects for the four checks by ear were prepared through the app's own screen, so that the user only opens, plays and listens.
+
+| Check | Steps | Passes if | Result |
+|---|---|---|---|
+| Sound and picture together | Make `flash.mp4` and `flash.mp3` with the commands in [phase-3-checks.md](phase-3-checks.md#by-hand-on-the-phone) and open `flash.mp4`. Delete frames 110 to 159. Then do this four times: play from the start over the cut; go to three places, one just before the cut, and play from each. 1. Track 1. 2. Track 2, "Move by" -300 ms. 3. Track 3, "Move by" +450 ms. 4. Add `flash.mp3` and choose "Hear this" on it | All four times, each beep starts together with its white flash, and no difference can be noticed, also after the cut | Passed. 26 Dec, `67a12f9`. The user did it and said that all was good |
+| Very short sound (bug 18) | Open `flash.mp4`. Mark frames 125 to 128 and choose "Keep only the marked part". Play it 10 times, once a second, then 10 times with 6 seconds between | 10 beeps are heard each time | Passed. 26 Dec, `67a12f9`. The user did it and said that all was good |
+| Project with a moved file | Open `h264_bf.mp4`, add `sounds/beep.mp3`, save the project, close the app. Move `beep.mp3` to another folder. Open the project | The app names `beep.mp3` and asks to locate it. After that, the track is back with its settings, and its 3000 Hz beeps can be heard | Passed. 26 Dec, `67a12f9`. The user did it and said that all was good |
+| AC3 in another app | Open `flash.mp4`, remove tracks 2 and 3, set the format of track 1 to AC3, export as MP4. Play the file in an app with an AC3 decoder of its own, such as VLC | The app shows picture and sound from start to end without an error, and each beep from the second on starts together with its white flash. If this phone cannot decode AC3, AvidmuxPort warned before the export | Passed. 26 Dec, `67a12f9`. The user did it and said that all was good |
+| Turned video with cuts | Open `rot90.mp4`. Delete the frames that show the numbers 40 to 59 and 90 to 99. Export it lossless, moving the cuts if the app asks, and then frame-exact. Open both results in AvidmuxPort and step over each cut | Both results are turned the same way as the original. In the frame-exact one, 39 is followed by 60 and 89 by 100. In the lossless one, the numbers jump where the export sheet said | Passed. 26 Dec, `55f9c91`. Both are turned 90° like the original. Frame-exact: 39 is followed by 60, and 89 by 100. Lossless: 29 is followed by 60, and nothing is left out at 90 to 99. The app said that one cut moves and that the other disappears |
+| Shared video in a project (Phase 2) | Copy `h264_bf.mp4` to a name that the app never opened. Share it to the app from Android's app "Files". Save the project | The app says when saving that the video may have to be located again | Passed. 26 Dec, `55f9c91`. Handed over through `adb` with a right to read for now, as "Open with" does, not from the app "Files", and without the permission to read videos. The app says "Android lets this app read chk_lent.mp4 only for now … you may have to locate it". What Share sends: `ReceiveTest` |
+| Log without names (Phase 2) | Open and export `h264_bf.mp4`. Information button, diagnostic log, and read the text | The export is in the log. No name of a file or folder is, and no place of `described.mp4` | Passed. 26 Dec, `55f9c91`. A script read the whole log: the exports are in it, no name, no folder and no place |
+| Projects of 0.3.0 | Save a project with a cut and a marked part in version 0.3.0. Open it in 0.4.0 | The same frames are marked and cut | Passed. 26 Dec, `55f9c91`. 130 frames, and frames 50–59 marked in both. The app asked to locate the video, as Android gives each app its own right to read a file |
+| Signed with the user's key | Install the debug APK, make an edit, install the shipping APK over it, and the debug APK again | Android accepts each, and the edit is still there | Passed. 26 Dec, the signed APKs of `0f0f8fc`. The user installed the debug, the shipping and again the debug APK by hand, as this phone refuses `app.reelseam` through `adb`. Android accepted each, and the edit was there both times |
+
+| Check of an earlier phase | Now | Why that shows it |
+|---|---|---|
+| Language dialog with the keyboard (3) | L15 | The same dialog, in both directions |
+| Sheets in portrait and landscape (3) | L14 to L22 | Each sheet is open while the phone turns |
+| Edit kept when Android stops the app (2, 3) | `shipping_tests.py` | It runs `am kill` and finds the edit again |
+| Typing a time (2) | L8 | The same dialog |
+| `am crash` and start again (2) | L1 | The same command |
+| "Open with", Share, Share several (2) | L2, `ReceiveTest` (P) | L2 hands over a video from another app. `ReceiveTest` sends what Share and Share several send |
+| Background export, nothing half-finished left (2) | L23, `ExportTest` (P) | L23 leaves the app during an export and cancels in both places |
+| APK: no network, arm64 only, 16 KB pages (2) | "The APK", below | Phase 4 added libraries |
+
+## Scope of the phase check
+
+Compared with `1bd4b2f`, the last commit before the phase, 183 files of code, tests, clips and build changed. Phase 4 changed FFmpeg, the engine, the player and
+almost every screen, so at `b7c3e50` everything was due, and nothing was left out as "not affected".
+
+| Changed in the phase | Can affect | Checks |
+|---|---|---|
+| FFmpeg: `engine/ffmpeg/build.sh` and its patches; Gradle files, R8 rules, manifest, licenses | Every format and encoder, the build | All suites in "Final round", `shipping_tests.py`, "The APK" |
+| Engine in C++ (`engine/src/main/cpp`) and Kotlin (`engine/src/main/java`) | Opening, copying, re-encoding, sound, subtitles, pictures, projects | `run.sh`, `:engine:testDebugUnitTest`, the engine's phone tests |
+| App: player, timeline, `EditorScreen.kt`, export and other sheets, video list, icons and texts | Every screen, exports, playing | `:app:testDebugUnitTest`, the app's phone tests, L1 to L26, the checks by hand |
+| Tests, `testclips/`, `tools/release.py` | What they test, the release | The suites themselves, "Shipping APK" |
+
+After `b7c3e50`, only this was due again:
+
+| Commit | Changed | Can affect | Done again, on |
+|---|---|---|---|
+| `6d28668` | `SoundSheet.kt`, `EditorScreen.kt`: bugs 29 and 30 | Audio sheet, information page, what other apps hand over | Desktop tests; L7, L9, L10, L14, L16, L19, L21, L22, L26 on `6d28668`; the app's phone tests on `55f9c91` |
+| `80c42bf` | Tests only | These tests | Desktop tests; `ImagesTest` |
+| `55f9c91` | `SoundSheet.kt`: bug 31 | Language field | Desktop tests; L15, L17 |
+| `67a12f9` | `EditorScreen.kt`: bug 32 | Three questions | Desktop tests; the questions of L25 |
+| `b4584f9` | `TimelineArt.kt`, `TimelineView.kt`, `EditPlayer.kt`, `EditorViewModel.kt`, `EditorScreen.kt`, `FullScreen.kt`, `GoToPanel.kt`, `Draft.kt`: bugs 33 and 34 | Small pictures, position, playing, stepping, "Go to…" | Desktop tests; 11 phone tests and L2, L4, L5, L6, L8, L13, L20 on `0f0f8fc`, and both bugs, upright and in landscape |
+| `b98de05`, `243ea14` | `shipping_tests.py` | Itself | `shipping_tests.py` on `0f0f8fc` |
+| `47147b1` | `phone_tests.py`: `--only` | Itself | The 11 phone tests on `0f0f8fc` |
+| `0f0f8fc` | `.gitignore` | Nothing | None |
+| `609a42e`, `c94c96e` | `HardwareDecodingTest.kt`: one new test | Itself | The new test and two others of its class, on `c94c96e` |
+
+Not affected after `b7c3e50`:
+
+| Group | Last pass | Reason |
+|---|---|---|
+| Formats, encoders, sound, subtitles and pictures in the engine: `run.sh` and the engine's phone tests, except `ImagesTest` | `b7c3e50` | No change in the C++ code, FFmpeg or their clips since. `Draft.kt` is covered by `DraftTest` |
+| `ExportTest` | `55f9c91` | No change in the export since |
+| L1, L3, L11, L12, L18, L23, L24 | The commit in each row | No change in these screens since |
+
+## Final round
+
+The loop was spread over two days. A result of an earlier commit counts only where the code that it depends on did not change, as
+"Which results count" at the top says.
+
+| | |
+|---|---|
+| Dates and commits | 25 and 26 December 2026. `b7c3e50`: everything. `55f9c91`: what bugs 29 to 31 can affect. `b4584f9`: the desktop tests of Gradle. `0f0f8fc`, which has the same app and engine code: the phone checks that bugs 32 to 34 can affect, and the shipping test with the APK that the user signed |
+| Phones, Android version | The test phone, Android 16, over Wi-Fi. Until 24 December also two phones with Android 17: their results are named where they count |
+| Desktop FFmpeg (`libavcodec`) | 63.24.100 (FFmpeg 9.1) |
+| `git status --short` before the tests | No code. `phone_tests.py` says for `b7c3e50`: "uncommitted except documents: nothing" |
+| Clips: `make.py --check`, and those on the phone the same, both from `phone_tests.py` | 480 clips, 0 problems. On the phone 480 for the engine and 9 for the app, 0 not as on this computer |
+| Engine library for the desktop | Built by `run.sh library` before the tests on `b7c3e50`. The engine did not change after that |
+| FFmpeg for the phone: the checksums of its script, patches and libraries | The same, says `phone_tests.py`. FFmpeg 9.1, dav1d 1.5.5, Opus 1.6.1, LAME 4.1, libwebp 1.6.0, x264 `b35605ac`, x265 4.2, SVT-AV1 4.3.0, libvpx 1.17.0, NDK 30.0.16248370 |
+| Hashes of the apps on the phone, the same as those built | Below this table |
+
+```text
+b7c3e50  app.reelseam.check:           ac5dd1d7b5767edf0bba968fc358cf92da9e05838fd4aa0cc3337c1f6ee120b6
+b7c3e50  app.reelseam.check.test:      58798a99a5587950623882df5400ca703da504c5db15797b92125905d97e2e11
+b7c3e50  app.avidmuxport.engine.test:  b56c99c66c85c4a1e52a144f6090bb3a7e4b5725413b14bdb79a84ca35277bee
+55f9c91  app.reelseam.check:           9cd457dd0429d3ad3e7f3d2042d0ab85321a0ef77e72ed99651839f3192909a3
+67a12f9  app.reelseam.check:           bb86438ad0cf8bd2b7901a55188ceabff1178ba846aa1701a875f0431d0d070b
+0f0f8fc  app.reelseam.check:           4ed8e6e6af2497b5d5d6e1e29097c1a2c779f84c01d5af06ed9e4ee9321dc496
+c94c96e  app.avidmuxport.engine.test:  c4e421dd1a45ba5a896632d56e33b4431996003026a28dd4684f10740629ca50
+```
+
+"Expected" is the number of tests in the code, from `phone_tests.py --list`, or the number of clips.
+
+| Suite, with the command in [README.md](../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
+|---|---|---|---|---|---|
+| `run.sh index_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh copy_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh grab_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh reencode_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh join_test` | 124 clips, 8 of them not applicable | 116 | 0 | 0 | 8 |
+| `run.sh pair_test` | 26 clips, 2 of them not applicable | 24 | 0 | 0 | 2 |
+| `run.sh output_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh extras_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh animation_test` | 124 clips | 124 | 0 | 0 | 0 |
+| `run.sh decoder_test` | 124 clips, 9 of them not applicable | 115 | 0 | 0 | 9 |
+| `run.sh encoder_test` | 42 parts | 42 | 0 | 0 | 0 |
+| `run.sh images_test` | 11 series | 11 | 0 | 0 | 0 |
+| `run.sh sample_test` | 7 files | 7 | 0 | 0 | 0 |
+| `run.sh sound_test` | 15 tests | 15 | 0 | 0 | 0 |
+| `run.sh black_test` | 3 clips | 3 | 0 | 0 | 0 |
+| `:engine:testDebugUnitTest`, on `b4584f9` | 80 | 80 | 0 | 0 | 0 |
+| `:app:testDebugUnitTest`, on `b4584f9` | 174 | 174 | 0 | 0 | 0 |
+| Engine on the phone, without `SmartCutTest`: `AnimationTest` 2, `BlackFramesTest` 1, `CopyTest` 3, `EncoderTest` 5, `GrabTest` 4, `HardwareDecodingTest` 3 (a fourth came with `609a42e`, see below), `ImagesTest` 4, `IndexTest` 6, `JoinTest` 7, `ManyCutsTest` 5, `OutputsTest` 6, `ReencodeTest` 7, `SoundTracksTest` 14, `VersionTest` 1 | 68 | 67 | 0 | 1 | 0 |
+| App on the phone: `ExportTest` 11, `PlayTest` 5, `ReceiveTest` 3, `ReopenTest` 2, `TimelineSpeedTest` 1. On `55f9c91`. On `0f0f8fc` again the 11 of `PlayTest`, `ReceiveTest`, `ReopenTest` and `TimelineSpeedTest`: `CHOSEN TESTS PASSED` | 22 | 22 | 0 | 0 | 0 |
+| `shipping_tests.py` on the phone, on `0f0f8fc`, with the signed APK | 25 checks | 25 | 0 | 0 | 0 |
+
+The skipped engine test is `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile`. It compares two files of the phone's encoder, and on the phone with Android 16
+two exports of the same pictures differ, mostly because of [bug 35](../BUGS.md), which is open. It passed on both phones with Android 17 on `06df435`, the last commit that changed the engine.
+For this phone and version 0.4.0, the user accepted a new test in its place on 26 December 2026: `thePhonesEncoderGetsTheSamePictures`, with sizes that bug 35 does not touch. On `c94c96e` it passed there, and
+so did `everyKindGivesTheSamePictures` and `whatGoesWrongIsNoticed` again. It finds one changed sample and two swapped frames at the right packet. It has not run on the phones with
+Android 17, and not with 10 bits, as the app cannot use this phone's 10-bit decoder.
+
+`ImagesTest.everyKindIsReadAndExported` failed on `b7c3e50`, as the test expected 10 bits where the app had warned that this phone's encoder makes 8. Since `80c42bf` the test takes that into
+account: 4 of 4 passed.
+
+| Other results | Result |
+|---|---|
+| Memory with 3000 pictures instead of 30 | Between 6 MB less and 7 MB more, also while zooming |
+| Memory with a video of 10 hours (900,000 frames) instead of 6 seconds (150 frames), on `b7c3e50` | **About 200 MB more:** 370 instead of 172 MB after opening, 396 instead of 210 MB at the end. It is there from the opening on, and zooming and moving along add nothing to the difference. It is the list of all frames, about 220 bytes for each: 20 MB for each hour at 25 frames a second. See "Conflicts" |
+| The short vibration when a marker snaps | Android lists it as done |
+| The place of a video | Android 16 removes it from MP4 files before the app can read them, both from the app's list and with "From files". The app then says nothing about a place, and the new file has none. In MKV files, the app shows the place |
+| Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Not run. [smart-cut.md](smart-cut.md) has the earlier results |
+| Conflicts | One, closed. `BUILD_PROMPT.md` said that memory must not grow with the length of the video, but the list of frames does. On 26 December 2026 the user accepted this as a known limit. It is in `README.md` |
+| Open bugs | One: [bug 35](../BUGS.md). With the phone's encoder, lines that players cut off can hold old bytes from memory. The [phase check](phase-check.md) does not allow "done" with an open bug. The user made an exception on 26 December 2026: 0.4.0 is released with it, and Phase 5 repairs it |
+
+### What "Not applicable" leaves out
+
+| Clips | Not checked with them | Covered by |
+|---|---|---|
+| `join_test`: `rot90.mp4` | Edits with many cuts of a turned video, as the test cannot read a turned barcode | One cut: `copy_test`, `reencode_test`, `CopyTest`, `ReencodeTest` (P). **Many cuts: no test,** so by hand, "Turned video with cuts" |
+| `join_test`: the 7 clips `size_*` | Edits with many cuts in other picture sizes | Each size with one cut: `copy_test`, `reencode_test`, `CopyTest`, `ReencodeTest` (P). Many cuts do not depend on the size: the 116 other clips of `join_test` |
+| `pair_test`: `h264_first.mp4`, `hevc_first.mp4` | Nothing. They are the other half of every pair | The 24 other clips of `pair_test` |
+| `decoder_test`: the 9 clips with DNxHR, MJPEG and ProRes | The phone's decoder with pictures of 4:2:2 or full-range JPEG color, which phones do not decode | `DecoderTest.theReasonIsSaidWhereThePhoneCannotDecode`: the app uses software for them and says so |
+
+### Fixed bugs
+
+[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug, 1 to 18 and 20 to 34. All of those tests are in the suites above. Four bugs also
+need a check by hand: 11 b, turning while a file is chosen (row L10), 12, the keyboard over the language dialog (row L15), 16, the keyboard in
+landscape (rows L8 and L15), and 18, very short sound (table "By hand").

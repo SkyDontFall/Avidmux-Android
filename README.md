@@ -23,7 +23,7 @@ It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.26
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.4.0 (Phases 1 to 4) is in its last checks on one phone with Android 16. [docs/phase-4-checks.md](docs/phase-4-checks.md) has the results so far, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.4.0 (Phases 1 to 4) is done and tested on one phone with Android 16, with [one known bug](BUGS.md) open. [docs/phase-4-checks.md](docs/phase-4-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -47,6 +47,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - A project holds references to videos, not the videos themselves. If one was moved or changed, the app asks you to locate the original.
 - Exact cuts that re-encode only a few frames ("smart cut") are not included; see [docs/smart-cut.md](docs/smart-cut.md).
 - 10-bit and HDR video stays 10-bit with x265, SVT-AV1 and libvpx, and with those of the phone's encoders that support it. If the chosen one does not, the app says so and asks first. The automatic choice makes 8-bit video from 10-bit H.264. 12-bit becomes 10-bit, and 4:2:2 or 4:4:4 color becomes 4:2:0. The app warns about each of these.
+- If you re-encode with the phone's encoder and the width or height is not a multiple of 16, as with 1080p, the file can hold old bytes from the phone's memory in lines that players cut off. Where they come from is not known. The picture that you see is right. x264, x265, SVT-AV1, libvpx and lossless copies do not have this ([bug 35](BUGS.md)).
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - The phone's encoders accept typically up to 4K, and the automatic bitrate is at most 100 Mbit/s. The encoders in the app take any size, but need much time and memory for 4K.

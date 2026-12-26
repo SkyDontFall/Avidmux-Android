@@ -10,7 +10,7 @@ still be exported without re-encoding, exactly as today.
 `BUILD_PROMPT.md` covers the current phase, Phase 4. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
-**Where things stand:** Phases 1, 2 and 3 are done, on one phone. Phase 4 has started, with its brief in `BUILD_PROMPT.md`.
+**Where things stand:** Phases 1 to 4 are done, on one phone. Phase 5 is next.
 
 What the headings say:
 
@@ -112,7 +112,23 @@ container, saving only the audio, and preview.
 **Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the
 [release on GitHub](#after-the-phase-check-the-release-on-github), with the debug APK only.
 
-## Phase 4: formats and encoder settings (started 24 December 2026)
+## Phase 4: formats and encoder settings (done, 26 December 2026)
+
+All tests pass on the test phone (Android 16), version 0.4.0, except one that skips itself because of bug 35. Another test covers it there.
+[docs/phase-4-checks.md](docs/phase-4-checks.md) lists what shows that each requirement is met, `BUGS_FIXED.md` the bugs found on
+the way, [docs/formats.md](docs/formats.md) what works in which file type, and
+[docs/design-decisions.md](docs/design-decisions.md) what the design check found.
+
+Known limits (`README.md` has all of them):
+
+- **[Bug 35](BUGS.md) is open:** in videos from the phone's encoder, lines that players cut off can hold old bytes from memory. The user decided on 26 December 2026 to release 0.4.0 with it. Phase 5 repairs it.
+- The last checks were done on one phone only. Encoders and decoders differ between phones.
+- A file with a chosen size is never larger, but only two passes in software come close to it.
+- The encoders in the app take much time and memory for 4K.
+- Dolby Vision and HDR10+ data is lost when re-encoding.
+- Android's own reader does not find everything in every file type. The app says so before the export.
+- Subtitles that are pictures, data tracks, attached files and further video tracks are named and left out. The app does not show subtitles over the picture.
+- AV1 and VP9 with the phone's encoder are offered only where the phone has a chip for them. No test phone has one.
 
 Four parts, built in this order. Each has its own "done when" and leaves a working app to try out, but **a part is not
 released on its own.** The design check and the phase check come once, after the last part, and only then is there a release.

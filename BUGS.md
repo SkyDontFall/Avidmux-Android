@@ -13,7 +13,7 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ### 35. Hidden lines of a video from the phone's encoder can hold old bytes from memory
 
-- **Status:** open. Found on 26 December 2026, when the check of the phone's encoder skipped itself on a phone with Android 16
+- **Status:** open. The user decided on 26 December 2026 to release 0.4.0 with it, and to repair it in Phase 5. Found on 26 December 2026, when the check of the phone's encoder skipped itself on a phone with Android 16
 - **Requirement:** The phone's encoder gets exactly the pictures of the edit (Phase 4, Part D). The same export makes the same file, if the encoder can do that.
 - **Steps:** Export `size_1920x1080.mp4` several times with the phone's HEVC encoder at 6000 kbit/s and compare the packets. Then do it with a shorter side of 180.
 - **Expected:** The same packets each time, except for what the encoder itself does: measured alone, with the same bytes in the whole buffer, this phone's encoder made another

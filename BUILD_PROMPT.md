@@ -278,7 +278,8 @@ cut, scripting, add-ons, accounts, ads, analytics and network access. Burned-in 
   arm64-v8a, 16 KB pages, `--enable-gpl --disable-nonfree`. Add each new component to its lists, so its presence is
   checked. When it changes, let it also write the checksums of itself and the patches into `BUILD_INFO.txt`, and let
   `phone_tests.py` compare them, as `docs/phase-check.md` asks.
-- Memory use must not grow with the length of the video, the number of images or the zoom of the timeline.
+- Memory use must not grow with the length of the video, the number of images or the zoom of the timeline. The list of
+  frames may: about 220 bytes for each frame. The user accepted this as a known limit on 26 December 2026.
 - The app is **GPL-3.0-or-later.** Check the license of each new library in the version used, and add it to `NOTICE.md`,
   the license screen and its source links.
 

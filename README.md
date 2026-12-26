@@ -65,6 +65,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - One track is heard at a time while playing. Tracks cannot be mixed together.
 - Subtitles that are pictures (DVD, Blu-ray, DVB), data tracks, attached files and extra video tracks are not exported. The export names them.
 - Subtitles and chapters need MP4, MOV or MKV files. Only MKV keeps the places, fonts and effects of ASS subtitles. The app does not show subtitles over the picture.
+- Long videos need more memory, because the app keeps a list of all frames: about 20 MB more for each hour at 25 frames a second. A video of 10 hours needed about 200 MB more than one of 6 seconds.
 - Android removes the place from MP4 videos before this app can read them, both from its own list and with "From files" (seen with Android 16). The app then does not show a place, and exports have none. The original file still has it. The place in MKV files is shown.
 - A lossless copy keeps the compressed picture as it is. If a camera hides facts such as the place in the picture itself, they stay there; only re-encoding removes them.
 - Files whose timestamps jump backwards by more than a second, such as joined recordings, are refused.

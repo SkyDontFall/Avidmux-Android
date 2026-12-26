@@ -37,6 +37,12 @@ around it. At least 25 dB is needed; a wrong place or shape gave 4 to 8 dB.
 The desktop test `PlayingEffectsTest` checks the same places by numbers. Playing does not show a border color other than black,
 blurred borders, deinterlacing and the normal colors of HDR; it says so above the picture.
 
+## All phone tests
+
+(P) `testclips/phone_tests.py`, 26 December 2026, on the third test phone (Android 16), on `1221cc0` with nothing uncommitted: all
+passed. Engine: 70 of 70 (the 5 `SmartCutTest` experiments are left out, as always). App: 27 of 27. Checks by hand of Parts A to E
+are still open.
+
 ## Bug 35, repaired
 
 (P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,

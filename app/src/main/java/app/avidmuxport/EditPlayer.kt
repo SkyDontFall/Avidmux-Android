@@ -154,6 +154,9 @@ class EditPlayer(context: Context, private val listener: Listener) {
 
     fun pause() = player.pause()
 
+    /** Whether the last frame has been played. */
+    val ended: Boolean get() = timeline != null && player.playbackState == Player.STATE_ENDED
+
     /** The frame on screen. While seeking, the one asked for. */
     fun frame(): Int {
         val t = timeline ?: return 0

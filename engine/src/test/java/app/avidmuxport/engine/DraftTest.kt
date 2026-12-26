@@ -53,6 +53,18 @@ class DraftTest {
     }
 
     @Test
+    fun thePositionCanBeBehindTheLastFrame() {
+        val end = start.goToEnd()
+        assertEquals(99 to start.timeline.durationUs, end.frame to end.positionUs)
+        assertEquals(start.timeline.startUs(99), start.goTo(99).positionUs)
+        assertEquals(20..99, start.goTo(20).markStart().goToEnd().markEnd().markers.frames)
+        val marked = end.markStart()
+        assertEquals("the last frame alone, and the position is at the marker", 99..99 to start.timeline.startUs(99), marked.markers.frames to marked.positionUs)
+        assertEquals(98 to start.timeline.startUs(98), end.goTo(98).run { frame to positionUs })
+        assertTrue(end.goTo(99) == start.goTo(99))
+    }
+
+    @Test
     fun bothMarkersAtOnePlaceMarkNothing() {
         val d = start.goTo(30).markStart().markEnd()
         assertTrue(d.markers.isEmpty && !d.allMarked)

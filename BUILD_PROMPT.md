@@ -93,7 +93,7 @@ it and the other way round without losing the edit, and a project saved in 0.3.0
 - The marked part goes from the start marker up to the end marker. The frame at the end marker is not part of it.
 - Position and markers are thin lines, without a box as wide as a frame. "Set start" and "Set end" put the marker where
   the position line is, also when the two then swap places. On the last frame, "Set end" marks up to the end of the
-  video.
+  video. After playing to the end, the position line is there too (the user, 26 December 2026).
 - Both markers at the same place mark nothing. Everything that needs a marked part is then switched off, and exports
   offer the whole edit.
 - "Go to…", the "Marked" text, cut, copy, delete, "Keep only the marked part" and exports of the marked part follow the
@@ -133,7 +133,8 @@ video stays visible, and stays open until the user closes it.
 - Kept in the cache folder, at most 64 MB together; what was not used for the longest time goes first. File names there
   say nothing about the videos.
 - The waveform shows the track that is heard, after shift, gain and channel changes, as it will be exported.
-- The small pictures come from keyframes near their place and are a guide only. The still picture stays the exact one.
+- The small pictures come from keyframes near their place and are a guide only. Zoomed in to a few frames, they show the
+  frames themselves (the user, 26 December 2026). The still picture stays the exact one.
 
 **A8. Snapping.** While the user drags a marker or a segment, it snaps to cuts, markers, named markers and the position
 when it comes near, with a short vibration. So markers and segments can be dragged on the timeline, which is new. It can

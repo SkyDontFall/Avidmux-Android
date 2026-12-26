@@ -692,7 +692,7 @@ All runs:
 ### 53. Small pictures and the waveform are made for the visible part only, on a slow thread of their own, and kept in at most 64 MB of files
 
 - **Files:** `app/src/main/java/app/avidmuxport/TimelineArt.kt`, `app/src/main/java/app/avidmuxport/ArtCache.kt`, `app/src/main/java/app/avidmuxport/TimelineView.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/java/app/avidmuxport/engine/Loudness.kt`, `app/src/test/java/app/avidmuxport/TimelineArtTest.kt`, `app/src/androidTest/java/app/avidmuxport/TimelineSpeedTest.kt`
-- **Reason, and whether it holds:** Playing and stepping come first. A small picture is always the nearest keyframe, which needs no other frames. Files in the cache folder survive a restart, and Android may delete them. Their names say nothing about the video.
+- **Reason, and whether it holds:** Playing and stepping come first. A small picture is a keyframe of the edit near its place, which needs no other frames. Only with fewer than 8 frames in each, or without a keyframe in the part, the frame itself is decoded, as a keyframe from elsewhere showed what was not there (bug 33). Files in the cache folder survive a restart, and Android may delete them. Their names say nothing about the video.
 - **Strongest alternative:** Make everything when a video opens. Gain: simpler code. Cost: minutes of work for long videos, most of it never seen.
 - **Verdict:** `keep`
 - **What happened:** Nothing changed.

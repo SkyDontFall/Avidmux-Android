@@ -407,7 +407,7 @@ private fun Editing(
     Column {
         // Two lines if they do not fit into one, as with long videos on narrow screens.
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
-            Text("${formatTime(timeline.startUs(frame))} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 6.dp), style = mono)
+            Text("${formatTime(draft.positionUs)} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 6.dp), style = mono)
             val key = timeline.isKeyframe(frame)
             val last = timeline.lastFrame.toString()
             Text(

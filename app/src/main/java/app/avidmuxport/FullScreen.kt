@@ -62,7 +62,7 @@ fun FullScreen(
             Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween) {
                     val style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
-                    Text("${formatTime(draft.timeline.startUs(draft.frame))} / ${formatTime(draft.timeline.durationUs)}", style = style)
+                    Text("${formatTime(draft.positionUs)} / ${formatTime(draft.timeline.durationUs)}", style = style)
                     Text(timelineZoom.hint ?: "Frame ${draft.frame}", style = style)
                 }
                 // The picture itself needs the room.

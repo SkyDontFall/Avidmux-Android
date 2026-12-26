@@ -28,6 +28,7 @@ import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -51,33 +52,59 @@ data class Slot(val startUs: Long, val endUs: Long, val picture: SourceFrame)
 
 /**
  * The small pictures for this part of a timeline. [usPerHeight] says how much time is as wide as the pictures are high.
- * They stay at their place when the view moves, and in their segment when others change.
+ * They stay at their place when the view moves, and in their segment when others change. Each shows a keyframe near its
+ * place. With only a few frames in each, these are shown exactly, and a picture begins and ends with its frames.
  */
 fun slots(timeline: Timeline, fromUs: Double, toUs: Double, usPerHeight: Double): List<Slot> = buildList {
     val last = timeline.segmentAt(timeline.frameAt(toUs.toLong()))
     for (i in timeline.segmentAt(timeline.frameAt(fromUs.toLong()))..last) {
         val segment = timeline.segments[i]
+        val frames = segment.frames
         val index = segment.source.index
         val wide = segment.source.info.displayAspect.coerceIn(0.5, 2.4) * usPerHeight
         val step = SMALLEST_SLOT_US shl log2(wide / SMALLEST_SLOT_US).roundToInt().coerceIn(0, 40)
-        val start = index.startUs(segment.frames.first)
-        val end = index.endUs(segment.frames.last)
+        val start = index.startUs(frames.first)
+        val end = index.endUs(frames.last)
         // From the source's clock to that of the edited video.
         val shift = timeline.startUsOf(i) - start
-        for (n in maxOf(start, fromUs.toLong() - shift) / step..minOf(end - 1, toUs.toLong() - shift) / step) {
-            val from = maxOf(start, n * step)
-            val to = minOf(end, (n + 1) * step)
-            add(Slot(from + shift, to + shift, SourceFrame(segment.source, index.keyframeNear((from + to) / 2))))
+        val seen = maxOf(start, fromUs.toLong() - shift)..minOf(end - 1, toUs.toLong() - shift)
+        if (seen.isEmpty()) continue
+        val frameUs = (end - start).toDouble() / frames.count()
+        if (step >= FEW_FRAMES * frameUs && index.hasKeyframeIn(frames)) {
+            for (n in seen.first / step..seen.last / step) {
+                val from = maxOf(start, n * step)
+                val to = minOf(end, (n + 1) * step)
+                add(Slot(from + shift, to + shift, SourceFrame(segment.source, index.keyframeNear((from + to) / 2, frames))))
+            }
+            continue
+        }
+        val few = 1 shl log2(wide / frameUs).roundToInt().coerceIn(0, 30)
+        for (n in index.frameAt(seen.first) / few..index.frameAt(seen.last) / few) {
+            val first = maxOf(frames.first, n * few)
+            val to = minOf(frames.last, n * few + few - 1)
+            val picture = SourceFrame(segment.source, (first + to) / 2)
+            val from = index.startUs(first)
+            val length = index.endUs(to) - from
+            // A frame that is shown for long has its picture several times.
+            val times = (length / wide).roundToLong().coerceAtLeast(1)
+            for (k in (seen.first - from).coerceAtLeast(0) * times / length..(seen.last - from).coerceAtMost(length - 1) * times / length)
+                add(Slot(from + length * k / times + shift, from + length * (k + 1) / times + shift, picture))
         }
     }
 }
 
 private const val SMALLEST_SLOT_US = 1000L
 
-private fun FrameIndex.keyframeNear(us: Long): Int {
-    val frame = frameAt(us)
+/** With at least this many frames in a small picture, a keyframe near them will do. Any other frame takes longer to decode. */
+private const val FEW_FRAMES = 8
+
+private fun FrameIndex.hasKeyframeIn(frames: IntRange) = isKeyframe(frames.first) || keyframeAfter(frames.first).let { it != null && it <= frames.last }
+
+/** Only one of these [frames], as others are not in the edit. */
+private fun FrameIndex.keyframeNear(us: Long, frames: IntRange): Int {
+    val frame = frameAt(us).coerceIn(frames)
     if (isKeyframe(frame)) return frame
-    return listOfNotNull(keyframeBefore(frame), keyframeAfter(frame)).minByOrNull { abs(startUs(it) - us) } ?: 0
+    return listOfNotNull(keyframeBefore(frame), keyframeAfter(frame)).filter { it in frames }.minByOrNull { abs(startUs(it) - us) } ?: frame
 }
 
 /**
@@ -105,7 +132,8 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
 
     // All of this is used on the one thread only.
     private val closed: MutableSet<AutoCloseable> = Collections.newSetFromMap(WeakHashMap())
-    private val decoders = LinkedHashMap<VideoSource, StillDecoder>(4, 0.75f, true)
+    /** For keyframes, or for any frame. */
+    private val decoders = LinkedHashMap<Pair<VideoSource, Boolean>, StillDecoder>(4, 0.75f, true)
     private val readers = LinkedHashMap<Heard, LoudnessReader>(4, 0.75f, true)
     private val shown = LinkedHashMap<SourceFrame, ImageBitmap>(64, 0.75f, true)
     private val blocks = LinkedHashMap<String, ShortArray>(64, 0.75f, true)
@@ -163,7 +191,7 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         executor.shutdown()
     }
 
-    private fun closeDecoders(which: (VideoSource) -> Boolean) = decoders.entries.removeAll { (file, d) -> which(file).also { if (it) d.close() } }
+    private fun closeDecoders(which: (VideoSource) -> Boolean) = decoders.entries.removeAll { (use, d) -> which(use.first).also { if (it) d.close() } }
     private fun closeReaders(which: (Heard) -> Boolean) = readers.entries.removeAll { (heard, r) -> which(heard).also { if (it) r.close() } }
 
     /** Runs [work], and does not try it for [what] again if that cannot be decoded. */
@@ -196,8 +224,10 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         val name = ArtCache.nameFor("picture $frame of ${keyOf(source) ?: return null}")
         val kept = cache.read(name)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         val picture = kept ?: run {
-            if (source !in decoders && decoders.size >= MAX_OPEN) decoders.remove(decoders.keys.first())!!.close()
-            val made = decoders.getOrPut(source) { StillDecoder(source, rough = true) }.render(frame, PICTURE_SIDE)
+            val rough = source.index.isKeyframe(frame)
+            val use = source to rough
+            if (use !in decoders && decoders.size >= MAX_OPEN) decoders.remove(decoders.keys.first())!!.close()
+            val made = decoders.getOrPut(use) { StillDecoder(source, rough) }.render(frame, PICTURE_SIDE)
             cache.write(name, ByteArrayOutputStream().also { made.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray())
             made
         }

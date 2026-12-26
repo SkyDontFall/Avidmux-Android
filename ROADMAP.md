@@ -159,7 +159,8 @@ replace it and the other way round without losing data.
   - They are made in the background and only for the part on screen, so that opening a video does not get slower. They go
     to the app's cache folder, with a size limit set in the brief.
   - The waveform shows the selected audio track after its shift and gain, as it will be exported.
-  - The small pictures come from keyframes near their place, so they are a guide only. The still picture stays the exact one.
+  - The small pictures come from keyframes near their place, so they are a guide only. Zoomed in to a few frames, they show
+    the frames themselves (bug 33). The still picture stays the exact one.
 - **Snapping:** while the user drags a marker or a segment, it snaps to cuts, markers, named markers and the current position when
   it comes near, with a short vibration. It can be turned off, and never moves anything that the user does not drag.
 - **Named markers:** the user sets any number of points with a name, and jumps to them in "Go to…". They stay with their frame when
@@ -180,7 +181,8 @@ replace it and the other way round without losing data.
     put the marker where the position line is, also when the two markers swap places.
   - The marked part goes from the start marker up to the end marker. The frame at the end marker is not part of it. Both
     markers at the same place mark nothing, and what needs a marked part is then switched off.
-  - On the last frame, "Set end" marks up to the end of the video, as that frame could not be marked otherwise.
+  - On the last frame, "Set end" marks up to the end of the video, as that frame could not be marked otherwise. After
+    playing to the end, the position line is at the end too (bug 34).
   - "Go to…", the "Marked" line, cut, copy, delete, "Keep only the marked part" and exports of the marked part follow the
     new rule. Projects saved before open with the same frames marked.
 - **Choose how much the app may see: all videos or only some.** Today the app can read only the files the user picks, one

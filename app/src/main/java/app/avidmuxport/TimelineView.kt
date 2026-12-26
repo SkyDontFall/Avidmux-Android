@@ -77,7 +77,7 @@ class TimelineZoom(timeline: Timeline) {
 
     /** The current frame stays in its place on screen. */
     private fun zoom(draft: Draft, factor: Double) {
-        view = view.zoomedBy(factor, draft.timeline.startUs(draft.frame).toDouble())
+        view = view.zoomedBy(factor, draft.positionUs.toDouble())
     }
 }
 
@@ -138,7 +138,7 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                 .systemGestureExclusion()
                 .semantics {
                     contentDescription = "Position"
-                    stateDescription = "Frame ${draft.frame}, ${formatTime(timeline.startUs(draft.frame))}"
+                    stateDescription = "Frame ${draft.frame}, ${formatTime(draft.positionUs)}"
                     progressBarRangeInfo = ProgressBarRangeInfo(draft.frame.toFloat(), 0f..timeline.lastFrame.toFloat())
                     setProgress { model.goTo(it.toInt()); true }
                 }
@@ -146,7 +146,14 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                     fun usPerPixel() = zoom.view.spanUs / (size.width - 2 * Inset.toPx())
                     fun timeAt(x: Float) = (zoom.view.startUs + (x - Inset.toPx()) * usPerPixel()).coerceIn(zoom.view.startUs, zoom.view.endUs)
                     fun placeOf(frame: Int) = Inset.toPx() + ((current.timeline.markerUs(frame) - zoom.view.startUs) / usPerPixel()).toFloat()
-                    fun seekTo(x: Float) = model.goTo(current.timeline.frameAt(timeAt(x).toLong()))
+                    
+                    /** In the second half of the last frame, to the end, as no frame starts there that would take the position. */
+                    fun seekTo(x: Float) {
+                        val us = timeAt(x).toLong()
+                        val last = current.timeline.lastFrame
+                        if (us > (current.timeline.startUs(last) + current.timeline.durationUs) / 2) model.goToEnd()
+                        else model.goTo(current.timeline.frameAt(us))
+                    }
 
                     /** The marker whose grip is here, or null. */
                     fun gripAt(at: Offset): Int? {
@@ -161,7 +168,8 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                         val down = awaitFirstDown()
                         down.consume()
                         touched = true
-                        val before = current.frame
+                        val before = current
+                        fun goBack() = if (before.atEnd) model.goToEnd() else model.goTo(before.frame)
                         val held = gripAt(down.position)
                         var doing = if (held == null) Doing.Seek else Doing.HoldGrip
                         // The other marker stays where it is. The finger rarely holds the grip exactly at the marker.
@@ -215,7 +223,7 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                                     } else {
                                         // The finger was not meant to move the current frame.
                                         val segment = current.timeline.segmentAt(current.frame)
-                                        model.goTo(before)
+                                        goBack()
                                         doing = Doing.MoveSegment
                                         dragged = Dragged(segment, current.timeline.framesOf(segment).first)
                                         screen.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -225,7 +233,7 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                                 }
                                 val fingers = event.changes.filter { it.pressed }
                                 if (fingers.size >= 2 && (doing == Doing.Seek || doing == Doing.Pinch)) {
-                                    if (doing == Doing.Seek) model.goTo(before)
+                                    if (doing == Doing.Seek) goBack()
                                     doing = Doing.Pinch
                                     val center = event.calculateCentroid(useCurrent = false)
                                     if (center != Offset.Unspecified) {
@@ -363,7 +371,7 @@ private fun DrawScope.drawTimeline(
         drawPath(Path().apply { moveTo(at, 0f); lineTo(at + top, top / 2); lineTo(at, top); close() }, colors.tertiary)
     }
 
-    val now = timeline.startUs(draft.frame)
+    val now = draft.positionUs
     if (x(now) in left - 1..left + width + 1) drawRoundRect(
         colors.onSurface, Offset(x(now) - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height), CornerRadius(2.dp.toPx()),
     )
@@ -450,7 +458,7 @@ private fun Overview(draft: Draft, zoom: TimelineZoom) {
             colors.outline, Offset(from, y - 1.dp.toPx()),
             Size((x(zoom.view.endUs) - from).coerceAtLeast(6.dp.toPx()), tall + 2.dp.toPx()), round,
         )
-        val now = x(draft.timeline.startUs(draft.frame).toDouble())
+        val now = x(draft.positionUs.toDouble())
         drawLine(colors.onSurface, Offset(now, y - 3.dp.toPx()), Offset(now, y + tall + 3.dp.toPx()), 2.dp.toPx())
     }
 }

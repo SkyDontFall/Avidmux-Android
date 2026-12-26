@@ -368,6 +368,28 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   asks before saving a JPEG picture and before an export whose result will differ.
 - **Test:** `LargeTextTest.questionsInLandscape`, which failed before the fix, and L25 of the landscape list
 
+### 33. Small pictures show a frame that is not there
+
+- **Status:** fixed. The user found it on 26 December 2026
+- **Requirement:** The small pictures help to find cuts by eye.
+- **Steps:** Open `flash.mp4`, mark frames 125 to 128 and choose "Keep only the marked part".
+- **Expected:** Four white pictures, as all four frames are white.
+- **Actual:** The second half is dark.
+- **Cause:** Every small picture was the nearest keyframe, however far away. Here it was one outside the edit. Now it is a keyframe of the edit only.
+  With fewer than 8 frames in each small picture, or without a keyframe in the part, the frame itself is shown, and pictures begin and end with their frames.
+- **Test:** `TimelineArtTest.zoomedInEveryFrameIsShown`
+
+### 34. The position line cannot reach the end
+
+- **Status:** fixed. The user found it on 26 December 2026
+- **Requirement:** The position line shows how far the video was played.
+- **Steps:** Play a very short edit to its end.
+- **Expected:** The line is at the end, and the time is that of the end.
+- **Actual:** Both stay at the start of the last frame, as if it had not been played.
+- **Cause:** The position was only a frame number, and the line was where that frame starts. Now it can also be behind the last frame, after playing and with
+  the finger. The last frame stays on screen. "Set end" marks up to the end, as before, and "Set start" marks from the start of the last frame.
+- **Test:** `DraftTest.thePositionCanBeBehindTheLastFrame`, `TimelineArtTest.theFingerReachesTheEnd`, `PlaybackTest.playsAcrossCutsAndFiles`
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

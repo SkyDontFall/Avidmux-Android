@@ -50,7 +50,8 @@ import java.util.Locale
  */
 @Composable
 fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?, onPart: (Crop) -> Unit) {
-    val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
+    // Playing shows the effects too, so the picture has the shape of the output.
+    val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame, state.output) } else state.pictureFrame
     val aspect = shown?.aspect?.toFloat()
     Box(
         modifier.background(Color.Black).clipToBounds()
@@ -70,10 +71,10 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             )
             if (!state.playing && picture != null) AdjustFrame(state, onPart)
         }
-        if (state.playing && state.output != null) Text(
-            "Playing shows the original, without effects", Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),
+        if (state.playing) state.playingNote?.let { note -> Text(
+            note, Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),
             Color.White, style = MaterialTheme.typography.bodySmall,
-        )
+        ) }
         // Black, as the player's view may still hold the last frame it played.
         if (!state.playing) state.pictureProblem?.let {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {

@@ -89,6 +89,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.core.ktx)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.effect)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
@@ -98,5 +99,4 @@ dependencies {
     testImplementation(libs.espresso)
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.ext.junit)
-    androidTestImplementation(libs.media3.effect)
 }

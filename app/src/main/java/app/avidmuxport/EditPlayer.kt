@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.Timeline
@@ -48,6 +49,9 @@ class EditPlayer(context: Context, private val listener: Listener) {
 
     private var timeline: Timeline? = null
     private var sound: PlayedSound? = null
+    private var effects: PlayingEffects? = null
+    /** Whether the player was ever given effects. Until then it plays as it always did. */
+    private var hadEffects = false
     private val pictures = DefaultMediaSourceFactory(context)
 
     val player: ExoPlayer = ExoPlayer.Builder(context, WithShortSounds(context)).build().apply {
@@ -91,8 +95,8 @@ class EditPlayer(context: Context, private val listener: Listener) {
         if (playing) playFrom(at)
     }
 
-    /** Gets ready to play this with the sound of [track], if any. Finds out early whether the phone can. */
-    fun show(timeline: Timeline, main: VideoSource, track: SoundTrack?) {
+    /** Gets ready to play this with the sound of [track], if any, and the effects for [output], if any. Finds out early whether the phone can. */
+    fun show(timeline: Timeline, main: VideoSource, track: SoundTrack?, output: OutputPicture? = null) {
         if (timeline.segments.any { it.source.info.isImages }) {
             // The player knows only videos.
             this.timeline = null
@@ -104,6 +108,9 @@ class EditPlayer(context: Context, private val listener: Listener) {
         val wanted = track?.let { PlayedSound(Edit(main, timeline.segments, ExportMode.Reencode, tracks = listOf(it)), it) }
         this.timeline = timeline
         sound = wanted
+        effects = output?.let { PlayingEffects(timeline, it) }
+        if (effects != null || hadEffects) player.setVideoEffects(effects?.list.orEmpty())
+        hadEffects = hadEffects || effects != null
         listener.onSoundProblem(null)
         load()
     }
@@ -166,6 +173,8 @@ class EditPlayer(context: Context, private val listener: Listener) {
         val at = startOf(t.segments[i]) + t.startUs(frame) - t.startUsOf(i)
         // Rounded down, as the player leaves out every frame that is due before this time.
         player.seekTo(i, at / 1000)
+        // The effects count from this place, in the time of the edit.
+        effects?.startUs = t.startUsOf(i) + at / 1000 * 1000 - startOf(t.segments[i])
         // Needed again after an error.
         player.prepare()
         player.play()

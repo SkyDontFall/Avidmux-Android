@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.res.AssetManager
-import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.RectF
@@ -127,15 +123,7 @@ class PlayingSpeedTest {
         val started = System.nanoTime()
         val (_, current) = withCurrent {
             scenario.onActivity { activity ->
-                // media3-effect is only in this test APK, so its shaders are among the resources of the test, not of the app. Media3
-                // asks for the application context, so that has to have them too.
-                val test = InstrumentationRegistry.getInstrumentation().context
-                val withShaders = object : ContextWrapper(activity) {
-                    override fun getResources(): Resources = test.resources
-                    override fun getAssets(): AssetManager = test.assets
-                    override fun getApplicationContext(): Context = this
-                }
-                for (s in on) players += ExoPlayer.Builder(withShaders).build().apply {
+                for (s in on) players += ExoPlayer.Builder(activity).build().apply {
                     if (effects.isNotEmpty()) setVideoEffects(effects)
                     trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
                     setVideoTextureView(s.view)

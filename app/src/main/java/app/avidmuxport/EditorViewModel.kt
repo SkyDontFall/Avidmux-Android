@@ -147,6 +147,10 @@ data class EditorState(
 
     /** The finished pictures of an edit with effects, or null. */
     val output: OutputPicture? get() = draft?.output(main!!.source)
+    /** What playing does not show of the effects, or null. The still picture shows all of them. */
+    val playingNote: String?
+        get() = output?.let { PlayingEffects.notShown(draft!!.timeline.segments, it) }?.takeIf { it.isNotEmpty() }
+            ?.let { "Playing does not show ${listOfNames(it, "and")}. The still picture does." }
 
     /** Those for a file of this kind. A JPEG cannot hold HDR. */
     fun outputFor(format: PictureFormat): OutputPicture? = if (format == PictureFormat.Jpeg) output.withoutHdr(main!!.source) else output
@@ -560,7 +564,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val heard = state.value.heardTrack
         _state.update { it.copy(history = history) }
         val now = history.present
-        if (now.timeline != before?.timeline || state.value.heardTrack != heard) playNew()
+        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || state.value.heardTrack != heard) playNew()
         if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
             wantedFrame.trySend(state.value.wantedPicture!!)
@@ -568,7 +572,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Hands the edit to the player as it is now. */
-    private fun playNew() = state.value.run { editPlayer.show(draft!!.timeline, main!!.source, heardTrack) }
+    private fun playNew() = state.value.run { editPlayer.show(draft!!.timeline, main!!.source, heardTrack, output) }
 
     /** Changes the timeline, the sound or the named markers. [operation] returns null if it is not possible. */
     private fun edit(operation: (Draft) -> Draft?): Boolean {

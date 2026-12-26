@@ -184,7 +184,7 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         if (info.interlaced && !now.deinterlaced) Warning("The file says that this video is interlaced. Deinterlace it if you see fine lines where something moves.")
 
         if (!now.isNone) TextButton({ change { Effects.NONE } }) { Text("Remove these effects") }
-        Small("The still picture shows effects exactly. Playing shows the original for now, but at the new speed. Backwards, the first picture stays until the part ends.")
+        Small("The still picture shows effects exactly. Playing shows them too, apart from what it says. Backwards, the first picture stays until the part ends.")
     }
     asking?.let { Question(it, model, { model.changeSpeed(frames, only, it, keepsPitch = segment.speed.keepsPitch) }) { asking = null } }
 }

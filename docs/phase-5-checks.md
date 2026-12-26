@@ -18,6 +18,25 @@ energy numbers mean nothing. Crop, turn, zoom and fade were on. The other test p
 **The choice:** the engine does not show 1080p with 30 pictures per second and at most 2 % left out on this phone, so by the rule of the brief
 it is not chosen, whatever the other phone shows. Playing uses ExoPlayer's effects where they can show the effect.
 
+**Size:** the release APK grows from 30,794,132 to 30,882,430 bytes (86 KB) with `media3-effect` and the code that uses it.
+
+**Playing shows the same picture as the still picture.** (P) `PlayingEffectsTest`, 26 December 2026, on the third test phone: the edit
+plays for 1.5 s into a view of the output's size and pauses, and the view's picture is compared with the still picture of the frames
+around it. At least 25 dB is needed; a wrong place or shape gave 4 to 8 dB.
+
+| Effects | Nearest still picture |
+|---|---|
+| Turned, mirrored and cropped | 30.1 dB |
+| Cut to a square | 31.5 dB |
+| With borders | 30.0 dB |
+| Zoomed | 33.4 dB |
+| Straightened | 32.3 dB |
+| Fading to white | 32.8 dB |
+| Two segments, from the middle of the first | 32.1 dB |
+
+The desktop test `PlayingEffectsTest` checks the same places by numbers. Playing does not show a border color other than black,
+blurred borders, deinterlacing and the normal colors of HDR; it says so above the picture.
+
 ## Bug 35, repaired
 
 (P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,

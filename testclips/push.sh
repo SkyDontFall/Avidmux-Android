@@ -13,4 +13,5 @@ DIR=/sdcard/Android/data/app.avidmuxport.engine.test/files/clips
 DIR=/sdcard/Android/data/app.reelseam.check/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
 "${ADB:-adb}" push --sync "$OUT/h264_bf.mp4" "$OUT/insert.mp4" "$OUT/noaudio.mp4" "$OUT/size_3840x2160.mp4" \
-    "$OUT/mpeg2_closed.mkv" "$OUT/xvid.avi" "$OUT/hdr10.mkv" "$OUT/sounds/surround.mkv" "$OUT/sounds/beep.mp3" "$DIR/" | tail -1
+    "$OUT/mpeg2_closed.mkv" "$OUT/xvid.avi" "$OUT/hdr10.mkv" "$OUT/sounds/surround.mkv" "$OUT/sounds/beep.mp3" "$OUT/size_hlg_1920x1080.mp4" \
+    "$OUT/encoders/moving.mp4" "$DIR/" | tail -1

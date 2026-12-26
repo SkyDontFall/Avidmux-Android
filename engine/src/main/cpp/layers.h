@@ -32,6 +32,12 @@ public:
     /** Reads the picture file and fits it to its place in an output of this size. */
     static Layer picture(const Effects::Picture& p, Size output, const Colors& colors);
     static Layer drawing(const Effects::Drawing& d, Size output, const Colors& colors);
+    /**
+     * One color with a share of each pixel, as libass gives text: rows of stride bytes from 0 to 255, at any place in the output, and
+     * opacity from 0 to 255 for all of it. What lies outside the output is left out.
+     */
+    static Layer shares(int left, int top, int width, int height, const uint8_t* alpha, int stride, int opacity, uint32_t rgb, Size output,
+                        const Colors& colors);
 
     /** How much of each pixel it covers, from 0 to COVERED: distance from the middle of a pixel to the line, for those who check it. */
     static int coverOf(double distance, double thickness);

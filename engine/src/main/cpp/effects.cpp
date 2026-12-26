@@ -78,6 +78,24 @@ Effects Effects::parse(const std::string& text) {
             d.kind = static_cast<Drawing::Kind>(kind);
             e.drawings.push_back(std::move(d));
         }
+        else if (name == "text") {
+            Text t;
+            int edge = -1;
+            in >> t.align >> t.x >> t.y >> t.size >> t.color >> edge >> t.span.from >> t.span.to;
+            if (in.fail()) throw Error("This text cannot be read: " + line);
+            // Backslashes and line breaks come as \\ and \n, so that the text fits in one line.
+            const std::string written = rest(in);
+            for (size_t i = 0; i < written.size(); i++)
+                if (written[i] != '\\' || i + 1 == written.size()) t.text += written[i];
+                else t.text += written[++i] == 'n' ? '\n' : written[i];
+            if (t.text.empty() || t.align < 1 || t.align > 9 || t.size < 1 || t.size > 1000 || edge < 0 || edge > 2)
+                throw Error("This text cannot be read: " + line);
+            t.edge = static_cast<Text::Edge>(edge);
+            e.texts.push_back(std::move(t));
+        } else if (name == "subtitles") in >> e.subtitles.size >> e.subtitles.track;
+        else if (name == "subtitlefile") {
+            if (!(in >> e.subtitles.size) || (e.subtitles.file = rest(in)).empty()) throw Error("These subtitles cannot be read: " + line);
+        }
         else throw Error("This effect is not known: " + name);
         if (in.fail()) throw Error("This effect cannot be read: " + line);
     }

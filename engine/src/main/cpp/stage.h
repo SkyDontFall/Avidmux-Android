@@ -68,6 +68,8 @@ class Layer;
  * fitting are calculated once, not step by step.
  * Not thread-safe.
  */
+class TextLayer;
+
 class Stage {
 public:
     /** The decoder has to be the source's. Both must stay as long as this. */
@@ -103,6 +105,7 @@ private:
     std::unique_ptr<PictureFilter> denoiser_, sharpener_;
     std::unique_ptr<ColorChange> look_;
     std::vector<Layer> layers_;
+    std::unique_ptr<TextLayer> text_;
     std::unique_ptr<ToneMapper> tones_;  // for an HDR video in a normal output
     struct Lines {
         Weights across[2], down[2];  // for brightness and for color

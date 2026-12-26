@@ -71,6 +71,28 @@ struct Effects {
     };
     std::vector<Drawing> drawings;
 
+    /** Text that libass draws with the app's font: a title, a caption or a few words. */
+    struct Text {
+        std::string text;          // may have line breaks
+        double x = 0.5, y = 0.9;   // the point that align names, in shares of the output
+        int align = 2;             // as on a phone's keys: 1 is the lower left corner, 5 the middle, 9 the upper right corner
+        int size = 60;             // the height of a line, in thousandths of the height of the output
+        uint32_t color = 0xFFFFFF; // RGB
+        enum class Edge { None, Outline, Box } edge = Edge::Outline;
+        Span span;
+        bool operator==(const Text&) const = default;
+    };
+    std::vector<Text> texts;
+
+    /** Subtitles drawn into the picture: a text track of the source, or a file of its own. size is percent of what they say. */
+    struct Burned {
+        int track = -1;
+        std::string file;
+        int size = 100;
+        bool on() const { return track >= 0 || !file.empty(); }
+        bool operator==(const Burned&) const = default;
+    } subtitles;
+
     /** Straightens the picture: clockwise around its middle, in tenths of a degree. What lies outside of it then is a border. */
     int tilt = 0;
 

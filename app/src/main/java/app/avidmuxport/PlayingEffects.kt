@@ -66,6 +66,8 @@ class PlayingEffects(private val timeline: Timeline, private val output: OutputP
             if (effects.any { it.sharpen > 0 }) add("sharpening")
             if (effects.any { it.pictures.isNotEmpty() }) add("pictures on top")
             if (effects.any { it.drawings.isNotEmpty() }) add("drawings")
+            if (effects.any { it.titles.isNotEmpty() }) add("text")
+            if (effects.any { it.subtitles != null }) add("subtitles in the picture")
             if (segments.any { it.source.info.isHdr } && !output.isHdr) add("normal colors of HDR video")
         }
     }

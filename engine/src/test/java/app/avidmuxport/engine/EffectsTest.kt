@@ -102,6 +102,29 @@ class EffectsTest {
         assertEquals(0.2 * 1920 / 1080 / 2.0, e.pictures[0].heightIn(PictureSize(1920, 1080)), 1e-12)
     }
 
+    @Test
+    fun textAndSubtitlesReachTheEngine() {
+        val srt = EffectFile("0123456789abcdef0123456789abcdef.srt", "film.srt")
+        val e = Effects(
+            titles = listOf(Title("Line one\\\r\nC:\\x", 0.25, 0.75, 1, 90, 0xFDD835, TitleEdge.Box, Span(500_000, null)), Title("Hi")),
+            subtitles = Burn(file = srt, size = 150),
+        )
+        assertEquals(
+            listOf("text 1 0.25 0.75 90 ${0xFDD835} 2 500000 -1 Line one\\\\\\nC:\\\\x", "text 2 0.5 0.9 60 ${Fade.WHITE} 1 -1 -1 Hi", "subtitlefile 150 ${srt.file.path}"),
+            e.toNative().lines(),
+        )
+        assertEquals("subtitles 100 2", Effects(subtitles = Burn(track = 2)).toNative())
+        assertEquals(listOf("text", "subtitles in the picture"), e.names)
+        assertEquals(e, Effects.fromJson(e.toJson()))
+        val track = Effects(subtitles = Burn(track = 1, size = 50))
+        assertEquals(track, Effects.fromJson(track.toJson()))
+        assertThrows(IllegalArgumentException::class.java) { Title(" ") }
+        assertThrows(IllegalArgumentException::class.java) { Title("x", align = 0) }
+        assertThrows(IllegalArgumentException::class.java) { Burn() }
+        assertThrows(IllegalArgumentException::class.java) { Burn(track = 0, file = srt) }
+        assertThrows(IllegalArgumentException::class.java) { Burn(track = 0, size = 10) }
+    }
+
     /** The colors as one matrix, for playing: what C++ calculates for each sample, before it keeps them within 0 and 1. */
     @Test
     fun colorsAsOneMatrix() {

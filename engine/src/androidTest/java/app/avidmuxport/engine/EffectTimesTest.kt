@@ -40,6 +40,7 @@ class EffectTimesTest {
     @Test
     fun timeOfEachEffect() {
         val (lut, logo) = files()
+        TextFont.from(context)
         val lines = mutableListOf<String>()
         for (name in listOf("size_1920x1080.mp4", "size_hlg_1920x1080.mp4")) Clips.open(name).use { video ->
             val size = video.info.seenSize
@@ -56,6 +57,7 @@ class EffectTimesTest {
                 "hidden area, filled" to Effects(hidden = listOf(Area(0.3, 0.3, 0.4, 0.4, Hiding.Fill))),
                 "picture on top" to Effects(pictures = listOf(Overlay(logo, 16.0 / 9, 0.6, 0.1, 0.3))),
                 "drawings" to Effects(drawings = listOf(Drawing(Figure.Arrow, listOf(Point(0.1, 0.1), Point(0.6, 0.5)), thickness = 16), Drawing(Figure.Oval, listOf(Point(0.2, 0.2), Point(0.8, 0.9))))),
+                "text" to TEXT_LOOK,
             )
             val first = 20
             val frames = first until first + 15
@@ -79,6 +81,6 @@ class EffectTimesTest {
         lines.forEach { Log.i("EffectTimes", it) }
         File(context.filesDir, "results").apply { mkdirs() }.resolve("effect_times.txt").writeText(lines.joinToString("\n", postfix = "\n"))
         assertNotEquals(0, lines.size)
-        assertEquals(22, lines.size)
+        assertEquals(24, lines.size)
     }
 }

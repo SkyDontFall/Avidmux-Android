@@ -4,18 +4,23 @@ package app.avidmuxport
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Area
+import app.avidmuxport.engine.Burn
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
@@ -33,10 +39,13 @@ import app.avidmuxport.engine.Grade
 import app.avidmuxport.engine.Hiding
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Span
+import app.avidmuxport.engine.Title
+import app.avidmuxport.engine.TitleEdge
+import app.avidmuxport.engine.subtitles
 import kotlin.math.roundToInt
 
 /**
- * Colors, LUT, sharpen, denoise, hidden areas, pictures on top and drawings (Part F). Changes go to the [frames] of [reach]; what is
+ * Colors, LUT, sharpen, denoise, hidden areas, pictures on top, drawings, text and subtitles in the picture (Part F). Changes go to the [frames] of [reach]; what is
  * shown is that of [segment].
  */
 @Composable
@@ -103,7 +112,85 @@ fun GradeSettings(draft: Draft, model: EditorViewModel, segment: Segment, frames
         SpanSetting(drawing.span, hereUs) { s -> set { it.copy(span = s) } }
     }
     TextButton({ model.adjust(Adjusting(Adjust.Draw, reach)) }) { Text("Draw…") }
+
+    TextSettings(segment, ::change, hereUs, model, frames, only)
 }
+
+/** Texts and subtitles in the picture (F5). */
+@Composable
+private fun TextSettings(segment: Segment, change: ((Effects) -> Effects) -> Unit, hereUs: Long?, model: EditorViewModel, frames: IntRange, only: Footage?) {
+    val now = segment.effects
+    // The text that is being written: the number of the one that changes, or -1 for a new one.
+    var writing by rememberSaveable { mutableStateOf<Int?>(null) }
+    Heading("Text")
+    now.titles.forEachIndexed { i, title ->
+        fun set(how: (Title) -> Title) = change { e -> e.copy(titles = e.titles.mapIndexed { j, t -> if (j == i) how(t) else t }) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Text(title.text.lineSequence().first(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            TextButton({ writing = i }) { Text("Change") }
+            IconAction(R.drawable.ic_close, "Remove text ${i + 1}") { change { e -> e.copy(titles = e.titles.filterIndexed { j, _ -> j != i }) } }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Picker(PLACES.getValue(title.align), PLACES.keys.toList(), PLACES::getValue) { a -> set { it.placedAt(a) } }
+            Picker(textSizeName(title.size), TEXT_SIZES, ::textSizeName) { v -> set { it.copy(size = v) } }
+            Picker(DRAW_COLORS[title.color] ?: "Color", DRAW_COLORS.keys.toList(), DRAW_COLORS::getValue) { c -> set { it.copy(color = c) } }
+            Picker(title.edge.label, TitleEdge.entries, { it.label }) { edge -> set { it.copy(edge = edge) } }
+        }
+        SpanSetting(title.span, hereUs) { s -> set { it.copy(span = s) } }
+    }
+    if (now.titles.size < Effects.MOST_ITEMS) TextButton({ writing = -1 }) { Text("Add text…") }
+    writing?.let { i ->
+        TextDialog(now.titles.getOrNull(i)?.text ?: "", { writing = null }) { text ->
+            writing = null
+            change { e -> if (i in e.titles.indices) e.copy(titles = e.titles.mapIndexed { j, t -> if (j == i) t.copy(text = text) else t }) else e.copy(titles = e.titles + Title(text)) }
+        }
+    }
+
+    Heading("Subtitles in the picture")
+    val burnFile = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let { model.burnSubtitleFile(it, frames, only, now.subtitles?.size ?: 100) } }
+    val tracks = segment.source.info.subtitles
+    val burn = now.subtitles
+    // -2: none, -1: a file, else the number of a text track of the video.
+    val choices = listOf(-2) + tracks.indices + listOf(-1)
+    fun choiceName(c: Int) = when {
+        c == -2 -> "None"
+        c == -1 -> burn?.file?.label ?: "From a file…"
+        else -> "Track ${c + 1}" + tracks[c].run { listOf(language, name).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" } }
+    }
+    Setting("Subtitles") {
+        Picker(choiceName(burn?.let { if (it.file != null) -1 else it.track } ?: -2), choices, ::choiceName) { c ->
+            when (c) {
+                -2 -> change { it.copy(subtitles = null) }
+                -1 -> burnFile.launch(arrayOf("*/*"))
+                else -> change { it.copy(subtitles = Burn(track = c, size = it.subtitles?.size ?: 100)) }
+            }
+        }
+    }
+    if (burn != null) Setting("Size") { Picker("${burn.size} %", SUBTITLE_SIZES, { "$it %" }) { v -> change { it.copy(subtitles = it.subtitles?.copy(size = v)) } } }
+    if (burn?.file != null) Small("The times in the file count from the start of the video, as for subtitles that an export keeps.")
+}
+
+/** A text to write: line breaks stay. */
+@Composable
+private fun TextDialog(start: String, onDismiss: () -> Unit, onDone: (String) -> Unit) = TypingDialog(onDismiss) { tight ->
+    var text by rememberSaveable { mutableStateOf(start) }
+    val fine = text.isNotBlank() && text.length <= Title.MOST_CHARACTERS
+    Column(Modifier.padding(horizontal = 24.dp, vertical = if (tight) 8.dp else 24.dp)) {
+        if (!tight) Text(if (start.isEmpty()) "Add text" else "Change the text", Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Text") }, minLines = 2, maxLines = if (tight) 2 else 6, isError = text.length > Title.MOST_CHARACTERS)
+        Row(Modifier.align(Alignment.End).padding(top = if (tight) 4.dp else 16.dp)) {
+            TextButton(onDismiss) { Text("Cancel") }
+            TextButton({ onDone(text.trimEnd()) }, enabled = fine) { Text("Done") }
+        }
+    }
+}
+
+/** At the place that [align] names, near the edge of the picture. */
+internal fun Title.placedAt(align: Int) = copy(
+    align = align,
+    x = when (align % 3) { 1 -> 0.05; 2 -> 0.5; else -> 0.95 },
+    y = when ((align - 1) / 3) { 0 -> 0.92; 1 -> 0.5; else -> 0.08 },
+)
 
 /** What the panel shows while the user places a hidden area or a picture, or draws. */
 @Composable
@@ -185,4 +272,16 @@ private fun thicknessName(t: Int) = when (t) {
     32 -> "Very thick"
     else -> "$t"
 }
+private val PLACES = linkedMapOf(
+    7 to "Top left", 8 to "Top", 9 to "Top right", 4 to "Left", 5 to "Middle", 6 to "Right", 1 to "Bottom left", 2 to "Bottom", 3 to "Bottom right",
+)
+private val TEXT_SIZES = listOf(40, 60, 90, 140)
+private fun textSizeName(size: Int) = when (size) {
+    40 -> "Small"
+    60 -> "Medium"
+    90 -> "Large"
+    140 -> "Very large"
+    else -> "$size"
+}
+private val SUBTITLE_SIZES = listOf(50, 75, 100, 150, 200)
 private val DRAW_COLORS = linkedMapOf(Fade.WHITE to "White", Fade.BLACK to "Black", 0xE53935 to "Red", 0xFDD835 to "Yellow", 0x43A047 to "Green", 0x1E88E5 to "Blue")

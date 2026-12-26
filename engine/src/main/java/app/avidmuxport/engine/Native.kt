@@ -36,6 +36,8 @@ internal object Native {
     external fun lutProblem(path: String): String
     /** Width and height of a picture file, upright; throws if it cannot be used. */
     external fun pictureSize(path: String): IntArray
+    /** The font that all text is drawn with: the bytes of a TrueType or OpenType file. */
+    external fun useFont(data: ByteArray)
 
     external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
     external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray

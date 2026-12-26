@@ -12,6 +12,7 @@
 #include "layers.h"
 #include "looks.h"
 #include "output.h"
+#include "text.h"
 
 extern "C" {
 #include <libavfilter/avfilter.h>
@@ -335,6 +336,7 @@ Stage::Stage(const Source& source, FrameDecoder& decoder, const Effects& effects
     if (effects.look.on()) look_ = std::make_unique<ColorChange>(effects.look, colors);
     for (const auto& p : effects.pictures) layers_.push_back(Layer::picture(p, size, colors));
     for (const auto& d : effects.drawings) layers_.push_back(Layer::drawing(d, size, colors));
+    if (!effects.texts.empty() || effects.subtitles.on()) text_ = std::make_unique<TextLayer>(effects, source, size, colors);
 }
 
 Stage::~Stage() = default;
@@ -362,6 +364,10 @@ FramePtr Stage::get(int n) {
             if (!drawn) f = own(std::move(f)), drawn = true;
             layer.put(f.get());
         }
+    if (text_) {
+        if (!drawn) f = own(std::move(f));
+        text_->put(f.get(), time, av_rescale_q(source_.frame(n).pts, source_.video()->time_base, NANO));
+    }
     f = faded(std::move(f), time);
     f->colorspace = colors_.matrix;
     f->color_range = colors_.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;

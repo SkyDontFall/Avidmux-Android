@@ -33,9 +33,20 @@ int AndroidBitmap_lockPixels(JNIEnv* env, jobject bitmap, void** pixels) {
     return 0;
 }
 
+/** As colors of Java, ARGB: Robolectric reads a buffer of RGBA bytes as numbers, which swaps red and blue. */
 int AndroidBitmap_unlockPixels(JNIEnv* env, jobject bitmap) {
-    jobject buffer = env->NewDirectByteBuffer(pixelsOf.data(), jlong(pixelsOf.size()));
-    env->CallVoidMethod(bitmap, env->GetMethodID(env->GetObjectClass(bitmap), "copyPixelsFromBuffer", "(Ljava/nio/Buffer;)V"), buffer);
+    AndroidBitmapInfo info;
+    AndroidBitmap_getInfo(env, bitmap, &info);
+    std::vector<jint> colors(size_t(info.width) * info.height);
+    for (size_t i = 0; i < colors.size(); i++) {
+        const uint8_t* p = &pixelsOf[4 * i];
+        colors[i] = jint(uint32_t(p[3]) << 24 | uint32_t(p[0]) << 16 | uint32_t(p[1]) << 8 | p[2]);
+    }
+    jintArray array = env->NewIntArray(jsize(colors.size()));
+    env->SetIntArrayRegion(array, 0, jsize(colors.size()), colors.data());
+    env->CallVoidMethod(bitmap, env->GetMethodID(env->GetObjectClass(bitmap), "setPixels", "([IIIIIII)V"), array, 0, jint(info.width), 0, 0,
+                        jint(info.width), jint(info.height));
+    env->DeleteLocalRef(array);
     return env->ExceptionCheck() ? -1 : 0;
 }
 

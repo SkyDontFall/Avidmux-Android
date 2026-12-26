@@ -2,6 +2,7 @@
 package app.avidmuxport
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,11 +14,18 @@ import app.avidmuxport.engine.Crop
 import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
+import app.avidmuxport.engine.Finish
+import app.avidmuxport.engine.OutputPicture
+import app.avidmuxport.engine.TEXT_LOOK
+import app.avidmuxport.engine.TEXT_LOOK_CLIP
+import app.avidmuxport.engine.TEXT_LOOK_FRAME
 import app.avidmuxport.engine.PictureSize
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.seenSize
+import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -73,6 +81,27 @@ class EffectsTest : ScreenTest() {
         assertTrue("$half in the middle", half > 0.3 * difference(black, before) && half < 0.7 * difference(black, before))
         model.goTo(40)
         assertEquals("where the fade begins", 0.0, difference(black, still()), 0.0)
+    }
+
+    /**
+     * Text looks as on the phone: the same as text_look.png, which this test wrote once and TextLookTest on the phone compares
+     * with too. Without that file, this writes it and fails.
+     */
+    @Test
+    fun textLooksTheSameEverywhere() {
+        open(TEXT_LOOK_CLIP)
+        val source = state.main!!.source as VideoSource
+        val made = StillDecoder(source).use { it.render(TEXT_LOOK_FRAME, finish = Finish(TEXT_LOOK, OutputPicture(source, source.info.seenSize))) }
+        val file = File("../engine/src/androidTest/assets/text_look.png")
+        if (!file.exists()) {
+            file.parentFile!!.mkdirs()
+            file.outputStream().use { made.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            throw AssertionError("${file.canonicalPath} was written. Look at it, and run the test again.")
+        }
+        val wanted = BitmapFactory.decodeFile(file.path)
+        val plain = StillDecoder(source).use { it.render(TEXT_LOOK_FRAME, finish = Finish(Effects.NONE, OutputPicture(source, source.info.seenSize))) }
+        assertTrue("the text changes enough of the picture", difference(plain, made) > 3)
+        assertTrue("not as in text_look.png: ${difference(made, wanted)}", difference(made, wanted) < 0.5)
     }
 
     /** Fast and slow parts: the right frames at their times, and as long as the timeline says. Without a chosen rate, the fast part gives some up. */

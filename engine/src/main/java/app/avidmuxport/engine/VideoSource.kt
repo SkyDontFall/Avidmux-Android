@@ -147,7 +147,7 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
         // Should this fail, the next call has to try again.
         finishing = null
         if (finish == null) Native.finishFrames(handle, 0, "", 0, 0, 0)
-        else finish.output.run { Native.finishFrames(handle, (main as VideoSource).handle, finish.effects.toNative(), size.width, size.height, conversion.ordinal) }
+        else finish.output.run { Native.finishFrames(handle, (main as VideoSource).handle, finish.effects.also(TextFont::giveFor).toNative(), size.width, size.height, conversion.ordinal) }
         finishing = finish
     }
 

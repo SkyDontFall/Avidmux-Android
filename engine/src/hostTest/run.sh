@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the engine core for the desktop and checks it against the test clips.
-# Needs g++, pkg-config and FFmpeg development files. MediaCodec parts cannot run here.
+# Needs g++, pkg-config and the development files of FFmpeg and libass. MediaCodec parts cannot run here.
 # Usage: run.sh <test> [clip-name-filter]     e.g. run.sh index_test ts
 #        run.sh library     builds the engine for the app's desktop tests (app/src/test); needs a JDK
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 CPP=../main/cpp; OUT="${OUT:-/tmp/avidmux-host}"; mkdir -p "$OUT"
 FLAGS="-std=c++20 -O2 -Wall -Wextra -Wno-deprecated-declarations -I$CPP -Icpp $(pkg-config --cflags libavformat libavcodec libavfilter libswscale libswresample libavutil)"
-LIBS="$(pkg-config --libs libavformat libavcodec libavfilter libswscale libswresample libavutil)"
+LIBS="$(pkg-config --libs libavformat libavcodec libavfilter libswscale libswresample libavutil) -lass"  # the header of libass is in the usual folder
 if [[ "$1" == library ]]; then
   LIBRARY=../../../app/src/test/jniLibs; mkdir -p $LIBRARY
   JDK="$(cygpath -u "$JAVA_HOME" 2>/dev/null || echo "$JAVA_HOME")"

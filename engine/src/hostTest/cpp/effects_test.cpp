@@ -13,8 +13,10 @@
 #include "looks.h"
 #include "reencode.h"
 #include "stage.h"
+#include "text.h"
 
 extern "C" {
+#include <ass/ass.h>
 #include <libavutil/csp.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
@@ -625,6 +627,153 @@ void testLooks(const std::shared_ptr<Source>& s, const std::string& tmp) {
     }
 }
 
+/** Where the samples of the luma differ, as left, top, right and bottom; all -1 if nowhere. */
+std::array<int, 4> changed(const AVFrame* a, const AVFrame* b) {
+    std::array<int, 4> box{-1, -1, -1, -1};
+    for (int y = 0; y < a->height; y++)
+        for (int x = 0; x < a->width; x++)
+            if (sample(a, 0, x, y) != sample(b, 0, x, y)) {
+                if (box[0] < 0) box = {x, y, x, y};
+                box = {std::min(box[0], x), std::min(box[1], y), std::max(box[2], x), std::max(box[3], y)};
+            }
+    return box;
+}
+
+/** Text and subtitles: the samples are those of libass's shares, blended as the formula says, in their place and time. */
+void testText(const std::shared_ptr<Source>& s, const std::string& tmp) {
+    const Colors colors = Colors::of(*s);
+    const int n = s->frameCount(), middle = n / 2;
+    const Size seen = seenSize(*s);
+    FrameDecoder decoder(*s);
+    const auto make = [&](const Effects& e, int frame) { return Stage(*s, decoder, e, seen, colors).get(frame); };
+    const auto timeOf = [&](int frame) { return av_rescale_q(s->frame(frame).pts - s->frame(0).pts, s->video()->time_base, {1, 1000000}); };
+    const FramePtr base = make({}, middle);
+    const int most = colors.deep ? 1023 : 255;
+
+    // The samples: libass's own pictures, blended one after the other with each pixel's share and the mean share for the colors.
+    Effects::Text t;
+    t.text = "Ag {x} \\N 12", t.x = 0.5, t.y = 0.6, t.align = 5, t.size = 120, t.color = 0xFFC000, t.edge = Effects::Text::Edge::Outline;
+    t.span = {timeOf(middle - 1), timeOf(middle + 1)};
+    Effects e;
+    e.texts = {t};
+    const FramePtr f = make(e, middle);
+    {
+        ASS_Library* lib = ass_library_init();
+        ass_set_message_cb(lib, [](int, const char*, va_list, void*) {}, nullptr);
+        std::ifstream in("../main/assets/fonts/NotoSans-Regular.ttf", std::ios::binary);
+        const std::string font((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        ass_add_font(lib, "Noto Sans", font.data(), int(font.size()));
+        ASS_Renderer* r = ass_renderer_init(lib);
+        ass_set_frame_size(r, seen.width, seen.height), ass_set_storage_size(r, seen.width, seen.height);
+        ass_set_fonts(r, nullptr, "Noto Sans", ASS_FONTPROVIDER_NONE, nullptr, 0);
+        std::string script = textScript({&t}, seen);
+        ASS_Track* track = ass_read_memory(lib, script.data(), script.size(), nullptr);
+        std::vector<std::vector<int>> planes(3);
+        for (int p = 0; p < 3; p++)
+            for (int y = 0; y < heightOf(base.get(), p); y++)
+                for (int x = 0; x < widthOf(base.get(), p); x++) planes[p].push_back(sample(base.get(), p, x, y));
+        int images = 0;
+        for (const ASS_Image* i = ass_render_frame(r, track, 0, nullptr); i; i = i->next, images++) {
+            const auto color = colors.samplesOf(i->color >> 8);
+            const int opacity = 255 - int(i->color & 0xFF);
+            const auto share = [&](int x, int y) {
+                x -= i->dst_x, y -= i->dst_y;
+                if (x < 0 || y < 0 || x >= i->w || y >= i->h) return 0;
+                return int(std::lround(i->bitmap[y * i->stride + x] * opacity / (255. * 255.) * Layer::COVERED));
+            };
+            const auto blend = [&](int& v, int c, int cover) { v = v + (((c - v) * cover + Layer::COVERED / 2) >> Layer::BITS); };
+            for (int y = 0; y < seen.height; y++)
+                for (int x = 0; x < seen.width; x++) blend(planes[0][size_t(y) * seen.width + x], color[0], share(x, y));
+            for (int p = 1; p < 3; p++)
+                for (int y = 0; y < seen.height / 2; y++)
+                    for (int x = 0; x < seen.width / 2; x++)
+                        blend(planes[p][size_t(y) * (seen.width / 2) + x], color[p],
+                              (share(2 * x, 2 * y) + share(2 * x + 1, 2 * y) + share(2 * x, 2 * y + 1) + share(2 * x + 1, 2 * y + 1) + 2) / 4);
+        }
+        ass_free_track(track), ass_renderer_done(r), ass_library_done(lib);
+        if (images < 2) throw Failure("libass drew no text with an outline");
+        expect(compare(f.get(), 0, [&](int p, int x, int y) { return std::clamp(planes[p][size_t(y) * widthOf(f.get(), p) + x], 0, most); }), "text");
+    }
+    if (f->format != base->format) throw Failure("text changes the depth");
+    // Its middle is where it should be; it is seen only in its time.
+    const auto box = changed(f.get(), base.get());
+    if (std::abs((box[0] + box[2]) / 2 - seen.width / 2) > seen.width / 50 || std::abs((box[1] + box[3]) / 2 - int(0.6 * seen.height)) > seen.height / 25)
+        throw Failure("the text is not in its place");
+    if (changed(make(e, middle + 2).get(), make({}, middle + 2).get())[0] >= 0) throw Failure("the text is seen after its time");
+    // Braces and backslashes are text: without them, it is narrower.
+    e.texts[0].text = "Ag x N 12";
+    if (const auto plain = changed(make(e, middle).get(), base.get()); plain[2] - plain[0] >= box[2] - box[0]) throw Failure("braces or backslashes in text do something");
+    // A corner: the lower left one stands at its point, and twice the size is twice as high.
+    e.texts[0].text = "Hello", e.texts[0].align = 1, e.texts[0].x = 0.1, e.texts[0].y = 0.9, e.texts[0].size = 60, e.texts[0].edge = Effects::Text::Edge::None;
+    const auto corner = changed(make(e, middle).get(), base.get());
+    e.texts[0].size = 120;
+    const auto large = changed(make(e, middle).get(), base.get());
+    if (std::abs(corner[0] - int(0.1 * seen.width)) > seen.height / 50 || corner[3] > int(0.9 * seen.height) || corner[3] < int(0.85 * seen.height))
+        throw Failure("text at a corner is not in its place");
+    const double ratio = double(large[3] - large[1]) / (corner[3] - corner[1]);
+    if (ratio < 1.8 || ratio > 2.2) throw Failure("text of twice the size is " + std::to_string(ratio) + " times as high");
+    // A box behind the text covers more.
+    e.texts[0].edge = Effects::Text::Edge::Box;
+    if (const auto boxed = changed(make(e, middle).get(), base.get()); boxed[2] - boxed[0] <= large[2] - large[0]) throw Failure("no box behind the text");
+
+    // Subtitles from a file: in their time only, and twice as large at 200 percent. Its times count from where players start.
+    // Magenta, which no clip has: white text over white would change nothing there.
+    const auto srt = [](int64_t us) {
+        char out[32];
+        snprintf(out, sizeof out, "%02d:%02d:%02d,%03d", int(us / 3600000000), int(us / 60000000 % 60), int(us / 1000000 % 60), int(us / 1000 % 1000));
+        return std::string(out);
+    };
+    const int64_t start = playerStart(*s), from = av_rescale_q(s->frame(middle).pts, s->video()->time_base, {1, 1000000}) - start;
+    const std::string file = tmp + ".srt";
+    std::ofstream(file) << "1\n" << srt(std::max<int64_t>(0, from - 20000)) << " --> " << srt(from + 20000) << "\n<font color=\"#ff00ff\">Subtitles</font>\n\n";
+    Effects burn;
+    burn.subtitles.file = file;
+    const auto subtitled = changed(make(burn, middle).get(), base.get());
+    if (subtitled[0] < 0 || subtitled[1] < seen.height / 2) throw Failure("subtitles from a file are not in the lower half");
+    if (middle + 3 < n && timeOf(middle + 3) - timeOf(middle) > 20000 && changed(make(burn, middle + 3).get(), make({}, middle + 3).get())[0] >= 0)
+        throw Failure("subtitles are seen after their time");
+    // Twice the size: the letters themselves, as an outline can be black on black.
+    const std::string ass = tmp + ".ass";
+    {
+        char times[64];
+        const int64_t a = std::max<int64_t>(0, from - 20000) / 10000, b = (from + 20000) / 10000 + 1;
+        snprintf(times, sizeof times, "%d:%02d:%02d.%02d,%d:%02d:%02d.%02d", int(a / 360000), int(a / 6000 % 60), int(a / 100 % 60), int(a % 100),
+                 int(b / 360000), int(b / 6000 % 60), int(b / 100 % 60), int(b % 100));
+        std::ofstream(ass) << "[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\n\n[V4+ Styles]\n"
+                           << "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+                              "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                           << "Style: Default,Arial,16,&H00FF00FF,&H00FF00FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,10,10,10,1\n\n"
+                           << "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                           << "Dialogue: 0," << times << ",Default,,0,0,0,,Subtitles\n";
+    }
+    burn.subtitles.file = ass;
+    const auto once = changed(make(burn, middle).get(), base.get());
+    burn.subtitles.size = 200;
+    const auto twice = changed(make(burn, middle).get(), base.get());
+    const double sub = double(twice[3] - twice[1]) / (once[3] - once[1]);
+    if (once[0] < 0 || sub < 1.8 || sub > 2.2) throw Failure("subtitles at 200 percent are " + std::to_string(sub) + " times as high");
+    remove(ass.c_str());
+    remove(file.c_str());
+    // A text track of the video: something is drawn where its first cue is.
+    if (!s->texts().empty() && !s->texts()[0]->cues().empty()) {
+        Effects own;
+        own.subtitles.track = 0;
+        const int64_t cue = s->texts()[0]->cues()[0].start;
+        int k = 0;
+        while (k + 1 < n && av_rescale_q(s->frame(k + 1).pts, s->video()->time_base, NANO) <= cue + 100000000) k++;
+        if (changed(make(own, k).get(), make({}, k).get())[0] < 0) throw Failure("the subtitles of the video are not drawn");
+    }
+    bool refused = false;
+    try {
+        Effects none;
+        none.subtitles.track = int(s->texts().size());
+        make(none, middle);
+    } catch (const Error&) {
+        refused = true;
+    }
+    if (!refused) throw Failure("subtitles that the video does not have are not refused");
+}
+
 void test(const std::string& path, std::string& note) {
     const auto s = load(path);
     const Colors colors = Colors::of(*s);
@@ -778,6 +927,16 @@ int main(int argc, char** argv) {
     bool ok = true;
     g_picture = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/fx_picture_" + std::to_string(getpid()) + ".png";
     writePicture(g_picture);
+    {
+        std::ifstream font("../main/assets/fonts/NotoSans-Regular.ttf", std::ios::binary);
+        useFont({std::istreambuf_iterator<char>(font), std::istreambuf_iterator<char>()});
+        // Backslashes and line breaks come written out.
+        const Effects e = Effects::parse("text 5 0.5 0.5 80 16777215 1 -1 -1 a\\\\b\\nc d\nsubtitles 150 2");
+        if (e.texts.size() != 1 || e.texts[0].text != "a\\b\nc d" || e.texts[0].edge != Effects::Text::Edge::Outline || e.subtitles.track != 2 || e.subtitles.size != 150) {
+            printf("FAIL text cannot be read\n");
+            return 1;
+        }
+    }
     for (int i = 1; i < argc; i++) {
         const std::string path = argv[i], name = path.substr(path.rfind('/') + 1);
         std::string note, why;
@@ -791,6 +950,7 @@ int main(int argc, char** argv) {
             // Its colors reach every side of the picture, and one clip of each depth is enough.
             if (name == "h264_bf.mp4" || name == "hevc_10.mp4") testBorders(s, tmp);
             testLooks(s, tmp);
+            testText(s, tmp);
         } catch (const std::exception& e) {
             why = e.what();
         }

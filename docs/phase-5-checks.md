@@ -81,6 +81,40 @@ and gives the same picture after stepping back. Time for each 1080p frame, more 
 
 None comes near 125 ms.
 
+## F5: text and subtitles in the picture (milestone 11)
+
+**Libraries:** libass 0.17.5, FreeType 2.15.0, FriBidi 1.0.18 and HarfBuzz 15.2.0, checked on 26 December 2026. Their SHA-256 sums
+are those that MSYS2 uses, and their licenses are those of the brief's table: ISC; FreeType License (chosen; it fits GPL-3.0); LGPL-2.1
+or later; MIT (also HarfBuzz's `src/ms-use`). The font is Noto Sans Regular 2.015, unhinted (431 KB), under the SIL Open Font License.
+`engine/ffmpeg/build.sh` builds the four as static libraries, which the engine links; the app shows their notices and license texts.
+
+**Size:** the stripped engine grows from 1,445,072 to 3,996,376 bytes (2.55 MB). With all of libavfilter (0.39 MB), which holds the new
+filters, the phase adds at most 2.94 MB, below the limit of 5 MB. The font adds 431 KB to the assets.
+
+Desktop, 26 December 2026: `effects_test` on all 124 clips passed, with these checks of text:
+
+| What | Calculated picture or check | Allowed difference |
+|---|---|---|
+| Text with an outline, in a color, at a place, 8 and 10 bits | libass's own pictures of the same script, blended by each pixel's share, the colors by the mean share of their four pixels | none |
+| Place | The middle of the text is at its point; the lower left corner of another at its point | 2 % of the picture |
+| Size | Twice the size is twice as high | 1.8 to 2.2 |
+| Time | Not seen after its end | – |
+| Braces and backslashes | Drawn as text, not read as ASS commands | – |
+| Box | Wider than the text alone | – |
+| Subtitles from an SRT and an ASS file | In the lower half, only in their time; at 200 % twice as high | 1.8 to 2.2 |
+| Subtitles of the video (SRT and ASS in MKV, MP4 text) | Drawn at the time of the first cue | – |
+| Subtitles that the video does not have | Refused | – |
+
+All 312 unit tests pass on the desktop, among them `textAndSubtitlesInThePicture` (the settings) and `textLooksTheSameEverywhere`: the still picture with two texts is the same as
+`engine/src/androidTest/assets/text_look.png`, which that test made; the phone's `TextLookTest` compares with the same file. On the
+way, the desktop's stand-in for Android's bitmaps swapped red and blue; it gives true colors now.
+
+Decisions: libass draws for the engine, not FFmpeg's `subtitles` filter, so that text gets the depth of the output and the same blend as
+pictures and drawings. libass gets the font from memory, and asks for no other: every text and every subtitle file is drawn with Noto
+Sans, also when it names another font. Letters that Noto Sans does not have (Chinese, for example) are not shown correctly. Without libunibreak,
+long lines break only at spaces. Subtitle files count their times as an added subtitle track does. Playing does not show text yet; the
+app says so.
+
 ## All phone tests
 
 (P) `testclips/phone_tests.py`, 26 December 2026, on the third test phone (Android 16), on `1221cc0` with nothing uncommitted: all

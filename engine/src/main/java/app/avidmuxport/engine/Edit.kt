@@ -443,7 +443,7 @@ internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
     segments.nativeEffects(),
 )
 
-internal fun List<Segment>.nativeEffects() = Array(size) { this[it].effects.toNative() }
+internal fun List<Segment>.nativeEffects() = Array(size) { this[it].effects.also(TextFont::giveFor).toNative() }
 
 /**
  * The finished sound of an audio track, as exports have it before encoding. For playing: 16-bit samples, interleaved.

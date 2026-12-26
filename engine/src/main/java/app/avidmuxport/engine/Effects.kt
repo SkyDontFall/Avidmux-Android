@@ -300,10 +300,42 @@ data class Drawing(val figure: Figure, val points: List<Point>, val color: Int =
     }
 }
 
+/** What is around text so that it can be read on any picture. The order matches the native enum. */
+enum class TitleEdge(val label: String) { None("Nothing"), Outline("Outline"), Box("Box") }
+
+/**
+ * Text in the picture, such as a title, drawn by libass with the app's font. [x] and [y] are the point that [align] names, in shares
+ * of the output; [align] counts as on a phone's keys: 1 is the lower left corner, 5 the middle, 9 the upper right corner. [size] is
+ * the height of a line in thousandths of the output's height.
+ */
+data class Title(
+    val text: String, val x: Double = 0.5, val y: Double = 0.9, val align: Int = 2, val size: Int = 60, val color: Int = Fade.WHITE,
+    val edge: TitleEdge = TitleEdge.Outline, val span: Span = Span.ALWAYS,
+) {
+    init {
+        require(text.isNotBlank() && text.length <= MOST_CHARACTERS && align in 1..9 && size in 10..500 && color in 0..Fade.WHITE) { "bad text" }
+        require(x in -1.0..2.0 && y in -1.0..2.0) { "bad place of text" }
+    }
+
+    companion object {
+        const val MOST_CHARACTERS = 2000
+    }
+}
+
+/**
+ * Subtitles drawn into the picture: the text track [track] of the segment's video, or a file of its own, as UTF-8. [size] is in percent
+ * of what they say. Times of a file count as for one that is added to the export.
+ */
+data class Burn(val track: Int = -1, val file: EffectFile? = null, val size: Int = 100) {
+    init {
+        require((track >= 0) != (file != null) && size in 25..400) { "bad subtitles $this" }
+    }
+}
+
 /**
  * What is done to the picture of a segment. All times are those of its video, so a cut never changes how a frame looks. The
  * order is always the same, whatever the user sets first: deinterlace, denoise, hidden areas, colors, turn, change of sides,
- * straighten, crop, zoom, fit into the output, sharpen, pictures and drawings, fades.
+ * straighten, crop, zoom, fit into the output, sharpen, pictures and drawings, text and subtitles, fades.
  */
 data class Effects(
     /** Clockwise, in addition to what players do: 0, 90, 180 or 270. After that, left and right or top and bottom change places. */
@@ -323,11 +355,13 @@ data class Effects(
     val hidden: List<Area> = emptyList(),
     val pictures: List<Overlay> = emptyList(),
     val drawings: List<Drawing> = emptyList(),
+    val titles: List<Title> = emptyList(),
+    val subtitles: Burn? = null,
 ) {
     init {
         require(turn in 0..270 && turn % 90 == 0) { "bad turn $turn" }
         require(tilt in -MOST_TILT..MOST_TILT && border in 0..Fade.WHITE) { "bad tilt $tilt or border $border" }
-        require(denoise in 0..100 && sharpen in 0..100 && hidden.size <= MOST_ITEMS && pictures.size <= MOST_ITEMS && drawings.size <= MOST_ITEMS) { "bad effects" }
+        require(denoise in 0..100 && sharpen in 0..100 && hidden.size <= MOST_ITEMS && pictures.size <= MOST_ITEMS && drawings.size <= MOST_ITEMS && titles.size <= MOST_ITEMS) { "bad effects" }
     }
 
     /** The picture before the crop. */
@@ -379,6 +413,8 @@ data class Effects(
             if (sharpen > 0) add("sharpen")
             if (pictures.isNotEmpty()) add("pictures on top")
             if (drawings.isNotEmpty()) add("drawings")
+            if (titles.isNotEmpty()) add("text")
+            if (subtitles != null) add("subtitles in the picture")
         }
 
     /**
@@ -428,6 +464,10 @@ data class Effects(
         fun Span.native() = "${startUs ?: -1} ${endUs ?: -1}"
         for (p in pictures) add("picture ${p.opacity} ${p.span.native()} ${p.left} ${p.top} ${p.width} ${p.file.file.path}")
         for (d in drawings) add("draw ${d.figure.ordinal} ${d.color} ${d.thickness} ${d.span.native()} " + d.points.joinToString(" ") { "${it.x} ${it.y}" })
+        // The text in one line: backslashes and line breaks as \\ and \n.
+        for (t in titles) add("text ${t.align} ${t.x} ${t.y} ${t.size} ${t.color} ${t.edge.ordinal} ${t.span.native()} " +
+            t.text.replace("\\", "\\\\").replace("\r\n", "\n").replace('\r', '\n').replace("\n", "\\n"))
+        subtitles?.run { add(if (file != null) "subtitlefile $size ${file.file.path}" else "subtitles $size $track") }
     }.joinToString("\n")
 
     /** Only what is not as usual. */
@@ -465,12 +505,17 @@ data class Effects(
             JSONObject().put("figure", d.figure.name.lowercase()).put("color", d.color).put("thickness", d.thickness).putSpan(d.span)
                 .put("points", JSONArray(d.points.flatMap { listOf(it.x, it.y) }))
         }))
+        if (titles.isNotEmpty()) put("titles", JSONArray(titles.map { t ->
+            JSONObject().put("text", t.text).put("x", t.x).put("y", t.y).put("align", t.align).put("size", t.size).put("color", t.color)
+                .put("edge", t.edge.name.lowercase()).putSpan(t.span)
+        }))
+        subtitles?.let { b -> put("subtitles", JSONObject().put("size", b.size).apply { if (b.file != null) put("file", b.file.toJson()) else put("track", b.track) }) }
     }
 
     companion object {
         val NONE = Effects()
         const val MOST_TILT = 450
-        /** Of hidden areas, pictures and drawings each. */
+        /** Of hidden areas, pictures, drawings and texts each. */
         const val MOST_ITEMS = 50
 
         private fun EffectFile.toJson() = JSONObject().put("name", name).put("label", label)
@@ -510,6 +555,8 @@ data class Effects(
                     if (numbers.length() % 2 != 0) throw JSONException("odd points")
                     Drawing(enumOf("figure"), List(numbers.length() / 2) { Point(numbers.getDouble(2 * it), numbers.getDouble(2 * it + 1)) }, getInt("color"), getInt("thickness"), span())
                 },
+                list("titles") { Title(getString("text"), getDouble("x"), getDouble("y"), getInt("align"), getInt("size"), getInt("color"), enumOf("edge"), span()) },
+                optJSONObject("subtitles")?.run { Burn(if (has("file")) -1 else getInt("track"), optJSONObject("file")?.toFile(), getInt("size")) },
             )
         }
     }

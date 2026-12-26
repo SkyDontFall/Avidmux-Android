@@ -194,6 +194,28 @@ Layer Layer::drawing(const Effects::Drawing& d, Size output, const Colors& color
     return l;
 }
 
+Layer Layer::shares(int left, int top, int width, int height, const uint8_t* alpha, int stride, int opacity, uint32_t rgb, Size output,
+                    const Colors& colors) {
+    Layer l;
+    l.color_ = colors.samplesOf(rgb);
+    const int x0 = std::clamp(left, 0, output.width) & ~1, y0 = std::clamp(top, 0, output.height) & ~1;
+    const int x1 = std::min((std::clamp(left + width, 0, output.width) + 1) & ~1, output.width);
+    const int y1 = std::min((std::clamp(top + height, 0, output.height) + 1) & ~1, output.height);
+    if (x1 <= x0 || y1 <= y0 || opacity <= 0) return l;
+    l.left_ = x0, l.top_ = y0, l.width_ = x1 - x0, l.height_ = y1 - y0;
+    l.cover_.assign(size_t(l.width_) * l.height_, 0);
+    for (int y = std::max(y0, top); y < std::min(y1, top + height); y++)
+        for (int x = std::max(x0, left); x < std::min(x1, left + width); x++)
+            l.cover_[size_t(y - y0) * l.width_ + (x - x0)] = uint16_t((alpha[size_t(y - top) * stride + (x - left)] * opacity * COVERED + 255 * 255 / 2) / (255 * 255));
+    l.colorCover_.resize(size_t(l.width_ / 2) * (l.height_ / 2));
+    for (int y = 0; y < l.height_ / 2; y++)
+        for (int x = 0; x < l.width_ / 2; x++) {
+            const uint16_t* c = &l.cover_[size_t(2 * y) * l.width_ + 2 * x];
+            l.colorCover_[size_t(y) * (l.width_ / 2) + x] = uint16_t((c[0] + c[1] + c[l.width_] + c[l.width_ + 1] + 2) / 4);
+        }
+    return l;
+}
+
 Layer Layer::picture(const Effects::Picture& p, Size output, const Colors& colors) {
     const FramePtr whole = readPicture(p.file);
     const int W = output.width, H = output.height;

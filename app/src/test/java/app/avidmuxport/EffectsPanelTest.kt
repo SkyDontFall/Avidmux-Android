@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import app.avidmuxport.engine.Burn
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Conversion
 import app.avidmuxport.engine.Crop
@@ -32,6 +33,7 @@ import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.PictureSize
 import app.avidmuxport.engine.Speed
+import app.avidmuxport.engine.TitleEdge
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.VideoSource
@@ -128,6 +130,41 @@ class EffectsPanelTest : ScreenTest() {
     }
 
     /** Part F on the screen: colors, sharpen, an area to hide and a drawing, each one undo step, and the still picture shows them. */
+    @Test
+    fun textAndSubtitlesInThePicture() {
+        open("described.mkv")
+        press("Effects: none")
+        tap("Add text…")
+        screen.onNode(hasSetTextAction()).performTextReplacement("First line\nsecond")
+        screen.onNodeWithText("Done").performClick()
+        screen.waitForIdle()
+        assertEquals("First line\nsecond", effects[0].titles.single().text)
+        pick("Bottom", "Top left")
+        assertEquals(7, effects[0].titles.single().align)
+        assertEquals(0.08, effects[0].titles.single().y, 1e-9)
+        pick("Outline", "Box")
+        assertEquals(TitleEdge.Box, effects[0].titles.single().edge)
+        tap("Change")
+        screen.onNode(hasSetTextAction()).performTextReplacement("Changed")
+        screen.onNodeWithText("Done").performClick()
+        screen.waitForIdle()
+        assertEquals("Changed", effects[0].titles.single().text)
+        // The subtitles of the video's first text track.
+        screen.onAllNodesWithText("None").onLast().performScrollTo().performClick()
+        screen.waitForIdle()
+        screen.onAllNodesWithText("Track 1", substring = true).onLast().performClick()
+        screen.waitForIdle()
+        assertEquals(Burn(track = 0), effects[0].subtitles)
+        pick("100 %", "150 %")
+        assertEquals(150, effects[0].subtitles?.size)
+        waitFor("the finished picture") { state.pictureFrame == state.wantedPicture && state.picture != null }
+        assertNull(state.pictureProblem)
+        assertEquals(listOf("text", "subtitles in the picture"), effects[0].names)
+        screen.onNodeWithContentDescription("Remove text 1").performScrollTo().performClick()
+        screen.waitForIdle()
+        assertEquals(emptyList<Any>(), effects[0].titles)
+    }
+
     @Test
     fun colorsAreasAndDrawings() {
         open("h264_bf.mp4")

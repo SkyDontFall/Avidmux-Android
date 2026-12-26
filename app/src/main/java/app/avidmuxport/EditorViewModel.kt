@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import app.avidmuxport.engine.AddedSound
+import app.avidmuxport.engine.Burn
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.CurvePoint
 import app.avidmuxport.engine.Draft
@@ -54,7 +55,9 @@ import app.avidmuxport.engine.findScenes
 import app.avidmuxport.engine.Scenes
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -598,13 +601,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeZoom(frames: IntRange, only: Footage?, start: ZoomPart, end: ZoomPart) = edit { it.withZoom(frames, only, start, end) }
 
-    /** Keeps a copy of a file that the user chose in the app's own folder, and [use]s it if [check] finds no problem. */
-    private fun keepFile(uri: Uri, check: (EffectFile) -> String?, use: (EffectFile) -> Unit) {
+    /**
+     * Keeps a copy of a file that the user chose in the app's own folder, made by [keep], and [use]s it if [check] finds no problem.
+     */
+    private fun keepFile(uri: Uri, check: (EffectFile) -> String?, keep: (InputStream, String) -> EffectFile = EffectFile::store, use: (EffectFile) -> Unit) {
         viewModelScope.launch {
             try {
                 val (file, problem) = withContext(Dispatchers.IO) {
                     val label = loader.displayName(uri)
-                    val kept = getApplication<App>().contentResolver.openInputStream(uri)?.use { EffectFile.store(it, label) } ?: throw IOException("nothing to read")
+                    val kept = getApplication<App>().contentResolver.openInputStream(uri)?.use { keep(it, label) } ?: throw IOException("nothing to read")
                     kept to check(kept)
                 }
                 if (problem != null) say(problem) else use(file)
@@ -623,6 +628,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseLut(uri: Uri, frames: IntRange, only: Footage?) = keepFile(uri, { it.lutProblem()?.let { p -> "This LUT cannot be used. $p" } }) { file ->
         changeEffects(frames, only) { it.effects.copy(grade = it.effects.grade.copy(lut = file)) }
     }
+
+    /** Draws the subtitles of this file into the picture. The copy is UTF-8; a file that does not say its coding is taken as Western. */
+    fun burnSubtitleFile(uri: Uri, frames: IntRange, only: Footage?, size: Int) = keepFile(uri, { null }, { input, label ->
+        val bytes = ByteArrayOutputStream().also { out ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                require(out.size() <= SubtitleFile.MOST_BYTES) { "too large" }
+            }
+        }.toByteArray()
+        val text = SubtitleFile.decode(bytes) ?: SubtitleFile.decode(bytes, SubtitleFile.CODINGS.first().first)
+        SubtitleFile(label, text).info
+        EffectFile.store(text.toByteArray().inputStream(), label)
+    }) { file -> changeEffects(frames, only) { it.effects.copy(subtitles = Burn(file = file, size = size)) } }
 
     /** Puts a picture over the middle of the frames that [reach] means, and lets the user place it. */
     fun addPicture(uri: Uri, reach: Reach) {

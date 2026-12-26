@@ -27,6 +27,7 @@
 #include "render.h"
 #include "images.h"
 #include "looks.h"
+#include "text.h"
 #include "stage.h"
 
 extern "C" {
@@ -456,6 +457,13 @@ JNI(jintArray, pictureSize)(JNIEnv* env, jobject, jstring path) {
     return guard(env, [&] {
         const FramePtr f = readPicture(textOf(env, path));
         return toInts(env, std::vector<int>{f->width, f->height});
+    });
+}
+JNI(void, useFont)(JNIEnv* env, jobject, jbyteArray data) {
+    guard(env, [&] {
+        std::string bytes(size_t(env->GetArrayLength(data)), '\0');
+        env->GetByteArrayRegion(data, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+        useFont(std::move(bytes));
     });
 }
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {

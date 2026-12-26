@@ -95,6 +95,28 @@ private val components = listOf(
         "https://sourceforge.net/projects/lame/files/lame/4.1/lame-4.1.tar.gz/download", "LGPL-2.0",
     ),
     Component(
+        "libass 0.17.5", "Draws text and subtitles into the picture. ISC license.",
+        "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz", "libass-license",
+    ),
+    Component(
+        "FreeType 2.15.0",
+        "Reads the font for libass. Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). " +
+            "All rights reserved. Used under the FreeType License.",
+        "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz", "FreeType-FTL",
+    ),
+    Component(
+        "FriBidi 1.0.18", "Puts right-to-left text in order for libass. GNU Lesser General Public License, version 2.1 or later.",
+        "https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz", "LGPL-2.1",
+    ),
+    Component(
+        "HarfBuzz 15.2.0", "Shapes text for libass. MIT license.",
+        "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz", "HarfBuzz-license",
+    ),
+    Component(
+        "Noto Sans", "The font of text in the picture. Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1.",
+        "https://github.com/notofonts/latin-greek-cyrillic", "NotoSans-OFL",
+    ),
+    Component(
         "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",
         "https://github.com/androidx", "Apache-2.0",
     ),

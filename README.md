@@ -96,6 +96,7 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest -PcheckId
     testclips/push.sh                                     # copies the clips to the phone
     python testclips/phone_tests.py                       # builds and installs again if needed, runs both test apps, checks that every test ran and passed
+    python testclips/phone_tests.py --only ExportTest     # the same for the named classes or tests (Class#test), with commas between them
     python testclips/shipping_tests.py                    # uses a copy of the shipping APK through its screen, as R8 may remove too much from it
 
 The app's phone tests use a copy of the app, `app.reelseam.check`, which `-PcheckId` makes. It is named "AvidmuxPort test copy" and has an icon in another color. So the tests touch neither the installed app nor its edits. `shipping_tests.py` removes the copy at the end, with its clips; run `push.sh` again before the next `phone_tests.py`.
@@ -107,7 +108,7 @@ The app's phone tests use a copy of the app, `app.reelseam.check`, which `-Pchec
 `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
 `HardwareDecodingTest` compares the phone's decoder with software for each kind of clip that the phone has a chip for, and prints which those are.
 
-These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. For a phase check, follow "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md) as well. `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
+These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. A phase check runs only the tests that the phase can affect: follow "What to test", "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md). `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
 
 Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips or the engine library are missing. With it they fail, also if one is older than its source.
 

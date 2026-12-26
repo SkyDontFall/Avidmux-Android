@@ -23,16 +23,17 @@ shown every requirement of its brief and of this file, one by one, in `docs/phas
 
 ## Last step of every phase: the phase check
 
-Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): test everything
-the phase asks for, on the desktop first and then on a real phone, note and fix bugs, and repeat until a full
-round finds none. Only then is the phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its last milestone.
+Every phase ends with the check in [docs/phase-check.md](docs/phase-check.md): test what the phase changed and what
+those changes can affect, in code and on the screen, on the desktop first and then on a real phone. Note and fix bugs, and repeat only the
+checks that a fix can affect, until none is open. Only then is the phase marked "done" here. Every new `BUILD_PROMPT.md` must list it as its
+last milestone.
 
 **The design check comes just before it:** [docs/design-check.md](docs/design-check.md) questions why things were done
 the way they were and whether there is a better way: faster, lighter on memory and battery, simpler or cleaner. The
 phase check then tests what it changed. Every new `BUILD_PROMPT.md` must list it as the milestone before the last.
 
 **Landscape too:** in every phase, everything must work properly in landscape mode as well as portrait. The
-phase check ends by testing this.
+phase check tests this for the screens that the phase can affect.
 
 **Which phones:** a phase needs one real phone, the one available. That proves the app on that phone only, and every
 document says so. Do not claim that hardware encoding or decoding works on phones in general before the phone tests

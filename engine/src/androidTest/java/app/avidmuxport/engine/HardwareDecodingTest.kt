@@ -30,8 +30,9 @@ class HardwareDecodingTest {
      */
     private fun packets(
         video: VideoSource, byPhone: Boolean, settings: VideoSettings = VideoSettings(VideoEncoder.SvtAv1, quality = Quality.Highest, effort = Effort.Fast),
+        parts: List<Segment> = shuffled(video),
     ): LongArray {
-        val edit = Edit(video, shuffled(video), ExportMode.Reencode, tracks = emptyList(), phoneDecoder = byPhone, video = settings)
+        val edit = Edit(video, parts, ExportMode.Reencode, tracks = emptyList(), phoneDecoder = byPhone, video = settings)
         return Clips.export(edit, Container.Mp4).use { Native.videoPacketHashes(it.handle, 0, it.index.lastFrame) }
     }
 
@@ -70,6 +71,35 @@ class HardwareDecodingTest {
                 assertTrue("$name, $side", software.contentEquals(packets(video, true, settings)))
             }
         }
+    }
+
+    /**
+     * The same where the test above cannot finish. Encoders take blocks of 16 by 16. Below a picture whose height is not a multiple of that,
+     * FFmpeg leaves in the encoder's buffer what was there before, so that two exports can differ (bug 35 in BUGS.md). Sizes of whole blocks have no such rows.
+     */
+    @Test
+    fun thePhonesEncoderGetsTheSamePictures() {
+        var compared = 0
+        for ((name, side) in listOf("size_1280x720.mp4" to 0, "size_1920x1080.mp4" to 720, "size_hlg_1920x1080.mp4" to 720, "vp9.mp4" to 144)) Clips.open(name).use { video ->
+            if (phoneDecoder(video.info).problem != null) return@use
+            val settings = VideoSettings(VideoEncoder.PhoneHevc, 6_000, side = side)
+            val software = packets(video, false, settings)
+            assumeTrue(software.contentEquals(packets(video, false, settings)))
+            assertTrue("$name, $side", software.contentEquals(packets(video, true, settings)))
+            compared++
+            // The change is only in the lowest bit of 10, which an encoder may leave out.
+            if (video.info.bitDepth > 8) return@use
+            // One wrong sample and two frames in the wrong order show in the file from there on.
+            val place = video.index.count - 2 * (video.index.count / 3) + 5  // of frame 5, as the last part comes first
+            fun firstWrong(other: LongArray) = software.indices.firstOrNull { software[it] != other.getOrNull(it) }
+            breakPhoneDecoder(changeAt = 5)
+            assertEquals("$name, $side: one sample", place, firstWrong(packets(video, true, settings)))
+            breakPhoneDecoder()
+            val (last, first, middle) = shuffled(video)
+            val swapped = listOf(0..4, 6..6, 5..5, 7..first.frames.last).map { Segment(video, it) }
+            assertEquals("$name, $side: two frames", place, firstWrong(packets(video, true, settings, listOf(last) + swapped + middle)))
+        }
+        assertTrue("nothing was compared", compared > 0)
     }
 
     @Test

@@ -11,23 +11,7 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ## Open
 
-### 35. Hidden lines of a video from the phone's encoder can hold old bytes from memory
-
-- **Status:** open. The user decided on 26 December 2026 to release 0.4.0 with it, and to repair it in Phase 5. Found on 26 December 2026, when the check of the phone's encoder skipped itself on a phone with Android 16
-- **Requirement:** The phone's encoder gets exactly the pictures of the edit (Phase 4, Part D). The same export makes the same file, if the encoder can do that.
-- **Steps:** Export `size_1920x1080.mp4` several times with the phone's HEVC encoder at 6000 kbit/s and compare the packets. Then do it with a shorter side of 180.
-- **Expected:** The same packets each time, except for what the encoder itself does: measured alone, with the same bytes in the whole buffer, this phone's encoder made another
-  file in 6 of 1442 runs. That is not this bug.
-- **Actual:** At 1080 lines, 4 of 4 exports differed in one run, and 1 of 6 in another. At 180 lines, 4 of 4. With 720 and 144 lines, all 35 of the same runs were alike.
-  The frames, their number and their times are right. Two exports of 180 lines differed in the visible picture by 58 to 67 dB, at most 7 of 255 steps in the frames that were
-  looked at, which nobody sees. Below the picture, in lines that players cut off, one file had values up to 255 that belong to no frame. Where they come from is not known.
-- **Cause:** FFmpeg's `mediacodecenc.c` rounds the size up to a multiple of 16 and tells the encoder to encode all of it, so 1080 lines become 1088 and 180 become 192.
-  `copy_frame_to_buffer` fills only the lines of the picture (also with our patch `0001`). The rest keeps what was in the buffer before, and the encoder encodes it and spends bits on it.
-  With the encoder alone, 8 exports of 180 lines had 8 different contents there and made 8 different files. When these lines were cleared, all 8 were the same.
-  From the code, columns have the same problem if the width is not a multiple of 16, and so does the phone's H.264 encoder. Neither was measured.
-- **Possible repair, not made:** In patch `0001`, repeat the last line and column of the picture up to the size that the encoder was given. This needs a new build of FFmpeg.
-- **Test:** `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile` skips itself because of this. After the repair it should pass on that phone, apart from the rare other file of the encoder.
-  `HardwareDecodingTest.thePhonesEncoderGetsTheSamePictures` proves the requirement for the phone's decoder with sizes that have no such lines.
+None.
 
 ## Fixed
 
@@ -64,6 +48,7 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 - [32](BUGS_FIXED.md#32-in-landscape-the-end-of-a-long-question-cannot-be-read). In landscape, the end of a long question cannot be read
 - [33](BUGS_FIXED.md#33-small-pictures-show-a-frame-that-is-not-there). Small pictures show a frame that is not there
 - [34](BUGS_FIXED.md#34-the-position-line-cannot-reach-the-end). The position line cannot reach the end
+- [35](BUGS_FIXED.md#35-hidden-lines-of-a-video-from-the-phones-encoder-can-hold-old-bytes-from-memory). Hidden lines of a video from the phone's encoder can hold old bytes from memory
 
 Not a bug: 19, the markers include the frame at the end marker, not as in Avidemux. That is the rule of the Phase 1
 brief. On 24 December 2026 the user decided to change the rule in Phase 4, Part A.

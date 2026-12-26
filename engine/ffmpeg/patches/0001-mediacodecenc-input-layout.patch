@@ -5,6 +5,10 @@ padding instead (one H.264 encoder wants 384 rows for 360-line video), which shi
 Read stride and slice height from MediaCodec.getInputFormat(). Also map P010, so that HEVC Main10
 encoders can keep 10-bit video.
 
+FFmpeg also rounds the size up to a multiple of 16 and lets the encoder encode all of it, but filled
+only the lines of the picture: the rest kept old bytes of the buffer, so the same export could make
+another file. Repeat the last row and column of each plane up to that size.
+
 Changes FFmpeg files under their own license, LGPL-2.1-or-later.
 
 --- a/libavcodec/mediacodec_wrapper.h
@@ -145,7 +149,7 @@ Changes FFmpeg files under their own license, LGPL-2.1-or-later.
      AV_PIX_FMT_NONE
  };
  
-@@ -218,32 +224,64 @@
+@@ -218,32 +224,98 @@
      return ret;
  }
  
@@ -172,6 +176,20 @@ Changes FFmpeg files under their own license, LGPL-2.1-or-later.
 +        av_free(str);
 +        ff_AMediaFormat_delete(format);
 +    }
++}
++
++// Repeats the last column and row of a plane up to the size that the encoder was given, so that
++// what it encodes below and right of the picture does not keep old bytes of the buffer.
++static void pad_plane(uint8_t *data, int linesize, int used_bytes, int full_bytes,
++                      int used_rows, int full_rows, int unit)
++{
++    for (int y = 0; y < used_rows; y++) {
++        uint8_t *row = data + (size_t)y * linesize;
++        for (int x = used_bytes; x + unit <= full_bytes; x += unit)
++            memcpy(row + x, row + used_bytes - unit, unit);
++    }
++    for (int y = used_rows; y < full_rows; y++)
++        memcpy(data + (size_t)y * linesize, data + (size_t)(used_rows - 1) * linesize, full_bytes);
 +}
 +
 +static int copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
@@ -216,11 +234,31 @@ Changes FFmpeg files under their own license, LGPL-2.1-or-later.
  
      av_image_copy2(dst_data, dst_linesize, frame->data, frame->linesize,
                     avctx->pix_fmt, avctx->width, avctx->height);
++
++    if (s->width > avctx->width || s->height > avctx->height) {
++        const int bpp = avctx->pix_fmt == AV_PIX_FMT_P010 ? 2 : 1;
++        const int chroma_width = (avctx->width + 1) / 2, chroma_height = (avctx->height + 1) / 2;
++        const int planar = avctx->pix_fmt == AV_PIX_FMT_YUV420P;
++        // The end of the last line that the encoder reads
++        const size_t end = planar ? luma + luma / 4 + (size_t)(s->stride / 2) * (s->height / 2 - 1) + s->width / 2
++                                  : luma + (size_t)s->stride * (s->height / 2 - 1) + (size_t)s->width * bpp;
++        if (size < end) {
++            av_log(avctx, AV_LOG_DEBUG, "Input buffer of %zu bytes has no room for the lines below the picture\n", size);
++            return 0;
++        }
++        pad_plane(dst_data[0], dst_linesize[0], avctx->width * bpp, s->width * bpp, avctx->height, s->height, bpp);
++        if (planar) {
++            pad_plane(dst_data[1], dst_linesize[1], chroma_width, s->width / 2, chroma_height, s->height / 2, 1);
++            pad_plane(dst_data[2], dst_linesize[2], chroma_width, s->width / 2, chroma_height, s->height / 2, 1);
++        } else {
++            pad_plane(dst_data[1], dst_linesize[1], chroma_width * 2 * bpp, s->width * bpp, chroma_height, s->height / 2, 2 * bpp);
++        }
++    }
 +    return 0;
  }
  
  
-@@ -824,7 +862,11 @@
+@@ -824,7 +896,11 @@
  
      if (frame) {
          input_buf = ff_AMediaCodec_getInputBuffer(codec, index, &input_size);

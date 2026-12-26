@@ -114,14 +114,13 @@ container, saving only the audio, and preview.
 
 ## Phase 4: formats and encoder settings (done, 26 December 2026)
 
-All tests pass on the test phone (Android 16), version 0.4.0, except one that skips itself because of bug 35. Another test covers it there.
+All tests pass on the test phone (Android 16), version 0.4.0, except one that skipped itself because of bug 35, which Phase 5 repaired.
 [docs/phase-4-checks.md](docs/phase-4-checks.md) lists what shows that each requirement is met, `BUGS_FIXED.md` the bugs found on
 the way, [docs/formats.md](docs/formats.md) what works in which file type, and
 [docs/design-decisions.md](docs/design-decisions.md) what the design check found.
 
 Known limits (`README.md` has all of them):
 
-- **[Bug 35](BUGS.md) is open:** in videos from the phone's encoder, lines that players cut off can hold old bytes from memory. The user decided on 26 December 2026 to release 0.4.0 with it. Phase 5 repairs it.
 - The last checks were done on one phone only. Encoders and decoders differ between phones.
 - A file with a chosen size is never larger, but only two passes in software come close to it.
 - The encoders in the app take much time and memory for 4K.

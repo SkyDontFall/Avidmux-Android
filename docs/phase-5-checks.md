@@ -17,3 +17,9 @@ energy numbers mean nothing. Crop, turn, zoom and fade were on. The other test p
 
 **The choice:** the engine does not show 1080p with 30 pictures per second and at most 2 % left out on this phone, so by the rule of the brief
 it is not chosen, whatever the other phone shows. Playing uses ExoPlayer's effects where they can show the effect.
+
+## Bug 35, repaired
+
+(P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,
+`theSameExportMakesTheSameFile` failed: with the phone's H.264 encoder at 1080 lines, one of four exports differed. After it, all five tests
+of the class passed, and none skipped itself: `thePhonesEncoderMakesTheSameFile` is a real pass now.

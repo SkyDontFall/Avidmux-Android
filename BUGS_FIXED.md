@@ -390,6 +390,26 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   the finger. The last frame stays on screen. "Set end" marks up to the end, as before, and "Set start" marks from the start of the last frame.
 - **Test:** `DraftTest.thePositionCanBeBehindTheLastFrame`, `TimelineArtTest.theFingerReachesTheEnd`, `PlaybackTest.playsAcrossCutsAndFiles`
 
+## Found in Phase 4, repaired in Phase 5
+
+### 35. Hidden lines of a video from the phone's encoder can hold old bytes from memory
+
+- **Status:** fixed in Phase 5. Found on 26 December 2026, when the check of the phone's encoder skipped itself on a phone with Android 16. The user decided to release 0.4.0 with it
+- **Requirement:** The phone's encoder gets exactly the pictures of the edit (Phase 4, Part D). The same export makes the same file, if the encoder can do that.
+- **Steps:** Export `size_1920x1080.mp4` several times with the phone's HEVC encoder at 6000 kbit/s and compare the packets. Then do it with a shorter side of 180.
+- **Expected:** The same packets each time, except for what the encoder itself does: measured alone, with the same bytes in the whole buffer, this phone's encoder made another
+  file in 6 of 1442 runs. That is not this bug.
+- **Actual:** At 1080 lines, 4 of 4 exports differed in one run, and 1 of 6 in another. At 180 lines, 4 of 4. With 720 and 144 lines, all 35 of the same runs were alike.
+  The frames, their number and their times are right. Two exports of 180 lines differed in the visible picture by 58 to 67 dB, at most 7 of 255 steps in the frames that were
+  looked at, which nobody sees. Below the picture, in lines that players cut off, one file had values up to 255 that belong to no frame. Where they come from is not known.
+- **Cause:** FFmpeg's `mediacodecenc.c` rounds the size up to a multiple of 16 and tells the encoder to encode all of it, so 1080 lines become 1088 and 180 become 192.
+  `copy_frame_to_buffer` fills only the lines of the picture (also with our patch `0001`). The rest keeps what was in the buffer before, and the encoder encodes it and spends bits on it.
+  With the encoder alone, 8 exports of 180 lines had 8 different contents there and made 8 different files. When these lines were cleared, all 8 were the same.
+  From the code, columns have the same problem if the width is not a multiple of 16, and so does the phone's H.264 encoder. Neither was measured.
+- **Repair:** Patch `0001` now repeats the last row and column of each plane up to the size that the encoder was given, for NV12, P010 and YUV420P.
+- **Test:** `HardwareDecodingTest.theSameExportMakesTheSameFile` makes the same export four times with the phone's H.264 and HEVC encoders, at 1080, 180
+  and 200 lines (200 lines are 356 pixels wide). It failed on that phone without the repair. `thePhonesEncoderMakesTheSameFile` no longer skips itself there.
+
 ## Fixed before this list began
 
 From the git history. Each has a test that would fail if the bug came back.

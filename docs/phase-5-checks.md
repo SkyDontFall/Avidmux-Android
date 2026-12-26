@@ -109,6 +109,10 @@ All 312 unit tests pass on the desktop, among them `textAndSubtitlesInThePicture
 `engine/src/androidTest/assets/text_look.png`, which that test made; the phone's `TextLookTest` compares with the same file. On the
 way, the desktop's stand-in for Android's bitmaps swapped red and blue; it gives true colors now.
 
+(P) On the third test phone (Android 16), 26 December 2026, on `74d3d38`: `TextLookTest` passed, so text looks there as on the desktop
+(less than 0.5 levels apart on average). `EffectTimesTest` passed with text too: two texts take 1.9 ms more for each 1080p frame with 8 bits
+and 2.4 ms with 10 bits (HLG). In this run, the slowest effect was the LUT, with 47 ms.
+
 Decisions: libass draws for the engine, not FFmpeg's `subtitles` filter, so that text gets the depth of the output and the same blend as
 pictures and drawings. libass gets the font from memory, and asks for no other: every text and every subtitle file is drawn with Noto
 Sans, also when it names another font. Letters that Noto Sans does not have (Chinese, for example) are not shown correctly. Without libunibreak,

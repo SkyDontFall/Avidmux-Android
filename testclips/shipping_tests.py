@@ -327,6 +327,12 @@ def press_folder(name):
     raise Failed(f"no folder {name!r} that can be pressed. {on_screen()}")
 
 
+def to_the_top():
+    """Android's list of folders begins with the one that was used last."""
+    press("Show roots", 20)
+    press(rf"{re.escape(shell('settings get global device_name'))}.*|(?i:.*(internal|phone) storage.*)")
+
+
 def images(temp):
     """A folder of numbered pictures, chosen in Android's own list of folders, which can show others of the user."""
     global private
@@ -337,6 +343,7 @@ def images(temp):
     press("Open")
     private = True
     press("Image sequence from a folder…")
+    to_the_top()
     for folder in Path(PICTURES).parts[2:]:
         press_folder(folder)
         wait(f"Files in {re.escape(folder)}")

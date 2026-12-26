@@ -224,17 +224,28 @@ std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ra
 }
 
 /** What NativeTracks in Kotlin holds. */
-constexpr int LONGS = 3, INTS = 19;
+constexpr int LONGS = 3, INTS = 21;
 
 std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages) {
-    const jsize n = env->GetArrayLength(gains);
+    const jsize n = env->GetArrayLength(languages);
     std::vector<jlong> l(n * LONGS);
     std::vector<jint> i(n * INTS);
-    std::vector<jdouble> g(n);
+    std::vector<jdouble> g(size_t(env->GetArrayLength(gains)));
     env->GetLongArrayRegion(longs, 0, n * LONGS, l.data());
     env->GetIntArrayRegion(ints, 0, n * INTS, i.data());
-    env->GetDoubleArrayRegion(gains, 0, n, g.data());
+    env->GetDoubleArrayRegion(gains, 0, jsize(g.size()), g.data());
     if (env->ExceptionCheck()) throw JavaException{};
+    // For each track: the gain, the number of points of the volume curve and each as time and dB, the number of fades and each as four times.
+    size_t at = 0;
+    const auto next = [&] {
+        if (at >= g.size()) throw Error("The sound settings are incomplete.");
+        return g[at++];
+    };
+    const auto count = [&] {
+        const double c = next();
+        if (!(c >= 0 && c <= 100000)) throw Error("The sound settings are not valid.");
+        return size_t(c);
+    };
     std::vector<SoundTrack> v;
     for (jsize k = 0; k < n; k++) {
         const jlong* a = &l[k * LONGS];
@@ -255,13 +266,26 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         t.bits = b[6];
         t.inputs = b[7];
         t.map.assign(b + 9, b + 9 + b[8]);
-        t.gain = g[k];
+        t.gain = next();
+        for (size_t c = count(); c > 0; c--) {
+            const double time = next();
+            t.curve.emplace_back(time, next());
+        }
+        for (size_t c = count(); c > 0; c--) {
+            SoundTrack::Ramp r{};
+            r.zoneStart = next(), r.zoneEnd = next(), r.zero = next(), r.full = next();
+            t.ramps.push_back(r);
+        }
         t.shape = {b[15], b[16], b[17], b[18]};
+        t.pitch = b[19];
+        t.tempo = b[20];
+        if (t.tempo != 100 && !t.file) throw Error("Only an added file can have another tempo.");
         auto text = static_cast<jstring>(env->GetObjectArrayElement(languages, k));
         t.language = textOf(env, text);
         env->DeleteLocalRef(text);
         v.push_back(std::move(t));
     }
+    if (at != g.size()) throw Error("The sound settings do not fit.");
     return v;
 }
 

@@ -162,6 +162,7 @@ data class Draft(
      * no longer than its segment, whose speed counts, and none at all for a length of 0 or a segment with a single frame.
      */
     fun withFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int): Draft {
+        val sound = fadeOf(frames, only, isIn)?.sound ?: true
         val without = withEffects(frames, only) { if (isIn != it.motion.reversed) it.effects.copy(fadeIn = null) else it.effects.copy(fadeOut = null) }
         val part = without.partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() } ?: return without
         return without.withEffects(part) { segment ->
@@ -175,9 +176,17 @@ data class Draft(
             val length = minOf(abs(far - if (atStart) first else last), last - first)
             when {
                 length <= 0 || segment.motion.still != null -> segment.effects
-                atStart -> segment.effects.copy(fadeIn = Fade(first, first + length, color))
-                else -> segment.effects.copy(fadeOut = Fade(last - length, last, color))
+                atStart -> segment.effects.copy(fadeIn = Fade(first, first + length, color, sound))
+                else -> segment.effects.copy(fadeOut = Fade(last - length, last, color, sound))
             }
+        }
+    }
+
+    /** With that fade fading the videos' own sound too, or not. */
+    fun withFadeSound(frames: IntRange, only: Footage?, isIn: Boolean, sound: Boolean): Draft {
+        val part = partsOf(frames, only).run { if (isIn) firstOrNull() else lastOrNull() } ?: return this
+        return withEffects(part) { s ->
+            if (isIn != s.motion.reversed) s.effects.copy(fadeIn = s.effects.fadeIn?.copy(sound = sound)) else s.effects.copy(fadeOut = s.effects.fadeOut?.copy(sound = sound))
         }
     }
 

@@ -14,8 +14,15 @@ data class ProjectSegment(val source: Int, val first: Int, val last: Int, val ef
 /** An audio file a project refers to. The size and exact length tell whether it is still the same one. */
 data class ProjectSound(val uri: String, val name: String, val size: Long, val durationUs: Long)
 
-/** An audio track of the result. [sound] is the number of an added file, or null for the videos' own sound. */
-data class ProjectTrack(val sound: Int?, val settings: SoundTrack)
+/**
+ * An audio track of the result. [sound] is the number of an added file, or null for the videos' own sound. [tempo] belongs to
+ * [settings], which here always name the videos, as only an added file can have another one.
+ */
+data class ProjectTrack(val sound: Int?, val settings: SoundTrack, val tempo: Int = 100) {
+    init {
+        require(tempo in SoundTrack.TEMPO && (tempo == 100 || sound != null)) { "bad tempo $tempo" }
+    }
+}
 
 /** A subtitle track of the result: number [track] of the videos, or a [file] that belongs to the project's source number [video]. */
 data class ProjectSubtitles(val track: Int, val file: SubtitleFile?, val video: Int, val language: String, val name: String, val isDefault: Boolean)
@@ -79,7 +86,7 @@ data class Project(
             val from = if (t.sound == null) s.from else SoundFrom.Added(files[t.sound], s.from.track)
             // Projects only hold peaks that were right when they were saved.
             val level = (s.level as? Level.Normalized)?.measured?.let { Level.Normalized(it.copy(part = part)) } ?: s.level
-            s.copy(from = from, level = level)
+            s.copy(from = from, level = level, tempo = t.tempo)
         })
     }
 
@@ -130,7 +137,7 @@ data class Project(
                     val level = if (t.needsMeasuring(part)) Level.Normalized() else (t.level as? Level.Normalized)?.run { Level.Normalized(Peak(measured?.db, emptyList())) } ?: t.level
                     val file = (t.from as? SoundFrom.Added)?.file
                     // Without the file itself, so that equal projects are equal.
-                    ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level))
+                    ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level, tempo = 100), t.tempo)
                 },
                 draft.named,
                 draft.subtitles?.mapNotNull { s ->
@@ -208,7 +215,11 @@ data class Project(
                 is Channels.Mix -> put("mix", c.count)
                 is Channels.Map -> put("map", JSONArray(c.inputs.map { it ?: -1 }))
             }
-            if (!s.shape.isNone) put("shape", JSONObject().put("compression", s.shape.compression.name.lowercase()).put("bass", s.shape.bassDb).put("middle", s.shape.middleDb).put("treble", s.shape.trebleDb))
+            if (!s.shape.isNone) put("shape", JSONObject().put("compression", s.shape.compression.name.lowercase()).put("bass", s.shape.bassDb).put("middle", s.shape.middleDb).put("treble", s.shape.trebleDb).apply { if (s.shape.pitch != 0) put("pitch", s.shape.pitch) })
+            if (track.tempo != 100) put("tempo", track.tempo)
+            if (s.fadeInMs > 0) put("fadeInMs", s.fadeInMs)
+            if (s.fadeOutMs > 0) put("fadeOutMs", s.fadeOutMs)
+            if (s.curve.isNotEmpty()) put("curve", JSONArray(s.curve.map { JSONObject().put("atUs", it.atUs).put("db", it.db) }))
             s.encoding?.let { put("convert", JSONObject().put("codec", it.codec.name.lowercase()).put("kbps", it.kbps).put("bits", it.bits)) }
         }
 
@@ -230,14 +241,16 @@ data class Project(
             }
             val shape = optJSONObject("shape")?.run {
                 val compression = Compression.entries.find { it.name.lowercase() == getString("compression") } ?: throw JSONException("unknown compression")
-                SoundShape(compression, getInt("bass"), getInt("middle"), getInt("treble"))
+                SoundShape(compression, getInt("bass"), getInt("middle"), getInt("treble"), optInt("pitch"))
             } ?: SoundShape.NONE
             return ProjectTrack(
                 number("sound"),
                 SoundTrack(
                     SoundFrom.Videos(getInt("track")), getString("language"), getBoolean("default"), getInt("shiftMs"), level,
-                    number("rate"), channels, encoding, shape,
+                    number("rate"), channels, encoding, shape, fadeInMs = optInt("fadeInMs"), fadeOutMs = optInt("fadeOutMs"),
+                    curve = optJSONArray("curve")?.let { c -> List(c.length()) { c.getJSONObject(it).run { CurvePoint(getLong("atUs"), getDouble("db")) } } }.orEmpty(),
                 ),
+                optInt("tempo", 100),
             )
         }
 

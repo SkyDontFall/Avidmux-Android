@@ -122,8 +122,9 @@ class ProjectTest {
     private val music = FakeSound("music", 2, 123_456_789)
     private val processed = draft.copy(sound = listOf(
         SoundTrack(SoundFrom.Added(music, 1), "fra", true, -1500, Level.Gain(-3.5), 44100, Channels.Map(listOf(1, null)), Encoding(SoundCodec.Mp3, 256),
-            SoundShape(Compression.Medium, 3, -12, 12)),
-        SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, draft.exportSegments)), channels = Channels.Mix(6)),
+            SoundShape(Compression.Medium, 3, -12, 12, pitch = -7), tempo = 150),
+        SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, draft.exportSegments)), channels = Channels.Mix(6),
+            fadeInMs = 1500, fadeOutMs = 10_000, curve = listOf(CurvePoint(0, -40.0), CurvePoint(1_234_567, 12.0), CurvePoint(2_000_000, -3.5))),
         SoundTrack(SoundFrom.Videos(0), level = Level.Normalized(Peak(null, draft.exportSegments)), encoding = Encoding(SoundCodec.Flac, bits = 24)),
         SoundTrack(SoundFrom.Videos(0), level = Level.Normalized()),
     ))
@@ -158,7 +159,12 @@ class ProjectTest {
             { put("sound", 1) }, { put("track", -1) }, { put("gainDb", 31) }, { put("rate", 1) }, { put("language", "x") }, { remove("shiftMs") },
             { getJSONObject("convert").put("codec", "midi") }, { put("map", org.json.JSONArray(listOf(1, 2, 3))) },
             { getJSONObject("shape").put("compression", "loud") }, { getJSONObject("shape").put("bass", 13) }, { getJSONObject("shape").remove("treble") },
+            { getJSONObject("shape").put("pitch", 13) }, { put("tempo", 401) }, { put("fadeInMs", 10_001) }, { put("fadeOutMs", -1) },
+            { put("curve", org.json.JSONArray().put(JSONObject().put("atUs", 5).put("db", 0)).put(JSONObject().put("atUs", 5).put("db", 1))) },
+            { put("curve", org.json.JSONArray().put(JSONObject().put("atUs", 5).put("db", 12.5))) },
         ).map(::changedTrack)) assertEquals(text, "This project file is damaged.", failure(text))
+        val videos = JSONObject(projectOf(processed).toJson()).apply { getJSONArray("tracks").getJSONObject(1).put("tempo", 120) }.toString()
+        assertEquals("only an added file has a tempo", "This project file is damaged.", failure(videos))
     }
 
     @Test

@@ -26,9 +26,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
+import app.avidmuxport.engine.CurvePoint
 import app.avidmuxport.engine.Channels
 import app.avidmuxport.engine.SoundShape
 import app.avidmuxport.engine.Compression
@@ -284,6 +287,50 @@ class SoundScreenTest : ScreenTest() {
         shows("The edit has changed since, so the peak is measured again when exporting.")
         model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Reencode, tracks = draft.sound), Container.Mkv)
         assertTrue(finished().note!!.startsWith("Track 1 had changed and was measured again: "))
+    }
+
+    /** Pitch, fades and the volume curve: set in the sheet, the curve with a finger on the waveform, each an undo step. */
+    @Test
+    fun pitchFadesAndTheVolumeCurve() {
+        open("h264_bf.mp4")
+        openAudio()
+        tap("Settings")
+        model.changeSound { it.changed(0) { t -> t.copy(shape = t.shape.copy(pitch = 3), fadeInMs = 1000) } }
+        screen.waitForIdle()
+        shows("+3 semitones")
+        shows("1 s")
+        shows("Its settings change the sound itself, so it cannot be copied.")
+        tap("Change on the timeline")
+        assertTrue("the curve is being changed", state.curving)
+        shows("Volume curve of track 1")
+        val timeline = screen.onNodeWithContentDescription("Position")
+        // The middle of the waveform is −14 dB: +12 at the top, −40 at the bottom.
+        timeline.performTouchInput { down(Offset(centerX, height - (8 + 24).dp.toPx())); up() }
+        val added = state.soundTracks.single().curve.single()
+        assertEquals(-14.0, added.db, 0.51)
+        assertTrue("$added", added.atUs in 1_000_000..9_000_000)
+        timeline.performTouchInput {
+            down(Offset(centerX, height - (8 + 24).dp.toPx()))
+            repeat(10) { moveBy(Offset(0f, -2.dp.toPx())) }
+            up()
+        }
+        val moved = state.soundTracks.single().curve.single()
+        assertEquals("the same time", added.atUs, moved.atUs)
+        assertTrue("louder: $moved", moved.db > added.db + 15)
+        picture("audio_curve")
+        timeline.performTouchInput { down(Offset(centerX, height - (8 + 24 + 20).dp.toPx())); up() }
+        assertEquals("a tap on a point removes it", emptyList<CurvePoint>(), state.soundTracks.single().curve)
+        timeline.performTouchInput { down(Offset(centerX - 100.dp.toPx(), height - 10.dp.toPx())); up() }
+        timeline.performTouchInput { down(Offset(centerX + 100.dp.toPx(), height - 50.dp.toPx())); up() }
+        assertEquals(2, state.soundTracks.single().curve.size)
+        model.undo()
+        assertEquals(1, state.soundTracks.single().curve.size)
+        tap("Done")
+        assertFalse(state.curving)
+        val position = draft.frame
+        timeline.performTouchInput { down(Offset(centerX + 100.dp.toPx(), height - 20.dp.toPx())); up() }
+        assertEquals("without the curve, the waveform moves the position again", 1, state.soundTracks.single().curve.size)
+        assertTrue(draft.frame != position)
     }
 
     /** Normalizing measures after them, so a change asks for a new measurement. */

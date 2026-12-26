@@ -267,8 +267,12 @@ Layout Layout::of(const std::vector<Segment>& segments, AVRational base, int64_t
 }
 
 std::vector<Piece> piecesOf(const SoundTrack& track, const Layout& layout) {
-    if (track.file)
-        return {{0, layout.length, track.file, track.track, track.file->extent(track.track).start + layout.start - track.shift}};
+    if (track.file) {
+        // The file starts at the time of the shift in the edited video, and plays at its tempo from there on.
+        Piece p{0, layout.length, track.file, track.track, track.file->extent(track.track).start + av_rescale(layout.start - track.shift, track.tempo, 100)};
+        if (track.tempo != 100) p.motion.speed = track.tempo, p.motion.keepsPitch = true, p.motion.check();
+        return {p};
+    }
     std::vector<Piece> v;
     for (auto& p : layout.parts) {
         const Source& s = *p.segment.source;

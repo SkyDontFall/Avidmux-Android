@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -126,6 +127,36 @@ class SoundTest {
         assertTrue(t.copy(level = Level.Normalized()).isProcessed)
         assertTrue(t.copy(rate = 48000).isProcessed)
         assertTrue(t.copy(channels = Channels.Mix(2)).isProcessed)
+        assertTrue(t.copy(shape = SoundShape(pitch = 1)).isProcessed)
+        assertTrue(t.copy(fadeOutMs = 1).isProcessed)
+        assertTrue(t.copy(curve = listOf(CurvePoint(0, 0.0))).isProcessed)
+        assertTrue(SoundTrack(SoundFrom.Added(FakeSound("x")), tempo = 99).isProcessed)
+        // A fade of the picture fades the videos' own sound, not an added file, unless it is turned off.
+        val faded = listOf(Segment(a, 0..49).copy(effects = Effects(fadeIn = Fade(0, 400_000))))
+        assertTrue(t.isProcessedIn(faded))
+        assertFalse(SoundTrack(SoundFrom.Added(FakeSound("x"))).isProcessedIn(faded))
+        assertFalse(t.isProcessedIn(listOf(Segment(a, 0..49).copy(effects = Effects(fadeIn = Fade(0, 400_000, sound = false))))))
+    }
+
+    @Test
+    fun fadesAndTheCurveReachTheEngineInSecondsOfTheExport() {
+        // 2 s at normal speed with a fade out of the picture over its last 0.4 s, then 1 s at twice the speed with a fade in over 0.8 s of the source.
+        val segments = listOf(
+            Segment(a, 0..49).copy(effects = Effects(fadeOut = Fade(1_560_000, 1_960_000))),
+            Segment(a, 50..99).copy(effects = Effects(fadeIn = Fade(2_000_000, 2_800_000)), motion = Motion(Speed(200))),
+        )
+        val t = tracks[0].copy(level = Level.Gain(-6.0), fadeInMs = 500, fadeOutMs = 250, curve = listOf(CurvePoint(1_000_000, -3.0), CurvePoint(2_500_000, 6.0)))
+        val numbers = t.nativeNumbers(segments, 500_000)
+        val gain = 10.0.pow(-6.0 / 20)
+        val want = listOf(
+            gain, 2.0, 0.5, -3.0, 2.0, 6.0, 4.0,
+            -1e9, 1e9, 0.0, 0.5, -1e9, 1e9, 3.0, 2.75,
+            0.0, 2.0, 1.96, 1.56, 2.0, 3.0, 2.0, 2.4,
+        )
+        assertEquals(want.size, numbers.size)
+        for ((i, w) in want.withIndex()) assertEquals("number $i", w, numbers[i], 1e-9)
+        assertEquals("an added file hears only its own fades", listOf(1.0, 0.0, 0.0),
+            SoundTrack(SoundFrom.Added(FakeSound("x"))).nativeNumbers(segments, 0))
     }
 
     @Test

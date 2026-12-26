@@ -255,7 +255,7 @@ object Exporter {
         fun converted(i: Int, encoding: Encoding, reason: String?) =
             PlannedTrack(tracks[i], sources[i], tracks[i].formatFor(sources[i] ?: SILENT, encoding), reason)
 
-        val copies = tracks.indices.filter { !convertAll && tracks[it].encoding == null && !tracks[it].isProcessed }
+        val copies = tracks.indices.filter { !convertAll && tracks[it].encoding == null && !tracks[it].isProcessedIn(edit.segments) }
         val whyNot = if (copies.isEmpty()) emptyMap() else copies.zip(problems(copies.map { PlannedTrack(tracks[it], sources[it], null) })).toMap()
         return tracks.mapIndexed { i, t ->
             val wanted = t.encoding
@@ -268,6 +268,7 @@ object Exporter {
                     converted(i, wanted.copy(bits = 16), "Android finds only 16-bit PCM in MOV files.")
                 wanted != null || convertAll -> converted(i, wanted ?: fallback, null)
                 t.isProcessed -> converted(i, fallback, "Its settings change the sound itself.")
+                t.isProcessedIn(edit.segments) -> converted(i, fallback, "A fade of the picture fades its sound too.")
                 problem.isNullOrEmpty() -> PlannedTrack(t, sources[i], null)
                 else -> converted(i, fallback, problem)
             }
@@ -369,6 +370,38 @@ object Exporter {
     private const val MEASURING = 0.3
 }
 
+/**
+ * The numbers of this track that are not whole, as the native side reads them: the gain, the points of the volume curve, and the
+ * fades. Times are in seconds since the start of the export of [segments], which begins at [startUs] of the edited video.
+ */
+internal fun SoundTrack.nativeNumbers(segments: List<Segment>, startUs: Long): List<Double> = buildList {
+    add(level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) })
+    add(curve.size.toDouble())
+    for (p in curve) {
+        add((p.atUs - startUs) / 1e6)
+        add(p.db)
+    }
+    // Each fade: where it counts, where it is silent and where it is as loud as without it.
+    val fades = mutableListOf<List<Double>>()
+    val length = segments.sumOf { it.durationUs } / 1e6
+    val always = 1e9
+    if (fadeInMs > 0) fades += listOf(-always, always, 0.0, fadeInMs / 1000.0)
+    if (fadeOutMs > 0) fades += listOf(-always, always, length, length - fadeOutMs / 1000.0)
+    if (from is SoundFrom.Videos) {
+        var begin = 0L
+        for (s in segments) {
+            for ((fade, isIn) in listOf(s.effects.fadeIn to true, s.effects.fadeOut to false)) {
+                if (fade == null || !fade.sound || s.motion.still != null || s.motion.holdUs > 0) continue
+                val (a, b) = listOf(fade.startUs, fade.endUs).map { begin + s.timeAt(it.toDouble()) }
+                fades += listOf(begin / 1e6, (begin + s.durationUs) / 1e6, (if (isIn) a else b) / 1e6, (if (isIn) b else a) / 1e6)
+            }
+            begin += s.durationUs
+        }
+    }
+    add(fades.size.toDouble())
+    fades.forEach(::addAll)
+}
+
 /** What silence is written as. */
 internal val SILENT = AudioTrack("", 2, 48000, "")
 
@@ -391,9 +424,9 @@ internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
             // While nobody has changed the tracks, the file's own language is kept, whatever it is.
             t.from.track, if (tracks == null) 1 else 0, if (t.isDefault) 1 else 0, format?.run { codec.ordinal + 1 } ?: 0,
             format?.rate ?: 0, format?.channels ?: 0, format?.bits ?: 0, source?.channels ?: 0, map.size,
-        ) + List(6) { map.getOrElse(it) { -1 } } + t.shape.run { listOf(compression.ordinal, bassDb, middleDb, trebleDb) }
+        ) + List(6) { map.getOrElse(it) { -1 } } + t.shape.run { listOf(compression.ordinal, bassDb, middleDb, trebleDb, pitch) } + t.tempo
     }.toIntArray(),
-    DoubleArray(plan.size) { i -> plan[i].track.level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) } },
+    plan.flatMap { it.track.nativeNumbers(segments, startUs) }.toDoubleArray(),
     Array(plan.size) { plan[it].track.language },
     segments.nativeEffects(),
 )

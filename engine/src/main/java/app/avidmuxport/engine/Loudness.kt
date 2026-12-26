@@ -7,12 +7,14 @@ import kotlin.math.roundToLong
  * A run of sound without a cut, in nanoseconds: what [track] of [file] has from [from] on is heard from [out] on in the
  * edited video. [file] is a [VideoSource] or a [SoundSource], or null for silence.
  */
-class SoundPiece(val out: Long, val length: Long, val from: Long, val track: Int, val file: AutoCloseable?, private val segment: Segment? = null) {
+class SoundPiece(
+    val out: Long, val length: Long, val from: Long, val track: Int, val file: AutoCloseable?, private val segment: Segment? = null, private val tempo: Int = 100,
+) {
     private val start = segment?.placeAt(0.0) ?: 0.0
 
-    /** From the clock of the edited video to that of the file, and back. With a [segment], its speed and direction count. */
-    fun inFile(time: Long): Long = if (segment == null) from + time - out else from + ((segment.placeAt((time - out) / 1000.0) - start) * 1000).roundToLong()
-    fun inEdit(time: Long): Long = if (segment == null) out + time - from else {
+    /** From the clock of the edited video to that of the file, and back. With a [segment], its speed and direction count, else the [tempo] in percent. */
+    fun inFile(time: Long): Long = if (segment == null) from + (time - out) * tempo / 100 else from + ((segment.placeAt((time - out) / 1000.0) - start) * 1000).roundToLong()
+    fun inEdit(time: Long): Long = if (segment == null) out + (time - from) * 100 / tempo else {
         val at = segment.timeAt(start + (time - from) / 1000.0) * 1000
         out + at.roundToLong()
     }
@@ -32,7 +34,7 @@ fun SoundTrack.pieces(main: VideoSource, segments: List<Segment>): List<SoundPie
                 -2 -> null
                 -1 -> (from as SoundFrom.Added).file as SoundSource
                 else -> segments[which].source as VideoSource
-            }, segments.getOrNull(i).takeIf { from is SoundFrom.Videos },
+            }, segments.getOrNull(i).takeIf { from is SoundFrom.Videos }, tempo,
         )
     }
 }

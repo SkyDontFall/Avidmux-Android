@@ -199,7 +199,12 @@ void AudioReader::read(float** planes, int offset, int count) {
 }
 
 SoundStream::SoundStream(const SoundTrack& track, const Layout& layout, const AVChannelLayout* channels)
-    : pieces_(piecesOf(track, layout)), gain_(static_cast<float>(track.gain)) {
+    : track_(track), pieces_(piecesOf(track, layout)), gain_(static_cast<float>(track.gain)) {
+    if (track.pitch < -12 || track.pitch > 12) throw Error("The pitch is not possible.");
+    for (auto& r : track.ramps)
+        if (!(r.zoneStart <= r.zoneEnd) || r.zero == r.full) throw Error("A fade of the sound is not possible.");
+    for (size_t i = 1; i < track.curve.size(); i++)
+        if (!(track.curve[i - 1].first < track.curve[i].first)) throw Error("The points of the volume curve are not in order.");
     format_.rate = track.rate;
     format_.inputs = track.inputs;
     format_.map = track.map;
@@ -210,7 +215,7 @@ SoundStream::SoundStream(const SoundTrack& track, const Layout& layout, const AV
     if (!track.shape.isNone()) shaper_ = std::make_unique<Shaper>(track.shape, format_.rate, format_.layout);
 }
 
-void SoundStream::seek(int64_t sample) {
+void SoundStream::seekPieces(int64_t sample) {
     if (ready_ && sample == at_) return;
     at_ = sample;
     piece_ = 0;
@@ -302,29 +307,89 @@ void SoundStream::take(float** planes, int offset, int count) {
     else in(planes, offset, count);
 }
 
-void SoundStream::read(float** planes, int offset, int count) {
-    if (shaper_ && at_ != shaperAt_) {
+void SoundStream::pitched(float** planes, int offset, int count, int64_t at) {
+    if (!track_.pitch) {
+        seekPieces(at);
+        readPieces(planes, offset, count);
+        return;
+    }
+    if (at != pitchAt_) {
+        // A tape that runs faster by the ratio makes it higher, and the Tempo brings back the length. Both remember a little of what
+        // came before, so they start a quarter of a second earlier. The Tempo chooses its pieces by what it played before, so after a
+        // seek the sound is the same as when playing up to there, but not each sample.
+        const double ratio = std::pow(2.0, track_.pitch / 12.0);
+        const int64_t begin = std::max<int64_t>(0, at - format_.rate / 4);
+        seekPieces(begin);
+        pitchGlide_ = std::make_unique<Glide>(format_.layout.nb_channels, [ratio](int64_t k) { return double(k) * ratio; });
+        pitchTempo_ = std::make_unique<Tempo>(format_.layout.nb_channels, format_.rate, [ratio](int64_t k) { return std::llround(double(k) / ratio); });
+        pitchAt_ = begin;
+        if (begin < at) {
+            std::vector<std::vector<float>> unused(format_.layout.nb_channels, std::vector<float>(size_t(at - begin)));
+            std::vector<float*> to;
+            for (auto& u : unused) to.push_back(u.data());
+            pitched(to.data(), 0, int(at - begin), begin);
+        }
+    }
+    pitchTempo_->read(planes, offset, count, [this](float** to, int o, int n) {
+        pitchGlide_->read(to, o, n, [this](float** from, int p, int m) { readPieces(from, p, m); });
+    });
+    pitchAt_ = at + count;
+}
+
+void SoundStream::shaped(float** planes, int offset, int count, int64_t at) {
+    if (shaper_ && at != shaperAt_) {
         // The filters remember what came before. So after a seek they hear the 200 ms before it, which gives what playing up to there gives.
-        const int64_t target = at_, from = std::max<int64_t>(0, target - format_.rate / 5);
+        const int64_t from = std::max<int64_t>(0, at - format_.rate / 5);
         shaper_->reset();
-        if (from < target) {
-            std::vector<std::vector<float>> before(format_.layout.nb_channels, std::vector<float>(size_t(target - from)));
+        if (from < at) {
+            std::vector<std::vector<float>> before(format_.layout.nb_channels, std::vector<float>(size_t(at - from)));
             std::vector<float*> to;
             for (auto& b : before) to.push_back(b.data());
-            seek(from);
-            readPieces(to.data(), 0, int(target - from));
-            shaper_->process(to.data(), 0, int(target - from));
+            pitched(to.data(), 0, int(at - from), from);
+            shaper_->process(to.data(), 0, int(at - from));
         }
-        shaperAt_ = target;
+        shaperAt_ = at;
     }
-    readPieces(planes, offset, count);
-    if (shaper_) shaper_->process(planes, offset, count), shaperAt_ = at_;
-    if (gain_ != 1)
+    pitched(planes, offset, count, at);
+    if (shaper_) shaper_->process(planes, offset, count), shaperAt_ = at + count;
+}
+
+double SoundStream::envelope(int64_t sample) const {
+    const double t = double(sample) / format_.rate;
+    double db = 0;
+    const auto& c = track_.curve;
+    if (!c.empty()) {
+        if (t <= c.front().first) db = c.front().second;
+        else if (t >= c.back().first) db = c.back().second;
+        else {
+            const auto next = std::upper_bound(c.begin(), c.end(), t, [](double x, const std::pair<double, double>& p) { return x < p.first; });
+            const auto& [t0, d0] = *(next - 1);
+            const auto& [t1, d1] = *next;
+            db = d0 + (d1 - d0) * (t - t0) / (t1 - t0);
+        }
+    }
+    double factor = db ? std::pow(10.0, db / 20) : 1;
+    for (const auto& r : track_.ramps)
+        if (t >= r.zoneStart && t < r.zoneEnd) factor *= std::clamp((t - r.zero) / (r.full - r.zero), 0.0, 1.0);
+    return factor;
+}
+
+void SoundStream::read(float** planes, int offset, int count) {
+    shaped(planes, offset, count, pos_);
+    const bool shaping = !track_.curve.empty() || !track_.ramps.empty();
+    if (gain_ != 1 || shaping) {
+        std::vector<float> factors(size_t(count), gain_);
+        if (shaping)
+            for (int i = 0; i < count; i++) factors[size_t(i)] = float(gain_ * envelope(pos_ + i));
         for (int c = 0; c < format_.layout.nb_channels; c++)
-            for (float *v = planes[c] + offset, *stop = v + count; v < stop; v++) {
-                *v *= gain_;
-                if (gain_ > 1 && std::abs(*v) > 1) clipped_++, *v = *v > 0 ? 1.f : -1.f;
+            for (int i = 0; i < count; i++) {
+                float& v = planes[c][offset + i];
+                const float f = factors[size_t(i)];
+                v *= f;
+                if (f > 1 && std::abs(v) > 1) clipped_++, v = v > 0 ? 1.f : -1.f;
             }
+    }
+    pos_ += count;
 }
 
 void SoundStream::readPieces(float** planes, int offset, int count) {
@@ -385,7 +450,10 @@ void Loudness::read(int64_t first, float* out, int count) {
 
 double peakOf(const SoundTrack& track, const Layout& layout, const Progress& progress) {
     SoundTrack plain = track;
+    // Normalizing comes before the volume curve and the fades.
     plain.gain = 1;
+    plain.curve.clear();
+    plain.ramps.clear();
     SoundStream sound(plain, layout);
     constexpr int BLOCK = 8192;
     std::vector<std::vector<float>> block(sound.format().layout.nb_channels, std::vector<float>(BLOCK));

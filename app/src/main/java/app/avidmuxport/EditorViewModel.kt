@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import app.avidmuxport.engine.AddedSound
 import app.avidmuxport.engine.Container
+import app.avidmuxport.engine.CurvePoint
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Effects
@@ -83,6 +84,8 @@ data class EditorState(
     val sounds: Map<AddedSound, OpenSound> = emptyMap(),
     /** The number of the audio track that playing lets the user hear. */
     val heard: Int = 0,
+    /** Whether a finger on the waveform changes the volume curve of that track. */
+    val curving: Boolean = false,
     val clipboard: List<Segment> = emptyList(),
     /** 0..1 while looking for a black frame or black borders, else null. */
     val searching: Float? = null,
@@ -273,7 +276,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         _state.update {
             it.copy(
-                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, picture = null, pictureFrame = null, pictureProblem = null,
+                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, curving = false, picture = null, pictureFrame = null, pictureProblem = null,
             )
         }
         show(History(draft))
@@ -582,6 +585,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Fades the first of these segments in, or the last one out. A length of 0 takes the fade away. */
     fun changeFade(frames: IntRange, only: Footage?, isIn: Boolean, lengthUs: Long, color: Int) = edit { it.withFade(frames, only, isIn, lengthUs, color) }
 
+    /** Whether that fade fades the videos' own sound too. */
+    fun changeFadeSound(frames: IntRange, only: Footage?, isIn: Boolean, sound: Boolean) = edit { it.withFadeSound(frames, only, isIn, sound) }
+
     fun changeZoom(frames: IntRange, only: Footage?, start: ZoomPart, end: ZoomPart) = edit { it.withZoom(frames, only, start, end) }
 
     /** Lets the user set this on the picture, or no longer anything. */
@@ -669,6 +675,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun resetSound() {
         cancelMeasuring()
         edit { it.copy(sound = null) }
+    }
+
+    /** Lets the user change the volume curve of this track on the timeline, or stops that with null. */
+    fun editCurve(track: Int?) {
+        if (track != null) hear(track)
+        _state.update { it.copy(curving = track != null) }
+    }
+
+    /** The volume curve of the track that is heard. */
+    fun changeCurve(points: List<CurvePoint>) {
+        val at = state.value.heardNumber
+        changeSound { tracks -> tracks.changed(at) { it.copy(curve = points) } }
     }
 
     /** Lets the user hear this track when playing. */

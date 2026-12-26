@@ -92,7 +92,16 @@ struct SoundTrack {
     int inputs = 0;        // channels that map refers to
     std::vector<int> map;  // the input for each channel, or -1 for silence; empty mixes as usual
     double gain = 1;
-    Shape shape;  // before the gain
+    Shape shape;    // before the gain
+    int pitch = 0;  // in semitones, before the shape; the length stays
+    int tempo = 100;  // of an added file, in percent; its pitch stays
+    /** Points of the volume curve: seconds since the start of the export, and dB. Straight in dB between them. After the gain. */
+    std::vector<std::pair<double, double>> curve;
+    /** A fade: in seconds since the start of the export, silent at zero and as it is at full, straight in between. Only inside of the zone. */
+    struct Ramp {
+        double zoneStart, zoneEnd, zero, full;
+    };
+    std::vector<Ramp> ramps;
     int64_t bitrate = 0;
     int bits = 16;
 };

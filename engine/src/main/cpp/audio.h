@@ -91,15 +91,28 @@ public:
     /** In samples per channel. */
     int64_t length() const { return length_; }
     /** Goes to a sample of the output. */
-    void seek(int64_t sample);
+    void seek(int64_t sample) { pos_ = sample; }
     /** Fills count samples per channel, starting at offset in each plane. After the end there is silence. */
     void read(float** planes, int offset, int count);
-    /** The same before the shape and the gain. */
-    void readPieces(float** planes, int offset, int count);
-    /** Samples so far that the gain pushed past the highest value there is. */
+    /** Samples so far that the gain, the volume curve or the fades pushed past the highest value there is. */
     int64_t clipped() const { return clipped_; }
 
 private:
+    /** The pieces one after the other, from at_ on. */
+    void seekPieces(int64_t sample);
+    void readPieces(float** planes, int offset, int count);
+    /** The same with another pitch, from this sample on. */
+    void pitched(float** planes, int offset, int count, int64_t at);
+    /** The same with the shape. */
+    void shaped(float** planes, int offset, int count, int64_t at);
+    /** What the volume curve and the fades multiply this sample with. */
+    double envelope(int64_t sample) const;
+
+    SoundTrack track_;  // only pitch, curve and ramps count here
+    int64_t pos_ = 0;   // of the output
+    std::unique_ptr<Glide> pitchGlide_;
+    std::unique_ptr<Tempo> pitchTempo_;
+    int64_t pitchAt_ = -1;  // the sample the pitch goes on with
     /** How many samples before a place in the middle of a piece to start reading. */
     int64_t warmUp(const Piece& p) const;
     int64_t sampleAt(int64_t time) const { return av_rescale(time, format_.rate, NANO.den); }

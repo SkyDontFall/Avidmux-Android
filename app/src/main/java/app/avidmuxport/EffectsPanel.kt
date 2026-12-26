@@ -167,6 +167,7 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
                     model.changeFade(frames, only, isIn, it, fade?.color ?: Fade.BLACK)
                 }
             }
+            if (fade != null) FilterChip(fade.sound, { model.changeFadeSound(frames, only, isIn, !fade.sound) }, { Text("The sound fades too") })
         }
 
         Setting("Interlaced video") {

@@ -140,21 +140,42 @@ data class Encoding(val codec: SoundCodec, val kbps: Int? = null, val bits: Int?
 /** How strongly loud and quiet parts are brought together. The numbers behind each are in shaper.cpp and in the brief. */
 enum class Compression(val label: String) { Off("Off"), Light("Light"), Medium("Medium"), Strong("Strong") }
 
-/** Bands in dB, and compression. They come before the level, so normalizing measures after them. */
-data class SoundShape(val compression: Compression = Compression.Off, val bassDb: Int = 0, val middleDb: Int = 0, val trebleDb: Int = 0) {
+/**
+ * Pitch in semitones, bands in dB, and compression, in this order. They come before the level, so normalizing measures after them.
+ * Another pitch keeps the length.
+ */
+data class SoundShape(
+    val compression: Compression = Compression.Off, val bassDb: Int = 0, val middleDb: Int = 0, val trebleDb: Int = 0, val pitch: Int = 0,
+) {
     init {
-        require(listOf(bassDb, middleDb, trebleDb).all { it in BAND }) { "bad shape $this" }
+        require(listOf(bassDb, middleDb, trebleDb).all { it in BAND } && pitch in PITCH) { "bad shape $this" }
     }
 
     val isNone get() = this == NONE
 
     /** What is changed, for the user. */
     val names: List<String>
-        get() = listOfNotNull("compression".takeIf { compression != Compression.Off }, "bass".takeIf { bassDb != 0 }, "middle".takeIf { middleDb != 0 }, "treble".takeIf { trebleDb != 0 })
+        get() = listOfNotNull(
+            "pitch".takeIf { pitch != 0 }, "compression".takeIf { compression != Compression.Off }, "bass".takeIf { bassDb != 0 },
+            "middle".takeIf { middleDb != 0 }, "treble".takeIf { trebleDb != 0 },
+        )
 
     companion object {
         val BAND = -12..12
+        val PITCH = -12..12
         val NONE = SoundShape()
+    }
+}
+
+/** A point of the volume curve of a track: a time of the edited video, and a change in dB. */
+data class CurvePoint(val atUs: Long, val db: Double) {
+    init {
+        require(atUs >= 0 && db in LOWEST_DB..HIGHEST_DB) { "bad point $this" }
+    }
+
+    companion object {
+        const val LOWEST_DB = -40.0
+        const val HIGHEST_DB = 12.0
     }
 }
 
@@ -172,9 +193,18 @@ data class SoundTrack(
     val channels: Channels = Channels.Same,
     val encoding: Encoding? = null,
     val shape: SoundShape = SoundShape.NONE,
+    /** Only of an added file, in percent. Its pitch stays. The videos' own sound follows the speed of their picture. */
+    val tempo: Int = 100,
+    /** At the start and the end of the export. */
+    val fadeInMs: Int = 0, val fadeOutMs: Int = 0,
+    /** In order of time, each time once. Before the first point and after the last one, their value goes on. */
+    val curve: List<CurvePoint> = emptyList(),
 ) {
     init {
         require(from.track >= 0 && language.matches(LANGUAGE) && shiftMs in -MAX_SHIFT_MS..MAX_SHIFT_MS) { "bad track $this" }
+        require(tempo in TEMPO && (tempo == 100 || from is SoundFrom.Added)) { "bad tempo $tempo" }
+        require(fadeInMs in 0..LONGEST_FADE_MS && fadeOutMs in 0..LONGEST_FADE_MS) { "bad fades $fadeInMs, $fadeOutMs" }
+        require(curve.zipWithNext().all { (a, b) -> a.atUs < b.atUs }) { "bad curve $curve" }
         require(rate == null || rate in RATES) { "bad rate $rate" }
         if (encoding != null) require(rate == null || encoding.codec.takesRate(rate)) { "bad rate for ${encoding.codec}" }
         val count = when (channels) { Channels.Same -> 0; is Channels.Mix -> channels.count; is Channels.Map -> channels.inputs.size }
@@ -182,7 +212,12 @@ data class SoundTrack(
     }
 
     /** Whether the settings need the sound to be decoded. Moving it does not. */
-    val isProcessed: Boolean get() = level != Level.None || rate != null || channels != Channels.Same || !shape.isNone
+    val isProcessed: Boolean
+        get() = level != Level.None || rate != null || channels != Channels.Same || !shape.isNone || tempo != 100 || fadeInMs > 0 || fadeOutMs > 0 ||
+            curve.isNotEmpty()
+
+    /** The same in an export of these [segments], whose fades of the picture can fade the videos' own sound. */
+    fun isProcessedIn(segments: List<Segment>): Boolean = isProcessed || from is SoundFrom.Videos && segments.any { it.fadesSound }
 
     /** Whether the peak still has to be found for an export of [part]. */
     fun needsMeasuring(part: List<Segment>): Boolean = level is Level.Normalized && level.measured?.part != part
@@ -191,6 +226,8 @@ data class SoundTrack(
         const val UNKNOWN_LANGUAGE = "und"
         const val MAX_SHIFT_MS = 24 * 3600 * 1000
         val RATES = listOf(32000, 44100, 48000, 96000)
+        val TEMPO = 25..400
+        const val LONGEST_FADE_MS = 10_000
         private val LANGUAGE = Regex("[a-z]{3}")
 
         /** The tracks of a file as they are. */
@@ -238,7 +275,8 @@ fun SoundTrack.sourceTrack(main: Footage, segments: List<Segment>): AudioTrack? 
 fun List<SoundTrack>.changed(index: Int, change: (SoundTrack) -> SoundTrack): List<SoundTrack> = mapIndexed { i, old ->
     if (i != index) return@mapIndexed old
     val new = change(old)
-    val same = new.from == old.from && new.shiftMs == old.shiftMs && new.rate == old.rate && new.channels == old.channels && new.shape == old.shape
+    val same = new.from == old.from && new.shiftMs == old.shiftMs && new.rate == old.rate && new.channels == old.channels && new.shape == old.shape &&
+        new.tempo == old.tempo
     if (same || new.level !is Level.Normalized) new else new.copy(level = Level.Normalized())
 }
 
@@ -267,3 +305,6 @@ fun soundModel(main: Footage, segments: List<Segment>): Footage =
 
 /** Which of its audio tracks a video gives for this track number: its last one if it has fewer. Null if it is silent. */
 fun Footage.trackFor(track: Int): Int? = if (info.audio.isEmpty()) null else minOf(track, info.audio.lastIndex)
+
+/** Whether a fade of the picture of this segment fades its own sound too. */
+val Segment.fadesSound: Boolean get() = effects.fadeIn?.sound == true || effects.fadeOut?.sound == true

@@ -125,8 +125,8 @@ data class Zoom(val start: ZoomPart, val end: ZoomPart, val startUs: Long, val e
 /** What happens where a picture has another shape than the output. The order matches the native enum. */
 enum class Fill(val label: String) { Borders("Borders"), Cut("Cut off the edges"), Stretch("Stretch") }
 
-/** The picture comes out of a [color], or goes into it, between two times of its video. */
-data class Fade(val startUs: Long, val endUs: Long, val color: Int = BLACK) {
+/** The picture comes out of a [color], or goes into it, between two times of its video. With [sound], its own sound fades with it. */
+data class Fade(val startUs: Long, val endUs: Long, val color: Int = BLACK, val sound: Boolean = true) {
     init {
         require(startUs < endUs && color in 0..WHITE) { "bad fade $this" }
     }
@@ -267,10 +267,10 @@ data class Effects(
 
         private val Fill.id get() = name.lowercase()
         private fun ZoomPart.toJson() = JSONObject().put("left", left).put("top", top).put("size", size)
-        private fun Fade.toJson() = JSONObject().put("startUs", startUs).put("endUs", endUs).put("color", color)
+        private fun Fade.toJson() = JSONObject().put("startUs", startUs).put("endUs", endUs).put("color", color).apply { if (!sound) put("sound", false) }
 
         internal fun fromJson(json: JSONObject): Effects = json.run {
-            fun fade(name: String) = optJSONObject(name)?.run { Fade(getLong("startUs"), getLong("endUs"), getInt("color")) }
+            fun fade(name: String) = optJSONObject(name)?.run { Fade(getLong("startUs"), getLong("endUs"), getInt("color"), optBoolean("sound", true)) }
             Effects(
                 optInt("turn"), optBoolean("mirrored"), optBoolean("flipped"),
                 optJSONObject("crop")?.run { Crop(getInt("left"), getInt("top"), getInt("width"), getInt("height")) },

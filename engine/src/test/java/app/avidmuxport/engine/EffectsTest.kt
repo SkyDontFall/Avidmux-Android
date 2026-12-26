@@ -14,7 +14,7 @@ class EffectsTest {
     private val a = FakeFootage("a", 100)
     private val b = FakeFootage("b", 30)
     private val info = a.info
-    private val all = Effects(90, mirrored = true, flipped = true, Crop(10, 20, 100, 200), Fill.Cut, Fade(0, 500_000), Fade(1_000_000, 1_500_000, Fade.WHITE))
+    private val all = Effects(90, mirrored = true, flipped = true, Crop(10, 20, 100, 200), Fill.Cut, Fade(0, 500_000), Fade(1_000_000, 1_500_000, Fade.WHITE, sound = false))
 
     /** Where the pixel x, y of the stored picture is seen, or null if it is cut off. As Stage in C++ does it: turn, change of sides, crop. */
     private fun Effects.placeOf(x: Int, y: Int): Pair<Int, Int>? {

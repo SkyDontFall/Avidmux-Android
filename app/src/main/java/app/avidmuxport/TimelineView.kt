@@ -10,11 +10,17 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.avidmuxport.engine.CurvePoint
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.LoudnessReader
@@ -62,7 +69,9 @@ import app.avidmuxport.engine.VideoSource
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.log2
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /** What part of the timeline is on screen, and what the user drags there. */
@@ -87,6 +96,9 @@ private val EdgeZone = 28.dp
 private val Rim = 8.dp
 private val PicturesTall = 36.dp
 private val SoundTall = 48.dp
+/** How far from a point of the volume curve a finger still takes it. */
+private val PointReach = 24.dp
+private const val DB_SPAN = CurvePoint.HIGHEST_DB - CurvePoint.LOWEST_DB
 /** What the user holds to drag a marker: outside of the marked part, at the lower end. */
 private val Grip = DpSize(14.dp, 20.dp)
 /** How far beside a grip a finger still finds it. */
@@ -115,6 +127,11 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
     val colors = MaterialTheme.colorScheme
     var touched by remember { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<Dragged?>(null) }
+    val curving by rememberUpdatedState(state.curving && state.heardTrack != null)
+    val curve by rememberUpdatedState(state.heardTrack?.curve.orEmpty())
+    val withPictures by rememberUpdatedState(pictures)
+    // A point of the volume curve that the finger moves: its number, and where it is now.
+    var moving by remember { mutableStateOf<Pair<Int, CurvePoint>?>(null) }
     LaunchedEffect(timeline) { zoom.view = zoom.view.on(timeline) }
     LaunchedEffect(timeline, draft.frame) {
         if (!touched) zoom.view = zoom.view.showing(
@@ -167,6 +184,43 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         down.consume()
+                        val soundTop = (Rim + if (withPictures) PicturesTall else 0.dp).toPx()
+                        if (curving && down.position.y >= soundTop) {
+                            // The volume curve: a tap adds a point or removes the one there, and a finger moves a point.
+                            val soundTall = size.height - Rim.toPx() - soundTop
+                            fun dbAt(y: Float) = (CurvePoint.HIGHEST_DB - (y - soundTop) / soundTall * DB_SPAN).coerceIn(CurvePoint.LOWEST_DB, CurvePoint.HIGHEST_DB).let { round(it * 2) / 2 }
+                            fun yOf(db: Double) = soundTop + ((CurvePoint.HIGHEST_DB - db) / DB_SPAN * soundTall).toFloat()
+                            fun xOf(us: Long) = Inset.toPx() + ((us - zoom.view.startUs) / usPerPixel()).toFloat()
+                            val points = curve
+                            fun away(i: Int) = hypot(xOf(points[i].atUs) - down.position.x, yOf(points[i].db) - down.position.y)
+                            val held = points.indices.minByOrNull(::away)?.takeIf { away(it) <= PointReach.toPx() }
+                            var at = down.position
+                            var still = true
+                            fun placed(): CurvePoint {
+                                val lowest = if (held != null && held > 0) points[held - 1].atUs + 1 else 0
+                                val highest = if (held != null && held < points.lastIndex) points[held + 1].atUs - 1 else current.timeline.durationUs
+                                return CurvePoint(timeAt(at.x).toLong().coerceIn(lowest, maxOf(lowest, highest)), dbAt(at.y))
+                            }
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                    event.changes.firstOrNull { it.pressed }?.let { finger ->
+                                        at = finger.position
+                                        if ((at - down.position).getDistance() > viewConfiguration.touchSlop) still = false
+                                    }
+                                    if (held != null && !still) moving = held to placed()
+                                    event.changes.forEach { it.consume() }
+                                } while (event.changes.any { it.pressed })
+                                when {
+                                    held == null && still -> placed().let { p -> model.changeCurve((points.filter { it.atUs != p.atUs } + p).sortedBy { it.atUs }) }
+                                    held != null && still -> model.changeCurve(points.filterIndexed { i, _ -> i != held })
+                                    held != null -> model.changeCurve(points.toMutableList().also { it[held] = placed() })
+                                }
+                            } finally {
+                                moving = null
+                            }
+                            return@awaitEachGesture
+                        }
                         touched = true
                         val before = current
                         fun goBack() = if (before.atEnd) model.goToEnd() else model.goTo(before.frame)
@@ -260,7 +314,17 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                         }
                     }
                 },
-        ) { drawTimeline(draft, state.videos.keys, zoom.view, colors, pictures, made, wave?.takeIf { it.window.timeline == timeline && it.window.track == sound }, dragged) }
+        ) {
+            val shown = moving?.let { (i, p) -> curve.toMutableList().also { if (i in it.indices) it[i] = p } } ?: curve
+            drawTimeline(draft, state.videos.keys, zoom.view, colors, pictures, made, wave?.takeIf { it.window.timeline == timeline && it.window.track == sound }, dragged, shown, curving)
+        }
+        if (curving) Row(Modifier.padding(horizontal = Inset), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Volume curve of track ${state.heardNumber + 1}: tap the waveform to add a point, drag a point to move it, tap a point to remove it.",
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton({ model.editCurve(null) }) { Text("Done") }
+        }
         Overview(draft, zoom)
     }
 }
@@ -296,6 +360,7 @@ private const val COLUMNS = 64
 private fun DrawScope.drawTimeline(
     draft: Draft, sources: Collection<Footage>, view: Viewport, colors: ColorScheme,
     withPictures: Boolean, pictures: Map<SourceFrame, ImageBitmap>, wave: Wave?, dragged: Dragged?,
+    curve: List<CurvePoint> = emptyList(), curving: Boolean = false,
 ) {
     val timeline = draft.timeline
     val left = Inset.toPx()
@@ -335,6 +400,20 @@ private fun DrawScope.drawTimeline(
         if (to < timeline.durationUs) box(shade, to, timeline.durationUs, top, middle - top)
     }
     if (wave != null) drawWave(wave, colors.onSurface.copy(alpha = 0.45f), middle, low, ::x)
+    if (curve.isNotEmpty() || curving) {
+        // +12 dB at the top, −40 dB at the bottom.
+        fun y(db: Double) = middle + ((CurvePoint.HIGHEST_DB - db) / DB_SPAN * low).toFloat()
+        val color = if (curving) colors.primary else colors.tertiary
+        if (curving) drawLine(color.copy(alpha = 0.4f), Offset(left, y(0.0)), Offset(left + width, y(0.0)), 1.dp.toPx())
+        if (curve.isNotEmpty()) {
+            val path = Path()
+            path.moveTo(x(0), y(curve.first().db))
+            for (p in curve) path.lineTo(x(p.atUs), y(p.db))
+            path.lineTo(x(timeline.durationUs), y(curve.last().db))
+            drawPath(path, color, style = Stroke(1.5.dp.toPx()))
+            for (p in curve) drawCircle(color, (if (curving) 5 else 3).dp.toPx(), Offset(x(p.atUs), y(p.db)))
+        }
+    }
 
     // Which file each part comes from, when there are several.
     if (sources.size > 1) for (i in shownSegments) {

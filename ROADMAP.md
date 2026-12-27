@@ -10,7 +10,7 @@ still be exported without re-encoding, exactly as today.
 `BUILD_PROMPT.md` covers the current phase, Phase 4. Lists of FFmpeg features and licenses below should
 be checked against the FFmpeg version actually built.
 
-**Where things stand:** Phases 1 to 4 are done, on one phone. Phase 5 is next.
+**Where things stand:** Phases 1 to 4 are done, on one phone. Phase 5 is released as 0.5.0 and not yet marked done.
 
 What the headings say:
 

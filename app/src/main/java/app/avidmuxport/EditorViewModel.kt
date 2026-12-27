@@ -263,10 +263,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val uris = state.value.received
         _state.update { it.copy(received = emptyList()) }
         when (answer) {
-            Received.Replace -> {
-                discardSession()
-                replaceWith(uris)
-            }
+            Received.Replace -> replaceWith(uris)
             Received.Append -> append(uris)
             Received.Ignore -> {}
         }
@@ -285,6 +282,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val parts = loadAll(uris)
             if (parts.isNotEmpty()) startWith(asOpened(parts))
         }
+        // The last edit goes only now that something else is open.
+        if (state.value.draft != null) discardSession()
     }
 
     private fun asOpened(parts: List<Segment>) = Draft(Timeline.of(parts), named = parts.chapterMarkers())
@@ -386,6 +385,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Closes files that neither the edit, nor undo and redo, nor the clipboard need. */
     private fun closeUnused() {
         val s = state.value
+        // What is being opened is not in the edit yet. This runs again when opening ends.
+        if (s.opening != null) return
         val needed = s.history?.sources.orEmpty() + s.clipboard.map { it.source } +
             s.origin?.timeline?.segments.orEmpty().map { it.source }
         val unused = s.videos.values.filter { it.source !in needed }

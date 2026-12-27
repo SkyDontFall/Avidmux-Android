@@ -380,8 +380,9 @@ fun Small(text: String) =
 
 @Composable
 fun Setting(name: String, content: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        // With large text the controls go to the next line, so that the name keeps its words whole.
+        Text(name, Modifier.weight(1f).align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
         content()
     }
 

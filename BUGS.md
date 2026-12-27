@@ -64,3 +64,4 @@ Before this list began, without a number (see the
 - Markers set in the wrong order shrank the range to one frame
 - Later parts of a copy could start on a keyframe that needs earlier frames
 - Android's reader found no video in joined H.264 MP4 files (`avc3`)
+- [36](BUGS_FIXED.md#36-with-large-text-the-effects-panel-broke-words-and-cut-off-buttons). With large text, the Effects panel broke words and cut off buttons

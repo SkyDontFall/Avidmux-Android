@@ -53,10 +53,35 @@ class ProjectStore(private val context: Context) {
         if (bytes.size > MAX_PROJECT) throw EngineException(
             "The project was not saved, as it would be too large to open again. It holds the text of the subtitle files that you added. Remove one of them.",
         )
-        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
-        stream.use { it.write(bytes) }
+        val before = contentOf(uri)
+        try {
+            replace(uri, bytes)
+        } catch (e: Exception) {
+            // Opening the file has emptied it. This helps if the storage is full, not if the app is stopped.
+            if (before != null) runCatching { replace(uri, before) }.onFailure(e::addSuppressed)
+            throw e
+        }
         keepAccess(uri)
     }
+
+    private fun replace(uri: Uri, bytes: ByteArray) {
+        val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
+        stream.use { it.write(bytes) }
+    }
+
+    /** Null if there is nothing to read, or more than a project can be. */
+    private fun contentOf(uri: Uri): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (bytes.size() <= MAX_PROJECT) {
+                val n = input.read(buffer)
+                if (n < 0) return@use bytes.toByteArray()
+                bytes.write(buffer, 0, n)
+            }
+            null
+        }
+    }.getOrNull()
 
     /** Without this a project could be opened and saved again only until the phone restarts. */
     private fun keepAccess(uri: Uri) {

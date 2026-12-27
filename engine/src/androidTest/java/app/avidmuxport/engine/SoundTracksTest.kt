@@ -419,6 +419,9 @@ class SoundTracksTest {
                 assertNull(name, Exporter.planSoundFile(edit, 0).first.format)
                 check("$name copied", edit)
             }
+            Clips.openSound("sounds/silence.flac").use { file ->
+                check("silent FLAC copied", Edit(source, segments, ExportMode.Copy, tracks = listOf(SoundTrack(SoundFrom.Added(file)))))
+            }
         }
     }
 

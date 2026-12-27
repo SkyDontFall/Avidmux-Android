@@ -198,6 +198,39 @@ available, and the first one belongs to Phase 4. A phone that is less than half 
 passed. Engine: 70 of 70 (the 5 `SmartCutTest` experiments are left out, as always). App: 27 of 27. Checks by hand of Parts A to E
 are still open.
 
+(P) `testclips/phone_tests.py`, 28 December 2026, on the third test phone (Android 16), on `d04c9a7` with nothing uncommitted: all
+passed. Engine: 72 of 72 (the 5 `SmartCutTest` experiments are left out). App: 27 of 27. 481 clips, 0 problems. This includes Parts F
+and G and the silent FLAC clip.
+
+## Checks on the screen, 28 December 2026
+
+On the third test phone (Android 16), large font (1.45), with `adb` and screenshots, on `3888926` (the first rows on `227a701`,
+before bug 36 was repaired). Clip: `encoders/moving.mp4`.
+
+| What | Result |
+|---|---|
+| Crop by hand: drag a corner | The crop follows, and "Show before" appears |
+| "Show before" and back | The frame without and with its effects |
+| Stabilize: "Examine and stabilize" | Done, with its message |
+| Hide an area, then "Follow from here" | Followed to the end of the part |
+| Effects panel with large text | Words broken and buttons cut off: bug 36, repaired and looked at again |
+| Landscape, with the panel open | Picture and panel side by side, the edit kept |
+| Playing with a hidden area | Plays, and says that it does not show hidden areas |
+| Export with the followed area | 1920×1080, 360 frames, AAC sound, the blur moves with the object |
+
+A second round, on the same day and build, with one export of all of it (36 s, 720 frames, 1920×1080):
+
+| What | Result |
+|---|---|
+| Speed 0.5× on the first segment | 5 s into the file shows frame 75 |
+| Brightness, contrast, saturation, warmth sliders | The picture changes on the screen and in the file |
+| An arrow drawn by finger, and a text | On the screen and in the file |
+| "Copy these effects" (colors, drawings, text) to the second segment | The second segment has them in the file |
+| Bass +9 dB, mix to mono | One channel; below 120 Hz 6.9 dB louder than the source (FFmpeg's `bass=g=9` on the PC: 7.7 dB) |
+
+Not looked at on the screen: LUT, sharpen, denoise, subtitles, pictures on top, direction, zoom, fades, the other sound
+filters, HDR on an HDR screen, the phone's decoder with `PHONES`. Nothing was checked by ear.
+
 ## Bug 35, repaired
 
 (P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,

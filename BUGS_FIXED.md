@@ -424,3 +424,15 @@ From the git history. Each has a test that would fail if the bug came back.
 | Markers set in the wrong order shrank the range to one frame | c1ad4a8 | `DraftTest.markersSetInTheWrongOrderSwap` |
 | Later parts of a copy could start on a keyframe that needs earlier frames | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (open groups) |
 | Android's reader found no video in joined H.264 MP4 files (`avc3`) | 91d5c35 | `JoinTest.h264WithDifferentParameterSets` (phone's decoder) |
+
+## 36. With large text, the Effects panel broke words and cut off buttons
+
+- **Status:** fixed, 28 December 2026.
+- **Requirement:** no text or control is cut off (`docs/phase-check.md`, the landscape list, rule 2, also for portrait).
+- **Steps:** set Android's font size to large (1.45). Open Effects, hide an area, choose "Done".
+- **Expected:** each label is whole.
+- **Actual:** "Follows something" and "Direction" showed one letter on each line. "Stabilize", "Brightness", "Saturation" and
+  "Done" broke inside the word. "Turn right", "By hand, straighten" and "Remove black borders" ended in "…".
+- **Cause:** rows with a fixed line: the controls took the room, and the name got the rest.
+- **Test:** `LargeTextTest.effectsInPortrait` and `effectsInLandscape`.
+

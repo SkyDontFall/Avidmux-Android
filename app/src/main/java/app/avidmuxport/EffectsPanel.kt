@@ -97,11 +97,11 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
         state.adjusting?.let { return@Column Adjustments(it, now, info, frames, only, model) }
         if (reaches.size > 1) Chips(reaches, reach, { it.label }) { chosen = it }
 
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            Act("Turn left", Modifier.weight(1f)) { model.changeEffects(frames, only) { it.effects.turnedBy(false, it.source.info) } }
-            Act("Turn right", Modifier.weight(1f)) { model.changeEffects(frames, only) { it.effects.turnedBy(true, it.source.info) } }
-            Act("Mirror", Modifier.weight(1f)) { model.changeEffects(frames, only) { it.effects.swapped(true, it.source.info) } }
-            Act("Flip", Modifier.weight(1f)) { model.changeEffects(frames, only) { it.effects.swapped(false, it.source.info) } }
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Act("Turn left", Modifier) { model.changeEffects(frames, only) { it.effects.turnedBy(false, it.source.info) } }
+            Act("Turn right", Modifier) { model.changeEffects(frames, only) { it.effects.turnedBy(true, it.source.info) } }
+            Act("Mirror", Modifier) { model.changeEffects(frames, only) { it.effects.swapped(true, it.source.info) } }
+            Act("Flip", Modifier) { model.changeEffects(frames, only) { it.effects.swapped(false, it.source.info) } }
         }
 
         // Several videos can have other sizes, so each one gets its own crop of the same shape.
@@ -111,9 +111,9 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
                 model.changeEffects(frames, only) { it.effects.copy(crop = shape?.crop(it.source.info.seenSize.turned(it.effects.turn))) }
             }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-            Act("By hand, straighten", Modifier.weight(1f)) { model.adjust(Adjusting(Adjust.Crop, reach)) }
-            Act("Remove black borders", Modifier.weight(1f)) { model.removeBorders(frames, only) }
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+            Act("By hand, straighten", Modifier) { model.adjust(Adjusting(Adjust.Crop, reach)) }
+            Act("Remove black borders", Modifier) { model.removeBorders(frames, only) }
         }
 
         val main = state.main!!.source
@@ -285,7 +285,7 @@ private fun Adjustments(how: Adjusting, now: Effects, info: VideoInfo, frames: I
     }
     val whole = now.wholeSize(info)
     Small("Drag the corners, the sides or the middle of the frame on the picture.")
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Chips(listOf(false, true), how.keepsShape, { if (it) "Keep the shape" else "Free" }) { model.adjust(how.copy(keepsShape = it)) }
         FilledTonalButton({ model.adjust(null) }) { Text("Done") }
     }

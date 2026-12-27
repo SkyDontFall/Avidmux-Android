@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,10 +25,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.avidmuxport.engine.Area
 import app.avidmuxport.engine.Burn
 import app.avidmuxport.engine.Draft
@@ -89,8 +92,8 @@ fun GradeSettings(draft: Draft, model: EditorViewModel, segment: Segment, frames
             TextButton({ model.adjust(Adjusting(Adjust.Area, reach, index = i)) }) { Text("Place") }
             IconAction(R.drawable.ic_close, "Remove area ${i + 1}") { change { e -> e.copy(hidden = e.hidden.filterIndexed { j, _ -> j != i }) } }
         }
-        if (hereUs != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            Text(if (area.path.isEmpty()) "Stands still" else "Follows something", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        if (hereUs != null) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+            Text(if (area.path.isEmpty()) "Stands still" else "Follows something", Modifier.weight(1f).align(Alignment.CenterVertically), style = MaterialTheme.typography.bodySmall)
             TextButton({ model.followArea(i, segment, frames, only) }) { Text("Follow from here") }
             if (area.path.isNotEmpty()) TextButton({ model.stopFollowing(i, segment, frames, only) }) { Text("Stop following") }
         }
@@ -239,7 +242,7 @@ fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSma
 private fun GradeSlider(name: String, value: Int, onSet: (Int) -> Unit) {
     var now by remember(value) { mutableFloatStateOf(value.toFloat()) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(name, Modifier.width(88.dp), style = MaterialTheme.typography.bodyMedium)
+        Text(name, Modifier.width(with(LocalDensity.current) { 112.sp.toDp() }), style = MaterialTheme.typography.bodyMedium)
         Slider(now, { now = it }, Modifier.weight(1f).semantics { contentDescription = name }, valueRange = -100f..100f, onValueChangeFinished = { onSet(now.roundToInt()) })
         Text("${now.roundToInt()}", Modifier.width(36.dp), style = MaterialTheme.typography.bodyMedium)
     }

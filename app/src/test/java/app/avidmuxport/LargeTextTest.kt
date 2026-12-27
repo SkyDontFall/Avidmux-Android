@@ -94,6 +94,20 @@ class LargeTextTest : ScreenTest() {
         tap("Audio: 1 track"); look("audio $where")
     }
 
+    private fun effectsPanel(where: String) {
+        open("h264_bf.mp4")
+        tap("Effects: none"); look("effects $where")
+        tap("By hand, straighten"); look("crop $where"); tap("Done")
+        tap("Hide an area…"); look("hide $where"); tap("Done")
+        tap("Follow from here")
+        waitFor("followed") { state.searching == null && state.message != null }
+        model.dismissMessage()
+        tap("Examine and stabilize")
+        waitFor("stabilized") { state.searching == null && state.message != null }
+        model.dismissMessage()
+        look("followed and stabilized $where")
+    }
+
     private fun picker(where: String) {
         host.media.addForeign("a video of another app.mp4", "h264_bf.mp4", added = 100)
         choose("Open video or project"); choose("From this phone's videos")
@@ -133,10 +147,12 @@ class LargeTextTest : ScreenTest() {
     @Test fun exportInPortrait() { exportSheet("portrait"); whole() }
     @Test fun audioInPortrait() { soundSheet("portrait"); whole() }
     @Test fun listInPortrait() { picker("portrait"); whole() }
+    @Test fun effectsInPortrait() { effectsPanel("portrait"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun editorInLandscape() { editor("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun exportInLandscape() { exportSheet("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun audioInLandscape() { soundSheet("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun listInLandscape() { picker("landscape"); whole() }
+    @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun effectsInLandscape() { effectsPanel("landscape"); whole() }
     @Test @Config(qualifiers = "w734dp-h339dp-land-340dpi", fontScale = 1.5f) fun typingInLandscape() { typing("landscape"); whole() }
     /** Android makes dialogs narrow in landscape, the desktop does not. So the whole screen is as large as a dialog on the phone. */
     @Test @Config(qualifiers = "w360dp-h339dp-land-340dpi", fontScale = 1.5f) fun questionsInLandscape() { questions("landscape"); whole() }

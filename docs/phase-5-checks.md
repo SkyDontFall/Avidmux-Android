@@ -218,8 +218,18 @@ before bug 36 was repaired). Clip: `encoders/moving.mp4`.
 | Playing with a hidden area | Plays, and says that it does not show hidden areas |
 | Export with the followed area | 1920×1080, 360 frames, AAC sound, the blur moves with the object |
 
-Not looked at on the screen: color sliders, LUT, sharpen, denoise, text, subtitles, pictures on top, drawings, speed,
-direction, zoom, fades, sound filters, copying effects, HDR on an HDR screen, the phone's decoder with `PHONES`.
+A second round, on the same day and build, with one export of all of it (36 s, 720 frames, 1920×1080):
+
+| What | Result |
+|---|---|
+| Speed 0.5× on the first segment | 5 s into the file shows frame 75 |
+| Brightness, contrast, saturation, warmth sliders | The picture changes on the screen and in the file |
+| An arrow drawn by finger, and a text | On the screen and in the file |
+| "Copy these effects" (colors, drawings, text) to the second segment | The second segment has them in the file |
+| Bass +9 dB, mix to mono | One channel; below 120 Hz 6.9 dB louder than the source (FFmpeg's `bass=g=9` on the PC: 7.7 dB) |
+
+Not looked at on the screen: LUT, sharpen, denoise, subtitles, pictures on top, direction, zoom, fades, the other sound
+filters, HDR on an HDR screen, the phone's decoder with `PHONES`. Nothing was checked by ear.
 
 ## Bug 35, repaired
 

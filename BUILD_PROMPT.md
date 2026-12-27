@@ -295,7 +295,7 @@ smart cut, new frames between old ones, scripting, add-ons, accounts, ads, analy
 - Desktop tests of the screen in portrait and landscape, with turning in the middle.
 - On the phone: the same comparison with the phone's encoder and decoder, playing with effects, and the time that each effect takes.
 - **Nothing in the project names the user's phones** by make, model or chip.
-- Write `docs/phase-5-checks.md` like `docs/phase-4-checks.md`. Bugs go to `BUGS.md` with the next free number.
+- Write `docs/phase-5-checks.md` like `docs/archive/phase-4-checks.md`. Bugs go to `BUGS.md` with the next free number.
 - Deliver version 0.5.0: both APKs, and a README with the known limits.
 
 ## Milestones (finish, verify and commit each before the next)
@@ -317,8 +317,7 @@ smart cut, new frames between old ones, scripting, add-ons, accounts, ads, analy
    **Before milestone 14:** the open findings of the review in `docs/code-review.md`, as far as the user wants them. Finding 1 is
    done. The large changes of finding 10 wait until `phase-4` and `phase-5` are together.
 14. Full test run on the phone, `docs/phase-5-checks.md`, README, version 0.5.0.
-15. The design check in `docs/design-check.md`.
-16. The phase check in `docs/phase-check.md`, the last step of every phase, with both APKs. Only this check marks the phase as done in
-    `ROADMAP.md`. Then ask the user before pushing, merging and releasing.
+15. Mark the phase as done in `ROADMAP.md`. The design check and the phase check are archived (the user, 27 December 2026).
+    Then ask the user before pushing, merging and releasing.
 
 Report honestly. If something does not work on the phone, say so and show the error. Do not mark a feature done because it compiles.

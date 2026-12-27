@@ -190,7 +190,7 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 ### 16. In landscape, a tall keyboard covers what belongs to the field one types into
 
 - **Status:** fixed
-- **Requirement:** Everything works in landscape too (`ROADMAP.md`). In rows L6 and L11 of `docs/phase-3-checks.md`, the fields and their
+- **Requirement:** Everything works in landscape too (`ROADMAP.md`). In rows L6 and L11 of `docs/archive/phase-3-checks.md`, the fields and their
   buttons stay visible above the keyboard.
 - **Steps:** Hold the phone in landscape and use a keyboard with a row for tools and a row of numbers. It leaves 93 dp free below the status
   bar. a) "Go to…", "Time…". b) The settings of an audio track, "Move by" or "Volume". c) The language of a track, type `ger`.
@@ -224,7 +224,7 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   `stop()`, so Android's output never started. Which of the two came first was a race, therefore "sometimes". `StopAfterPlay` in `EditPlayer.kt`
   now lets such a stop wait until the output plays.
 - **Test:** `PlayTest.veryShortSoundStartsEveryTime` (P, failed before the fix): Android itself says whether its output started, 40 times.
-  `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/phase-3-checks.md`
+  `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/archive/phase-3-checks.md`
 
 ### 20. When a frame cannot be decoded, the picture of another frame stays
 

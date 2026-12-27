@@ -1,13 +1,15 @@
 # Checks of Phase 4
 
-The requirements are those of the Phase 4 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
-desktop. **Status: done, 26 December 2026,** version 0.4.0, with one open bug that the user accepted ([bug 35](../BUGS.md)). The table "Final round" says what was tested on which commit.
+**Archived on 27 December 2026.** This is the record of a finished phase. It is not updated any more.
+
+The requirements are those of the Phase 4 brief, [BUILD_PROMPT.md](../../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
+desktop. **Status: done, 26 December 2026,** version 0.4.0, with one open bug that the user accepted ([bug 35](../../BUGS.md)). The table "Final round" says what was tested on which commit.
 
 **Which results count.** The user decided on 25 December 2026 that a test which passed consistently can be skipped if no later change can affect it
 ([phase check](phase-check.md#what-to-test)). Each result below names its commit. After `b7c3e50`, five commits changed code of the app: `6d28668` closes the
-audio sheet when an audio file is saved, and the page "About and licenses" when something opens ([bugs 29 and 30](../BUGS_FIXED.md)). `55f9c91` shortens one label
-([bug 31](../BUGS_FIXED.md)). `67a12f9` lets the text of a question scroll ([bug 32](../BUGS_FIXED.md)), and nothing else depends on it. `b4584f9`
-changed the small pictures and the position at the end ([bugs 33 and 34](../BUGS_FIXED.md)). `80c42bf` changed only tests. The C++ code of the engine is the same in all of them.
+audio sheet when an audio file is saved, and the page "About and licenses" when something opens ([bugs 29 and 30](../../BUGS_FIXED.md)). `55f9c91` shortens one label
+([bug 31](../../BUGS_FIXED.md)). `67a12f9` lets the text of a question scroll ([bug 32](../../BUGS_FIXED.md)), and nothing else depends on it. `b4584f9`
+changed the small pictures and the position at the end ([bugs 33 and 34](../../BUGS_FIXED.md)). `80c42bf` changed only tests. The C++ code of the engine is the same in all of them.
 
 ## Measured before the work started
 
@@ -53,14 +55,14 @@ The brief lists what earlier phases built and what must not change. Their tests 
 | Markers set in the wrong order swap; "Set end" on the last frame marks up to the end | `DraftTest.markersSetInTheWrongOrderSwap`, `.atTheLastFrameTheEndMarkerGoesToTheEnd` |
 | Both markers at one place mark nothing: cut, copy, delete and "Keep only the marked part" are off, exports offer the whole edit | `DraftTest.bothMarkersAtOnePlaceMarkNothing`, `NamedMarkerTest.markersAtOnePlaceSwitchOffWhatNeedsAMarkedPart` |
 | Projects of version 1 and 2 open with the same frames marked; version 3 comes back the same; damaged ones are refused | `ProjectTest.readsAVersion1File`, `.readsAVersion2File`, `.comesBackTheSame`, `.wrongFilesAreRefused` |
-| A project that would be too large to open again is not saved. The app says why, and the file from before stays as it was | `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved` ([bug 27](../BUGS_FIXED.md)) |
+| A project that would be too large to open again is not saved. The app says why, and the file from before stays as it was | `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved` ([bug 27](../../BUGS_FIXED.md)) |
 | **A2** Named markers stay with their frame when parts are deleted, kept, inserted, appended or moved, and go away with a deleted frame | `DraftTest.namedMarkersStayWithTheirFrames`, `.namedMarkersMoveWithTheirSegment` (compares the source frame of each name after every possible move) |
 | They are undo steps, count as unsaved changes, are saved in the project, and can be jumped to, renamed and removed in "Go to…" | `DraftTest.namedMarkersAreUndoSteps`, `NamedMarkerTest.namedMarkersAreListedRenamedRemovedAndSaved`, `.typingAName` |
 | **A3** Every function of the 0.3.0 screen can be reached, in portrait and landscape; "Show all controls" brings the rows back and is remembered | `LayoutTest.everythingCanBeReachedInPortrait`, `…InLandscape` |
 | **The picture is larger** than in 0.3.0, or fills the screen | `PictureSizeTest`: 16:9 is 360 x 202.5 dp (fills the width) and 446 x 251 dp; 9:16 is 163 x 290 dp and 175.5 x 312 dp (fills the height). That is with the handle of A6 and the small pictures of A7 |
 | **A4** The panel covers only the controls and stays open | `LayoutTest.nothingMovesThePictureInPortrait`, `…InLandscape`, `EditingTest.movingAround` |
 | **A5** Messages, the panel and the progress of an export neither move nor cover the picture. Progress and its cancel button are visible wherever the controls are scrolled to | `LayoutTest.nothingMovesThePicture…` |
-| With text of 150 % on a screen of 339 x 734 dp, no word is broken and no label is cut off, in both directions | `LargeTextTest` ([bug 28](../BUGS_FIXED.md)) |
+| With text of 150 % on a screen of 339 x 734 dp, no word is broken and no label is cut off, in both directions | `LargeTextTest` ([bug 28](../../BUGS_FIXED.md)) |
 | "Saved to…" goes away after 6 seconds; with a note, and after a failure, it stays; "More" opens the last saved file | `LayoutTest.savedGoesAwayByItselfButStaysReachable`, `.whatTheUserHasToKnowStays` |
 | **A6** Pinching zooms around the fingers, one finger moves the picture, and it stays so while stepping, until it is reset or another video is opened. The edit does not notice | `PictureViewTest.whatIsUnderTheFingersStaysThere`, `.pinchingEnlargesThePictureUntilItIsReset` |
 | The handle snaps to sizes, and each direction of the screen remembers its own | `PictureViewTest.theHandleResizesThePictureAndRemembersIt`, `.theHandleWorksOnAWideScreen` |
@@ -85,11 +87,11 @@ The brief lists what earlier phases built and what must not change. Their tests 
 
 | Requirement | Test and result |
 |---|---|
-| **B1** Each pair of container and codec in the first two tables of [formats.md](formats.md) is read completely: every frame has the right number and time, in order and at random, and its sound is where the picture says | `index_test`, 120 of 120 clips. The check of the sound is new. It found that H.264 in MPG was 0.08 s off, and MPEG-4 in ASF 0.04 s |
+| **B1** Each pair of container and codec in the first two tables of [formats.md](../formats.md) is read completely: every frame has the right number and time, in order and at random, and its sound is where the picture says | `index_test`, 120 of 120 clips. The check of the sound is new. It found that H.264 in MPG was 0.08 s off, and MPEG-4 in ASF 0.04 s |
 | Frames are grabbed right, copies are the same packets, exports are exact to the frame | `grab_test` 120, `copy_test` 120, `reencode_test` 120 of 120. `join_test` 112, and 8 not applicable |
 | VC-1, Windows Media 9 (WMV 3), WMA Pro and VP6, which no program here can write | `sample_test`, 7 of 7 public files: each frame is the same picture as plain FFmpeg decodes, in the same order. The first run found B-frames in the wrong order |
 | Sound whose packets have no stated length (Opus, FLAC, Speex in FLV) is cut without a gap | `join_test`. Before the fix, 24 cuts lost 0.38 s |
-| If only some frames cannot be decoded, the preview says which, and the rest can be edited. No other frame is shown instead | `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` ([bug 20](../BUGS_FIXED.md)) |
+| If only some frames cannot be decoded, the preview says which, and the rest can be edited. No other frame is shown instead | `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` ([bug 20](../../BUGS_FIXED.md)) |
 | Without a decoder, the file is refused when it is opened, with the codec's name | (P) `IndexTest.withoutADecoderTheFileIsRefusedByName`, with an FFV1 file: pass |
 | (P) The same clips on the test phone | The engine's tests, 57 of 57, and those of the app, 21 of 21, passed after milestone 10. The complete run with its own check follows at the end of the phase |
 | Raw H.264, HEVC and MPEG streams are refused, as they do not say when each frame is shown | Tried by hand; FFmpeg would guess 25 frames a second |
@@ -103,7 +105,7 @@ The brief lists what earlier phases built and what must not change. Their tests 
 | (P) The same with the phone's encoders | `ImagesTest`: pass |
 | (P) With Android's own folder chooser, in the shipping build | `shipping_tests.py`: pass, with a series that has missing numbers, and its export |
 | **B3** MOV, TS, MPG, FLV, raw H.264 and raw HEVC: a copy has the same packets, frames, times, colors and bit depth as the original, and exports are exact to the frame. Sound stays with the picture | `output_test`, 120 of 120 clips; the worst change of the sound is below 0.05 s. `join_test` with 24 parts and `pair_test` with two different videos now go through these file types too |
-| What Android's own reader finds in each file type, and what the phone's decoder makes of it | (P) `OutputsTest.picturesThatAndroidFinds`, `.soundThatAndroidFinds`: 56 pairs of picture and file type and 53 of sound, all like the tables in [formats.md](formats.md). Outputs that Android does not find are offered with a warning until the user decides |
+| What Android's own reader finds in each file type, and what the phone's decoder makes of it | (P) `OutputsTest.picturesThatAndroidFinds`, `.soundThatAndroidFinds`: 56 pairs of picture and file type and 53 of sound, all like the tables in [formats.md](../formats.md). Outputs that Android does not find are offered with a warning until the user decides |
 | The sheet says what Android will not find, what a file type cannot hold, and what raw streams lack | `ExportingTest.theSheetSaysWhatAndroidDoesNotFind`, `.rawStreamsSayWhatTheyLack` |
 | Every kind of sound offered for a file type is complete there | (P) `SoundTracksTest.everyOfferedKindOfSound`, now with all file types |
 | (P) What the phone's encoder makes, in each file type | `OutputsTest.encodedForEveryFileType`, also the raw streams and a turned video |
@@ -134,15 +136,15 @@ The brief lists what earlier phases built and what must not change. Their tests 
 | **C1** The file is as the settings say: encoder, quality or bitrate, speed, size and keyframes | `encoder_test`, 42 parts with x264, x265, SVT-AV1 and libvpx; `EncoderTest.theFileIsAsTheSettingsSay` in the app |
 | Settings can be kept for every video, belong to the edit otherwise, and are saved in projects | `EncoderTest.settingsCanBeKeptForEveryVideo`, `.aProjectKeepsItsSettings`, `ProjectTest` |
 | What does not go together is said, and can be changed at the same place | `EncoderTest.whatDoesNotGoTogetherIsSaidAndCanBeChanged` |
-| **C2** (P) Each encoder in each file type that can hold its codec, also with a smaller picture: codec, size, every frame, and keyframes at least as often as chosen. The phone's own decoder shows the same frames | `EncoderTest.everyEncoderInEveryFileType` on the phone. The first run found that the phone's encoders made only one keyframe ([bug 24](../BUGS_FIXED.md)) |
+| **C2** (P) Each encoder in each file type that can hold its codec, also with a smaller picture: codec, size, every frame, and keyframes at least as often as chosen. The phone's own decoder shows the same frames | `EncoderTest.everyEncoderInEveryFileType` on the phone. The first run found that the phone's encoders made only one keyframe ([bug 24](../../BUGS_FIXED.md)) |
 | (P) 10 bits and HDR are kept, or the app says before that they are not | `EncoderTest.deepColors` on the phone, with HDR10 and with 10-bit HEVC |
-| Only encoders that the phone has are offered. AV1 and VP9 of a phone count only with a chip for them | `EncoderTest.onlyEncodersThatThePhoneHasAreOffered`. The test phone has none, so they are "untested" in [formats.md](formats.md) |
+| Only encoders that the phone has are offered. AV1 and VP9 of a phone count only with a chip for them | `EncoderTest.onlyEncodersThatThePhoneHasAreOffered`. The test phone has none, so they are "untested" in [formats.md](../formats.md) |
 | **C3** (P) The bitrate over 12 seconds is within 10 % in software and 15 % with the phone's encoders | `EncoderTest.theBitrateIsMet` on the phone: 6.2 % or less in software, 1.1 % or less with the phone's. Its H.264 encoder makes no less than 2 Mbit/s at 1080p, and the app says so before |
 | **C4** Two passes; their notes are gone after success, failure and cancelling, and when the app starts again | `encoder_test`, `EncoderTest.theFileIsAsTheSettingsSay`, `.notesFromAnExportThatWasKilledAreDeleted` |
 | **C5** The file is never larger than chosen, in every file type and with every encoder, with sound that is copied, converted or kept without loss | `FileSizeTest`, 5 tests: 81 to 99 % of the size, with files as small as 0.3 MB |
 | (P) The same with the phone's encoders | `EncoderTest.theFileIsNoLargerThanChosen` on the phone: 94 to 99 % of the size in the first try. H.264 cannot make 1 MB from 12 seconds at 1080p; the app says so before, and then saves nothing |
 | A size that leaves too little for the picture or the sound is said before, with a better resolution. Further tries are shown | `EncoderTest.aFileSizeCanBeChosen`, `FileSizeTest.soundThatLeavesNoRoomIsSaidBefore`, `.whatCannotBeMetIsNotSaved`, `FormatTest.furtherTriesAreCounted` |
-| **C6** Original and export show the same frame at the same place, also turned, reshaped or smaller, with a line to drag, zoomed together | `CompareTest`, 3 tests. They found that smaller pictures could get other colors ([bug 25](../BUGS_FIXED.md)) |
+| **C6** Original and export show the same frame at the same place, also turned, reshaped or smaller, with a line to drag, zoomed together | `CompareTest`, 3 tests. They found that smaller pictures could get other colors ([bug 25](../../BUGS_FIXED.md)) |
 | Afterwards, neither of the two decoders stays open and keeps memory | `CompareTest.noDecoderStaysOpen` |
 | (P) The same with the phone's encoder | `ExportTest.aFileOfAChosenSizeCanBeComparedWithItsOriginal` on the phone |
 | (P) Smaller pictures keep their colors in Android's own decoder, with every encoder | `EncoderTest.colorsThatNoOneNamesStayTheSame` on the phone |
@@ -176,7 +178,7 @@ The phone's decoder needs 44 to 78 % less. On the test phone it is slower than s
 | Without a decoder for codec, profile, size and bit depth, the phone's is unavailable, with the reason. Who chose it reads that software is used | `DecoderTest.theReasonIsSaidWhereThePhoneCannotDecode` |
 | A forced failure leaves no file and offers software for this export only | `DecoderTest.aDecoderThatFailsLeavesNoFileAndSoftwareIsOffered` |
 | A forced difference is caught before the export, and the decoder is not used again | `DecoderTest.aDecoderThatShowsSomethingWrongIsNotUsedAgain` |
-| (P) Both choices give the same pictures for each codec and bit depth that the test phone decodes in hardware | `HardwareDecodingTest.everyKindGivesTheSamePictures` on both phones: 65 clips with H.264, HEVC and VP9, the last two also with 10 bits, and on the newer phone 6 more with AV1, 8 and 10 bits. 48 frames of each are the same in every sample, and so are whole exports with the parts in another order. Without `0004` in [patches](../engine/ffmpeg/patches), 10 bits became 8 |
+| (P) Both choices give the same pictures for each codec and bit depth that the test phone decodes in hardware | `HardwareDecodingTest.everyKindGivesTheSamePictures` on both phones: 65 clips with H.264, HEVC and VP9, the last two also with 10 bits, and on the newer phone 6 more with AV1, 8 and 10 bits. 48 frames of each are the same in every sample, and so are whole exports with the parts in another order. Without `0004` in [patches](../../engine/ffmpeg/patches), 10 bits became 8 |
 | Every way from the phone's layout to an encoder gives the same file: as it is, in planes, with fewer bits, smaller, between black bars | `decoder_test`: 115 videos, 9 more have pictures that phones do not decode |
 | (P) The same with the phone's encoder | `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile` on both phones with Android 17; `.thePhonesEncoderGetsTheSamePictures` on the one with Android 16 |
 | (P) A failure and one wrong sample are noticed on the phone too | `HardwareDecodingTest.whatGoesWrongIsNoticed` |
@@ -344,7 +346,7 @@ c94c96e  app.avidmuxport.engine.test:  c4e421dd1a45ba5a896632d56e33b443199600302
 
 "Expected" is the number of tests in the code, from `phone_tests.py --list`, or the number of clips.
 
-| Suite, with the command in [README.md](../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
+| Suite, with the command in [README.md](../../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
 |---|---|---|---|---|---|
 | `run.sh index_test` | 124 clips | 124 | 0 | 0 | 0 |
 | `run.sh copy_test` | 124 clips | 124 | 0 | 0 | 0 |
@@ -368,7 +370,7 @@ c94c96e  app.avidmuxport.engine.test:  c4e421dd1a45ba5a896632d56e33b443199600302
 | `shipping_tests.py` on the phone, on `0f0f8fc`, with the signed APK | 25 checks | 25 | 0 | 0 | 0 |
 
 The skipped engine test is `HardwareDecodingTest.thePhonesEncoderMakesTheSameFile`. It compares two files of the phone's encoder, and on the phone with Android 16
-two exports of the same pictures differ, mostly because of [bug 35](../BUGS.md), which is open. It passed on both phones with Android 17 on `06df435`, the last commit that changed the engine.
+two exports of the same pictures differ, mostly because of [bug 35](../../BUGS.md), which is open. It passed on both phones with Android 17 on `06df435`, the last commit that changed the engine.
 For this phone and version 0.4.0, the user accepted a new test in its place on 26 December 2026: `thePhonesEncoderGetsTheSamePictures`, with sizes that bug 35 does not touch. On `c94c96e` it passed there, and
 so did `everyKindGivesTheSamePictures` and `whatGoesWrongIsNoticed` again. It finds one changed sample and two swapped frames at the right packet. It has not run on the phones with
 Android 17, and not with 10 bits, as the app cannot use this phone's 10-bit decoder.
@@ -382,9 +384,9 @@ account: 4 of 4 passed.
 | Memory with a video of 10 hours (900,000 frames) instead of 6 seconds (150 frames), on `b7c3e50` | **About 200 MB more:** 370 instead of 172 MB after opening, 396 instead of 210 MB at the end. It is there from the opening on, and zooming and moving along add nothing to the difference. It is the list of all frames, about 220 bytes for each: 20 MB for each hour at 25 frames a second. See "Conflicts" |
 | The short vibration when a marker snaps | Android lists it as done |
 | The place of a video | Android 16 removes it from MP4 files before the app can read them, both from the app's list and with "From files". The app then says nothing about a place, and the new file has none. In MKV files, the app shows the place |
-| Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Not run. [smart-cut.md](smart-cut.md) has the earlier results |
+| Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Not run. [smart-cut.md](../smart-cut.md) has the earlier results |
 | Conflicts | One, closed. `BUILD_PROMPT.md` said that memory must not grow with the length of the video, but the list of frames does. On 26 December 2026 the user accepted this as a known limit. It is in `README.md` |
-| Open bugs | One: [bug 35](../BUGS.md). With the phone's encoder, lines that players cut off can hold old bytes from memory. The [phase check](phase-check.md) does not allow "done" with an open bug. The user made an exception on 26 December 2026: 0.4.0 is released with it, and Phase 5 repairs it |
+| Open bugs | One: [bug 35](../../BUGS.md). With the phone's encoder, lines that players cut off can hold old bytes from memory. The [phase check](phase-check.md) does not allow "done" with an open bug. The user made an exception on 26 December 2026: 0.4.0 is released with it, and Phase 5 repairs it |
 
 ### What "Not applicable" leaves out
 
@@ -397,6 +399,6 @@ account: 4 of 4 passed.
 
 ### Fixed bugs
 
-[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug, 1 to 18 and 20 to 34. All of those tests are in the suites above. Four bugs also
+[BUGS_FIXED.md](../../BUGS_FIXED.md) names the test for each bug, 1 to 18 and 20 to 34. All of those tests are in the suites above. Four bugs also
 need a check by hand: 11 b, turning while a file is chosen (row L10), 12, the keyboard over the language dialog (row L15), 16, the keyboard in
 landscape (rows L8 and L15), and 18, very short sound (table "By hand").

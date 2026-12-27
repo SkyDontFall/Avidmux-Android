@@ -10,6 +10,7 @@ import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.Progress
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.VideoSource
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -21,12 +22,21 @@ typealias OpenVideo = Opened<VideoSource>
 typealias OpenSound = Opened<SoundSource>
 
 class VideoLoader(private val context: Context) {
+    private val library = MediaLibrary(context)
+    private val folders = ImageFolders(context)
+
     /**
-     * Opens and indexes a file. [progress] gets 0..1 on a background thread. [opened] gets the result even if
+     * Opens and indexes a file, or the pictures of an [ImageSeries]. [progress] gets 0..1 on a background thread. [opened] gets the result even if
      * the caller was cancelled at the last moment, so that it can still be closed.
      */
-    suspend fun load(uri: Uri, progress: (Float) -> Unit, opened: (OpenVideo) -> Unit): OpenVideo =
-        load(uri, progress, opened, VideoSource::open)
+    suspend fun load(uri: Uri, progress: (Float) -> Unit, opened: (OpenVideo) -> Unit): OpenVideo {
+        val series = ImageSeries.of(uri) ?: return load(uri, progress, opened, VideoSource::open)
+        return withContext(Dispatchers.IO) {
+            val lasting = keepPermission(series.folder)
+            val (name, images) = folders.open(series)
+            Opened(name, uri, images.sizes.sum(), !lasting, VideoSource.open(images)).also(opened)
+        }
+    }
 
     /** The same for the sound of an audio file or a video. */
     suspend fun loadSound(uri: Uri, progress: (Float) -> Unit, opened: (OpenSound) -> Unit): OpenSound =
@@ -36,7 +46,7 @@ class VideoLoader(private val context: Context) {
         uri: Uri, progress: (Float) -> Unit, opened: (Opened<T>) -> Unit, open: (ParcelFileDescriptor, Progress) -> T,
     ): Opened<T> = withContext(Dispatchers.IO) {
         val scope = this
-        val lasting = keepPermission(uri)
+        val lasting = keepPermission(uri) || library.shows(uri)
         val name = displayName(uri)
         context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
             val source = open(file) { value ->
@@ -45,6 +55,21 @@ class VideoLoader(private val context: Context) {
             }
             Opened(name, uri, file.statSize, !lasting, source).also(opened)
         } ?: throw EngineException("The file could not be opened.")
+    }
+
+    /** Name and content of a file that is not to be larger than [most] bytes. */
+    suspend fun read(uri: Uri, most: Int): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
+        val content = ByteArrayOutputStream()
+        val part = ByteArray(1 shl 16)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            while (true) {
+                val count = input.read(part)
+                if (count < 0) break
+                content.write(part, 0, count)
+                if (content.size() > most) throw EngineException("It is too large.")
+            }
+        } ?: throw EngineException("The file could not be opened.")
+        displayName(uri) to content.toByteArray()
     }
 
     /** Only files the user picked can be opened again after a restart; shared ones usually cannot. */
@@ -56,7 +81,7 @@ class VideoLoader(private val context: Context) {
     }
 
     fun displayName(uri: Uri): String =
-        runCatching {
+        ImageSeries.of(uri)?.pattern ?: runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment ?: "video"

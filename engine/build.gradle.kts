@@ -12,6 +12,7 @@ android {
     defaultConfig {
         minSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles("consumer-rules.pro")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             // Optimized in debug builds too: some jobs take up to 72% less time on the phone (docs/design-decisions.md, 4).

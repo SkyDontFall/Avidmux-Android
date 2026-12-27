@@ -89,7 +89,7 @@ class PlayTest {
     @Test
     fun anEditPlaysWithSoundAcrossCutsAndFiles() {
         open("h264_bf.mp4", "insert.mp4")
-        model { goTo(20); setStart(); goTo(109); setEnd(); deleteMarked(); goTo(0) }
+        model { goTo(20); setStart(); goTo(110); setEnd(); deleteMarked(); goTo(0) }
         assertEquals(listOf(20, 60), model { state.value.draft!!.timeline.cuts })
         val seen = mutableSetOf<Int>()
         val started = System.currentTimeMillis()
@@ -137,7 +137,7 @@ class PlayTest {
     @Test
     fun changedAndAddedSoundPlays() {
         open("h264_bf.mp4")
-        model { goTo(20); setStart(); goTo(109); setEnd(); deleteMarked() }
+        model { goTo(20); setStart(); goTo(110); setEnd(); deleteMarked() }
         model { changeSound { it.changed(0) { t -> t.copy(shiftMs = 400, level = Level.Gain(-12.0), rate = 44100) } } }
         playAll("shifted and quieter")
         val file = shareSound("beep.mp3")
@@ -174,7 +174,7 @@ class PlayTest {
                 return if (times.isEmpty()) null else "$what: ${times.size} of 20"
             }
             val nearTheEnd = silent("the last 4 frames of 150", 146)
-            model { goTo(25); setStart(); goTo(28); setEnd(); keepMarked() }
+            model { goTo(25); setStart(); goTo(29); setEnd(); keepMarked() }
             assertEquals(4, model { state.value.draft!!.timeline.frameCount })
             assertEquals("no sound", emptyList<String>(), listOfNotNull(nearTheEnd, silent("4 frames", 0)))
         } finally {
@@ -190,7 +190,7 @@ class PlayTest {
             model { togglePlay() }
             Thread.sleep(1500)
             println("$clip: plays ${model { state.value.playbackProblem == null }}, at ${model { state.value.draft!!.frame }}")
-            model { pause(); goTo(10); setStart(); goTo(19); setEnd(); deleteMarked(); goTo(30) }
+            model { pause(); goTo(10); setStart(); goTo(20); setEnd(); deleteMarked(); goTo(30) }
             waitFor("still") { pictureFrame?.frame == 40 }
             assertEquals(listOf(0..9, 20..149), model { state.value.draft!!.timeline.segments.map { it.frames } })
             model { saveCurrentFrame(PictureFormat.Png) }

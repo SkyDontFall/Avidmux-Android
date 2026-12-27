@@ -41,7 +41,7 @@ class ManyCutsTest {
         listOf("h264_bf.mp4", "h264_nobf.mkv", "h264_opengop.mp4", "hevc_bf.mp4", "hevc_bf.ts", "two_audio.mkv", "vfr.mp4", "xvid.avi"),
     ) { source, name ->
         val segments = groups(source)
-        for (container in Container.entries) exported(Edit(source, segments, ExportMode.Copy), container) { out, file ->
+        for (container in USUAL) exported(Edit(source, segments, ExportMode.Copy), container) { out, file ->
             val plan = Exporter.planSound(Edit(source, segments, ExportMode.Copy), container)
             assertTrue("$name: sound is converted: $plan", plan.all { it.format == null })
             check("$name $container", source, segments, out)

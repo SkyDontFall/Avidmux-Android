@@ -1,6 +1,9 @@
 # Design check
 
-The step before the [phase check](phase-check.md) in every phase of [ROADMAP.md](../ROADMAP.md). The phase check
+**Archived on 27 December 2026. Not in use.** The user decided that phases no longer end with this check. Do not follow this file unless the
+user asks for it. The paths in the text to paste are those from before the move.
+
+The step before the [phase check](phase-check.md) in every phase of [ROADMAP.md](../../ROADMAP.md). The phase check
 asks "does it work?". This one asks "why was it done this way, and is there a better way?". It comes first because it
 can change code, which the phase check then tests. "Keep it as it is" is a good answer if the reason holds.
 
@@ -48,7 +51,7 @@ END CONDITIONS
 Show the proof of each condition in the conversation:
 1. Choice: the user was asked about each proposed change and each open question. No item is "waiting". "Declined" and "later" are complete answers.
 2. Improvement: each item that the user chose is "done" or "undone". Show the commit of each "done" item and the files in it.
-3. Tests: show whether code changed, as "Definitions" says. If it did, the app build and all no-phone tests passed on the last commit that changed code, with no uncommitted changes to files in the scope. Show that commit, "git status --short", the commands, and the number of tests passed, failed, skipped and blocked. Failed, skipped and blocked are 0.
+3. Tests: show whether code changed, as "Definitions" says. If it did, the app build and the no-phone tests that the changes can affect passed on the last commit that changed code, with no uncommitted changes to files in the scope. Show that commit, "git status --short", the commands, and the number of tests passed, failed, skipped and blocked. Failed, skipped and blocked are 0.
 4. Report: docs/design-decisions.md gives the outcomes and test results, and is committed. Show that commit.
 
 RULES
@@ -214,19 +217,20 @@ check already did. Do the chosen items one at a time:
 
 **8. Verify and close.**
 
-- If code changed, run `./gradlew :app:assembleDebug` and all no-phone tests on the last commit that changed code.
+- If code changed, run `./gradlew :app:assembleDebug` and the no-phone tests that the changes can affect, as "What to test" in
+  [phase-check.md](phase-check.md#what-to-test) says, on the last commit that changed code.
 - If something fails, find the item that caused it. Correct it with a new commit if the files listed for that item are
   enough. Otherwise undo it with `git revert`, set it to "undone" and write why. If later items build on it, or the revert
   conflicts, tell the user which ones and ask whether to undo them too, newest first. Do not rewrite commits. Then do all of
   this step again.
 - If it fails without the improvements too, it is an older bug. Write it in `BUGS.md`, stop, and tell the user.
-- Earlier phone results no longer count if something changed that is in the app or in its tests on the phone, also when the
+- An earlier phone result no longer counts if a change can affect it in the app or in its test on the phone, also when the
   phase check had already begun. That is Kotlin or C++ code, resources, the manifest, the FFmpeg build, the clips, the code in
   `androidTest`, and any dependency or build setting that affects these. Changes to only comments, desktop tests or their
-  dependencies, scripts that do not make one of these, or documents do not count. If you are not sure, the results no longer
-  count. Write this in the report, and in `docs/phase-N-checks.md` if it exists. If that file has uncommitted edits, ask the
+  dependencies, scripts that do not make one of these, or documents do not count. The other phone results stay valid. Write
+  in the report which ones no longer count, and in `docs/phase-N-checks.md` if it exists. If that file has uncommitted edits, ask the
   user first whether they may go into the same commit. If not, write it only in the report. The phase check then runs
-  every phone test again.
+  only those again.
 - Complete the report. Commit it and, if this step changed it, `docs/phase-N-checks.md`, both by name. This commit
   changes no code, so the test results still hold.
 

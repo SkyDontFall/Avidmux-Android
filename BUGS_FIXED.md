@@ -190,7 +190,7 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 ### 16. In landscape, a tall keyboard covers what belongs to the field one types into
 
 - **Status:** fixed
-- **Requirement:** Everything works in landscape too (`ROADMAP.md`). In rows L6 and L11 of `docs/phase-3-checks.md`, the fields and their
+- **Requirement:** Everything works in landscape too (`ROADMAP.md`). In rows L6 and L11 of `docs/archive/phase-3-checks.md`, the fields and their
   buttons stay visible above the keyboard.
 - **Steps:** Hold the phone in landscape and use a keyboard with a row for tools and a row of numbers. It leaves 93 dp free below the status
   bar. a) "Go to…", "Time…". b) The settings of an audio track, "Move by" or "Volume". c) The language of a track, type `ger`.
@@ -224,7 +224,191 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
   `stop()`, so Android's output never started. Which of the two came first was a race, therefore "sometimes". `StopAfterPlay` in `EditPlayer.kt`
   now lets such a stop wait until the output plays.
 - **Test:** `PlayTest.veryShortSoundStartsEveryTime` (P, failed before the fix): Android itself says whether its output started, 40 times.
-  `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/phase-3-checks.md`
+  `PlaybackTest.aStopWaitsUntilTheSoundPlays`: the order of the calls. That it is heard: by hand, "Very short sound" in `docs/archive/phase-3-checks.md`
+
+### 20. When a frame cannot be decoded, the picture of another frame stays
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** The preview says which frame cannot be decoded, and never shows another one instead (`BUILD_PROMPT.md`, B1).
+- **Steps:** Open a video with damage in the middle, for example a Motion JPEG file with zeros in place of frame 50. Go to frame 50.
+- **Expected:** The preview says that frame 50 cannot be decoded.
+- **Actual:** A message said so, but the picture of the frame before stayed, next to the number 50.
+- **Cause:** After an error, only the message was set.
+- **Test:** `EditingTest.aDamagedFrameIsNamedAndNotReplacedByAnother` (failed before the fix)
+
+### 21. A video whose file states another shape of the pixels than the video itself cannot be copied
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** An export without re-encoding works for every video that the file type can hold (`BUILD_PROMPT.md`, "Copy").
+- **Steps:** Open an MP4 file with a shape of the pixels in its header that is not the one in its H.264 stream. Export without re-encoding.
+- **Expected:** The copy has the same shape as the original.
+- **Actual:** "Starting the output file: Invalid argument".
+- **Cause:** FFmpeg writes no header when the shape of the stream and that of its codec differ, and only one of the two was set.
+- **Test:** `output_test` (its part "look" copies such files again)
+
+### 22. Sound tracks that FFmpeg cannot read count as audio tracks
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** The app lists the audio tracks of a video, and what it cannot read is named, not offered (`BUILD_PROMPT.md`, B1).
+- **Steps:** Open a TS file with DTS sound. Export it.
+- **Expected:** The sound is copied, or the app says that it cannot be read.
+- **Actual:** The file seemed to have a track with 0 channels, and the export failed.
+- **Cause:** TS files do not name such sound. FFmpeg finds it out by trying its readers for DTS and TrueHD, which this build did not have.
+- **Test:** `sound_test` (`empty_track`), `CopyTest.losslessTrimKeepsPacketsAndFrames` with `mpeg2_dts.ts` (P, failed before the fix)
+
+### 23. The last frame of a VP9 video in MP4 can get a wrong length
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** Every frame has the time and the length that the file states (`BUILD_PROMPT.md`, B1).
+- **Steps:** Open an MP4 file with VP9 video whose last frame is shown longer or shorter than the others.
+- **Expected:** The last frame is as long as the file says.
+- **Actual:** It was as long as a usual frame, so the video could end too early or too late.
+- **Cause:** FFmpeg reads the packets of VP8, VP9, MPEG-1 and VC-1 with a parser that throws away the lengths, and guesses them again.
+  The length of the last frame now comes from the length of the track.
+- **Test:** `encoder_test` (`vpx_frames` failed before the fix)
+
+### 24. A re-encoded video can be cut without re-encoding only at its start
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** The file has a keyframe at least as often as chosen (`BUILD_PROMPT.md`, C1), every 2 seconds if nothing is chosen.
+- **Steps:** Export a video of 10 seconds frame-exact on a phone. Open the result and look for places for a cut without re-encoding.
+- **Expected:** There is one every 2 seconds.
+- **Actual:** On the test phone, only the start was one. Players could also only jump there, and had to decode everything after it.
+- **Cause:** FFmpeg encodes a trial picture when it opens the phone's encoder, and flushes the encoder after it. After a flush, the test phone's
+  encoders make no more keyframes where a decoder can start. The encoder is now stopped and started again instead (`0003-mediacodecenc-keep-keyframes.patch`).
+- **Test:** `EncoderTest.everyEncoderInEveryFileType` (P, failed before the fix)
+
+### 25. A re-encoded picture of another size can get slightly different colors
+
+- **Status:** fixed. Found while Phase 4 was built, never released
+- **Requirement:** The picture looks the same after an export (`BUILD_PROMPT.md`, "Color tags always come from the file").
+- **Steps:** Take a video that does not say which colors its numbers mean, as many programs write them. Export it frame-exact with a
+  smaller picture, from 1080p to 480p, or as TS where the app has to turn the picture itself.
+- **Expected:** The same colors.
+- **Actual:** Greens and yellows looked a little darker or lighter.
+- **Cause:** Players guess colors that a video does not name from the size of its picture, and guess others for the new size. The file now
+  names what the original was taken for if the size changes. Android guesses each of the three facts by itself, and MP4 files get none unless all
+  are known, so all three are written.
+- **Test:** `encoder_test` (`unnamed_colors`), `CompareTest.bothShowTheSameFrameAtTheSamePlace`, `EncoderTest.colorsThatNoOneNamesStayTheSame` (P).
+  All failed before the fix
+
+### 26. Some videos play without a picture and the app does not say why
+
+- **Status:** fixed. In all versions before 0.4.0
+- **Requirement:** If the phone cannot play a video, the app says so, and editing still works with still pictures.
+- **Steps:** Open a ProRes, DNxHR or MJPEG video in MOV or MKV, MPEG-2 in MOV or AVI, or MPEG-1 in MPG. Press "Play".
+- **Expected:** "This phone cannot play …".
+- **Actual:** Only the sound plays. The picture stands still, without a message.
+- **Cause:** The app asked whether the player had a picture track that it could not decode. ExoPlayer does not list a track at all if it does not
+  know the format. The app now asks whether a picture is being played as soon as the player is ready.
+- **Test:** `EditingTest.aPictureThatThePlayerDoesNotKnowIsSaid`, which failed before the fix. 15 of the 124 test clips were affected
+
+### 27. A project with several large subtitle files is saved, but cannot be opened again
+
+- **Status:** fixed. In no released version
+- **Requirement:** An edit reopens exactly as it was.
+- **Steps:** Add three subtitle files of 3.9 MB each to a video. Save the project. Open it again.
+- **Expected:** The project opens, or the app says when saving that it cannot be saved.
+- **Actual:** "Saved as …". When it is opened again: "This is not a video file that this app can read, or it is damaged."
+- **Cause:** The text of added subtitle files is in the project. Reading a project stops at 10 MB, but saving did not check that. Saving now stops with a
+  message and leaves an earlier file as it was, and opening says that the file is too large.
+- **Test:** `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved`, which failed before the fix
+
+### 28. With large text on a small phone, buttons break inside words and texts are cut off
+
+- **Status:** fixed. In no released version
+- **Requirement:** Every function can be reached, and nothing is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text to 150 % on a phone with a screen of 339 dp. Open "From this phone's videos" and refuse the access. Open "Go to…".
+- **Expected:** Whole words, and room for the list of videos.
+- **Actual:** "Androi / d's / setting / s" in a tall button, and only a strip of the list. In "Go to…", the frame number, "−60s", "+60s", "Previous black frame"
+  and "Name this frame…" were cut off.
+- **Cause:** Rows with a fixed number of buttons, and texts held to one line. The explanation is now part of the list and moves with it, the buttons go to a second
+  line, and so do the texts. With text above 120 %, the time jumps take two rows.
+- **Test:** `LargeTextTest`, which failed before the fix. It opens the screens in both directions with text of 150 % and looks at every text on them
+
+### 29. After saving an audio track, the audio sheet hides the progress and the outcome
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** While exporting, the app shows the progress and "Cancel", and then where the file is.
+- **Steps:** Open "Audio", choose "Save as audio file…" for a track and tap "Save".
+- **Expected:** The progress with "Cancel", then "Saved to Music/AvidmuxPort/…".
+- **Actual:** The audio sheet stays open above both. The message closes itself after 6 seconds, so the user may never see where the file is.
+- **Cause:** Only the dialog was closed when the export started. Now the sheet closes with it, like the export sheet.
+- **Test:** `SoundScreenTest.onlyTheSoundIsSaved`, which failed before the fix, and L16 of the landscape list
+
+### 30. The page "About and licenses" hides a video that another app hands over
+
+- **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
+- **Requirement:** Another app can hand over videos with "Open with" and "Share". With unsaved work, the app asks what to do with them.
+- **Steps:** Open "About and licenses". Go to a gallery and open a video with this app.
+- **Expected:** The video, or the question whether it replaces the edit.
+- **Actual:** The page stays, as if nothing had happened. The video or the question is behind it.
+- **Cause:** The page was drawn in place of the editor, whatever happened there. Now it closes when a video opens, or a question or message appears.
+- **Test:** `LayoutTest.theInformationGivesWayToWhatOpens`, which failed before the fix
+
+### 31. In landscape, the label of the language field loses its last word
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** No text is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text a little larger than normal and hold the phone in landscape. Open "Audio", "Settings", tap the language and type.
+- **Expected:** The whole label "Language, by name or code".
+- **Actual:** "Language, by name or". Nothing shows that a word is missing.
+- **Cause:** Above the keyboard, the field shares one row with the languages that were found, and its label has only one line. `LargeTextTest` did not open this dialog, and
+  did not notice a text that ends after its last allowed line. Now the label is "Language or code".
+- **Test:** `LargeTextTest.typingInLandscape`, which failed before the fix, and L15 of the landscape list
+
+### 32. In landscape, the end of a long question cannot be read
+
+- **Status:** fixed. Found while Phase 4 was built
+- **Requirement:** No text is cut off (landscape list of the phase check).
+- **Steps:** Set Android's text larger than normal. Save a project, move its video to another folder, hold the phone in landscape and open the project.
+- **Expected:** The whole question "Locate …", which ends with "Please choose the original file."
+- **Actual:** The text stops in the middle of the reason, and cannot be scrolled. Both buttons can be used.
+- **Cause:** The text of the questions had no scrolling, unlike the longer dialogs of the app. Now all three have it: "Locate …", "Open the new file?", and the one that
+  asks before saving a JPEG picture and before an export whose result will differ.
+- **Test:** `LargeTextTest.questionsInLandscape`, which failed before the fix, and L25 of the landscape list
+
+### 33. Small pictures show a frame that is not there
+
+- **Status:** fixed. The user found it on 26 December 2026
+- **Requirement:** The small pictures help to find cuts by eye.
+- **Steps:** Open `flash.mp4`, mark frames 125 to 128 and choose "Keep only the marked part".
+- **Expected:** Four white pictures, as all four frames are white.
+- **Actual:** The second half is dark.
+- **Cause:** Every small picture was the nearest keyframe, however far away. Here it was one outside the edit. Now it is a keyframe of the edit only.
+  With fewer than 8 frames in each small picture, or without a keyframe in the part, the frame itself is shown, and pictures begin and end with their frames.
+- **Test:** `TimelineArtTest.zoomedInEveryFrameIsShown`
+
+### 34. The position line cannot reach the end
+
+- **Status:** fixed. The user found it on 26 December 2026
+- **Requirement:** The position line shows how far the video was played.
+- **Steps:** Play a very short edit to its end.
+- **Expected:** The line is at the end, and the time is that of the end.
+- **Actual:** Both stay at the start of the last frame, as if it had not been played.
+- **Cause:** The position was only a frame number, and the line was where that frame starts. Now it can also be behind the last frame, after playing and with
+  the finger. The last frame stays on screen. "Set end" marks up to the end, as before, and "Set start" marks from the start of the last frame.
+- **Test:** `DraftTest.thePositionCanBeBehindTheLastFrame`, `TimelineArtTest.theFingerReachesTheEnd`, `PlaybackTest.playsAcrossCutsAndFiles`
+
+## Found in Phase 4, repaired in Phase 5
+
+### 35. Hidden lines of a video from the phone's encoder can hold old bytes from memory
+
+- **Status:** fixed in Phase 5. Found on 26 December 2026, when the check of the phone's encoder skipped itself on a phone with Android 16. The user decided to release 0.4.0 with it
+- **Requirement:** The phone's encoder gets exactly the pictures of the edit (Phase 4, Part D). The same export makes the same file, if the encoder can do that.
+- **Steps:** Export `size_1920x1080.mp4` several times with the phone's HEVC encoder at 6000 kbit/s and compare the packets. Then do it with a shorter side of 180.
+- **Expected:** The same packets each time, except for what the encoder itself does: measured alone, with the same bytes in the whole buffer, this phone's encoder made another
+  file in 6 of 1442 runs. That is not this bug.
+- **Actual:** At 1080 lines, 4 of 4 exports differed in one run, and 1 of 6 in another. At 180 lines, 4 of 4. With 720 and 144 lines, all 35 of the same runs were alike.
+  The frames, their number and their times are right. Two exports of 180 lines differed in the visible picture by 58 to 67 dB, at most 7 of 255 steps in the frames that were
+  looked at, which nobody sees. Below the picture, in lines that players cut off, one file had values up to 255 that belong to no frame. Where they come from is not known.
+- **Cause:** FFmpeg's `mediacodecenc.c` rounds the size up to a multiple of 16 and tells the encoder to encode all of it, so 1080 lines become 1088 and 180 become 192.
+  `copy_frame_to_buffer` fills only the lines of the picture (also with our patch `0001`). The rest keeps what was in the buffer before, and the encoder encodes it and spends bits on it.
+  With the encoder alone, 8 exports of 180 lines had 8 different contents there and made 8 different files. When these lines were cleared, all 8 were the same.
+  From the code, columns have the same problem if the width is not a multiple of 16, and so does the phone's H.264 encoder. Neither was measured.
+- **Repair:** Patch `0001` now repeats the last row and column of each plane up to the size that the encoder was given, for NV12, P010 and YUV420P.
+- **Test:** `HardwareDecodingTest.theSameExportMakesTheSameFile` makes the same export four times with the phone's H.264 and HEVC encoders, at 1080, 180
+  and 200 lines (200 lines are 356 pixels wide). It failed on that phone without the repair. `thePhonesEncoderMakesTheSameFile` no longer skips itself there.
 
 ## Fixed before this list began
 
@@ -240,3 +424,15 @@ From the git history. Each has a test that would fail if the bug came back.
 | Markers set in the wrong order shrank the range to one frame | c1ad4a8 | `DraftTest.markersSetInTheWrongOrderSwap` |
 | Later parts of a copy could start on a keyframe that needs earlier frames | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (open groups) |
 | Android's reader found no video in joined H.264 MP4 files (`avc3`) | 91d5c35 | `JoinTest.h264WithDifferentParameterSets` (phone's decoder) |
+
+## 36. With large text, the Effects panel broke words and cut off buttons
+
+- **Status:** fixed, 28 December 2026.
+- **Requirement:** no text or control is cut off (`docs/phase-check.md`, the landscape list, rule 2, also for portrait).
+- **Steps:** set Android's font size to large (1.45). Open Effects, hide an area, choose "Done".
+- **Expected:** each label is whole.
+- **Actual:** "Follows something" and "Direction" showed one letter on each line. "Stabilize", "Brightness", "Saturation" and
+  "Done" broke inside the word. "Turn right", "By hand, straighten" and "Remove black borders" ended in "…".
+- **Cause:** rows with a fixed line: the controls took the room, and the name got the rest.
+- **Test:** `LargeTextTest.effectsInPortrait` and `effectsInLandscape`.
+

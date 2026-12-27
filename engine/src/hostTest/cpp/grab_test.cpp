@@ -16,6 +16,12 @@
 #define O_BINARY 0
 #endif
 
+/** How often the color planes are halved: 1 and 1 for 4:2:0, 1 and 0 for 4:2:2. */
+static std::pair<int, int> chromaShift(const AVFrame* f) {
+    const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(AVPixelFormat(f->format));
+    return {d->log2_chroma_w, d->log2_chroma_h};
+}
+
 /** RGB in 0..1 from the textbook formula, written independently of swscale. */
 static void reference(const AVFrame* f, int x, int y, double out[3]) {
     const int depth = av_pix_fmt_desc_get(AVPixelFormat(f->format))->comp[0].depth;
@@ -26,7 +32,8 @@ static void reference(const AVFrame* f, int x, int y, double out[3]) {
     const double unit = 1 << (depth - 8), full = f->color_range == AVCOL_RANGE_JPEG, max = (1 << depth) - 1;
     const double Y = full ? at(0, x, y) / max : (at(0, x, y) - 16 * unit) / (219 * unit);
     const double mid = 128 * unit, span = full ? max : 224 * unit;
-    const double U = (at(1, x / 2, y / 2) - mid) / span, V = (at(2, x / 2, y / 2) - mid) / span;
+    const int cx = x >> chromaShift(f).first, cy = y >> chromaShift(f).second;
+    const double U = (at(1, cx, cy) - mid) / span, V = (at(2, cx, cy) - mid) / span;
     double kr = 0.299, kb = 0.114;
     if (matrixOf(f) == AVCOL_SPC_BT709) kr = 0.2126, kb = 0.0722;
     if (matrixOf(f) == AVCOL_SPC_BT2020_NCL) kr = 0.2627, kb = 0.0593;
@@ -39,6 +46,7 @@ static void reference(const AVFrame* f, int x, int y, double out[3]) {
 /** True where the chroma samples around a pixel are equal, so upsampling cannot matter. */
 static bool flat(const AVFrame* f, int x, int y) {
     const bool deep = av_pix_fmt_desc_get(AVPixelFormat(f->format))->comp[0].depth > 8;
+    const int cx = x >> chromaShift(f).first, cy = y >> chromaShift(f).second;
     for (int p = 1; p < 3; p++) {
         auto at = [&](int px, int py) -> int {
             const uint8_t* row = f->data[p] + int64_t(py) * f->linesize[p];
@@ -46,7 +54,7 @@ static bool flat(const AVFrame* f, int x, int y) {
         };
         for (int dy = -3; dy <= 3; dy++)
             for (int dx = -3; dx <= 3; dx++)
-                if (std::abs(at(x / 2 + dx, y / 2 + dy) - at(x / 2, y / 2)) > (deep ? 2 : 0)) return false;
+                if (std::abs(at(cx + dx, cy + dy) - at(cx, cy)) > (deep ? 2 : 0)) return false;
     }
     return true;
 }

@@ -124,10 +124,9 @@ class ReencodeTest {
             }
             assertTrue("$name sound is off by $sync s", sync < 0.05)
             val error = checkPictures(name, source, range.first, out, 0, range.count())
-            assertTrue(
-                "$name bitrate ${source.info.videoBitrate} -> ${out.info.videoBitrate}",
-                out.info.videoBitrate >= source.info.videoBitrate * 0.98,
-            )
+            // These store every picture on its own. Encoders have no use for as many bits.
+            val enough = if (source.info.codec in listOf("mjpeg", "prores", "dnxhd")) 4_000_000.0 else source.info.videoBitrate * 0.98
+            assertTrue("$name bitrate ${source.info.videoBitrate} -> ${out.info.videoBitrate}", out.info.videoBitrate >= enough)
             notes += "$name: sync ${"%.1f".format(sync * 1000)} ms, picture error ${"%.2f".format(error)}, " +
                 "${source.info.videoBitrate / 1000} -> ${out.info.videoBitrate / 1000} kbit/s"
         }
@@ -144,7 +143,7 @@ class ReencodeTest {
 
     @Test
     fun lossesAreAnnounced() {
-        fun warnings(name: String) = Clips.open(name).use { Exporter.reencodeWarnings(Edit.exactTrim(it, 0..9)) }
+        fun warnings(name: String) = Clips.open(name).use { Exporter.reencodeWarnings(Edit.exactTrim(it, 0..9), Container.Mp4) }
         println("HEVC encoder takes 10 bits: $encodesTenBit")
         val hdr = warnings("hdr10.mp4")
         if (encodesTenBit) assertEquals(emptyList<String>(), hdr)

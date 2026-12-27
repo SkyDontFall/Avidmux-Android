@@ -1,13 +1,15 @@
 # Phase 3: what shows that each requirement is met
 
-The requirements are those of the Phase 3 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the
+**Archived on 27 December 2026.** This is the record of a finished phase. It is not updated any more.
+
+The requirements are those of the Phase 3 brief (`git show f7c7edd:BUILD_PROMPT.md`). Tests marked (P) need a real phone, the
 others run on the desktop. `sound_test` is the engine's desktop test, with the part of it that applies. Results are at the end.
 
 **Status: done, 24 December 2026.** One full loop of the [phase check](phase-check.md) passed on commit `1bd4b2f` without a change of the code and
 without a new bug: all desktop tests, all phone tests, the checks by hand and the landscape list, on one phone. The tables at the end have the
-results. The phase check found bugs 8 to 13, 16 and 17, and the user found bug 18. All are fixed ([BUGS_FIXED.md](../BUGS_FIXED.md)).
+results. The phase check found bugs 8 to 13, 16 and 17, and the user found bug 18. All are fixed ([BUGS_FIXED.md](../../BUGS_FIXED.md)).
 
-**The design check is complete.** [design-decisions.md](design-decisions.md) has its results. It came before the phase check.
+**The design check is complete.** [design-decisions.md](../design-decisions.md) has its results. It came before the phase check.
 The design check changed the engine and the app (`e48829f` and later, 24 December 2026): files that can no longer be read, one rule for the
 file type of copied sound, and optimized C++ code in the APK. All results from before that count no longer.
 
@@ -233,7 +235,7 @@ app.avidmuxport.engine.test: bb3073c67743dbf2474832b8abb19f7eb89abaeb38d43dc92e4
 
 "Expected" is the number of tests in the code on 24 December 2026, commit `1bd4b2f`. Count again if tests were added.
 
-| Suite, with the command in [README.md](../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
+| Suite, with the command in [README.md](../../README.md) | Expected | Passed | Failed | Skipped | Not applicable |
 |---|---|---|---|---|---|
 | `run.sh index_test` | 55 clips | 55 | 0 | 0 | 0 |
 | `run.sh copy_test` | 55 clips | 55 | 0 | 0 | 0 |
@@ -257,8 +259,8 @@ app.avidmuxport.engine.test: bb3073c67743dbf2474832b8abb19f7eb89abaeb38d43dc92e4
 | Checks by hand, the table above: 10 | 10 passed. The two that play the edit were done with the app of `1bd4b2f`, the same SHA-256. What the others depend on has not changed since `82a2634` |
 | The APK: no `INTERNET` permission, only `arm64-v8a`, every library aligned to 16 KB | Passed. `versionName` 0.3.0, 8 libraries, each with `LOAD` segments aligned to 0x4000, and `zipalign -c -P 16 4` finds all of them in the right place. `ACCESS_NETWORK_STATE` comes from Media3 and gives no access to the network |
 | Landscape list: 16 rows | 16 passed. L4 and "Hear this" of L10 are from `1bd4b2f`. L1 to L3, L5 and L7 to L9 are from `58bd0ee`: since then only the dialogs for typing, the handle of the sheets above a keyboard, the text of the sample rate and the start of the sound changed |
-| Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Not run in this loop: `withoutBFrames`, `withBFrames`, `fromMkv`, `withTaggedColors`, `withoutSound`, and `smart_test`. [smart-cut.md](smart-cut.md) has the earlier results |
-| Conflicts between documents | None open. The Phase 1 brief includes the frame at the end marker, and the user expected it as in Avidemux, which leaves it out (19 in [BUGS.md](../BUGS.md)). The user decided on 24 December 2026: today's rule stays in this version, and Phase 4, Part A changes it |
+| Filtered out as an experiment, decides nothing: `SmartCutTest` (P), 5 tests, and `smart_test` | Not run in this loop: `withoutBFrames`, `withBFrames`, `fromMkv`, `withTaggedColors`, `withoutSound`, and `smart_test`. [smart-cut.md](../smart-cut.md) has the earlier results |
+| Conflicts between documents | None open. The Phase 1 brief includes the frame at the end marker, and the user expected it as in Avidemux, which leaves it out (19 in [BUGS.md](../../BUGS.md)). The user decided on 24 December 2026: today's rule stays in this version, and Phase 4, Part A changes it |
 | Open bugs | None |
 
 ### What is known about the phone's FFmpeg
@@ -291,7 +293,7 @@ This holds only for these files:
 
 ## Fixed bugs
 
-[BUGS_FIXED.md](../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Four bugs also
+[BUGS_FIXED.md](../../BUGS_FIXED.md) names the test for each bug. All of those tests are in the suites of the final round. Four bugs also
 need a check by hand: 11 b, turning while a file is chosen (row L8), 12, the keyboard over the language dialog (table "By hand"), 16, the
 keyboard in landscape (rows L6 and L11), and 18, very short sound (table "By hand").
 
@@ -329,7 +331,7 @@ By hand, on the code of bugs 11 to 13 (`d9525ae`) unless noted. The steps were n
 
 Run after bugs 8 to 13 were fixed, on commit `73420fc` with uncommitted changes to the test tools, two desktop tests, `ReencodeTest`
 and documents. The app and the engine were as in that commit. All clips were made again first. Desktop FFmpeg 9.1
-(libavcodec 63.24.100). The commands are those of "Test" in [README.md](../README.md).
+(libavcodec 63.24.100). The commands are those of "Test" in [README.md](../../README.md).
 
 All desktop tests were run again later that day on commit `ea5ab00`, with uncommitted changes to `run.sh`, `Host.kt` and documents, and gave
 the same counts. A third run gave them once more, after `run.sh` was made to fail

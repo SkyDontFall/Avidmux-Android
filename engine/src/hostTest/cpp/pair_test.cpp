@@ -8,7 +8,7 @@
 /** The part of the message that names the property, for the clips that must be refused. */
 static const char* expected(const std::string& name) {
     static const std::pair<const char*, const char*> all[] = {
-        {"size", "the resolution is 640×352 instead of 640×360"}, {"format", "the video format is HEVC instead of H264"},
+        {"size", "the resolution is 640×352 instead of 640×360"}, {"format", "the video format is HEVC instead of H.264"},
         {"color", "the color matrix is bt709 instead of unknown"}, {"range", "the brightness range is full instead of limited"},
         {"depth", "the bit depth is 10 instead of 8"}, {"profile", "the video profile is Main instead of High"},
         {"shape", "the pixel shape is"}, {"rotation", "the rotation is 270° instead of 0°"}};
@@ -52,7 +52,7 @@ static std::string checkJoin(const std::string& tmp, const std::vector<Segment>&
     const bool hvc1 = !sets && segments[0].source->video()->codecpar->codec_tag == MKTAG('h', 'v', 'c', '1');
     if (c == Container::Mp4 && tag != (!hevc ? MKTAG('a', 'v', 'c', '1') : hvc1 ? MKTAG('h', 'v', 'c', '1') : MKTAG('h', 'e', 'v', '1')))
         return std::string("wrong tag ") + av_fourcc2str(tag);
-    if (sets != r.setsChange()) return "parameter sets are not where they should be";
+    if (hasHeader(c) && sets != r.setsChange()) return "parameter sets are not where they should be";
     // A decoder that starts at any keyframe must find its parameter sets there.
     if (sets) {
         FrameDecoder d(r, 1);
@@ -89,15 +89,16 @@ static bool test(const std::string& path) {
     const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/pair_" + name;
     const std::vector<Segment> there{{first, 30, 89}, {other, 0, 99}, {first, 0, 29}, {other, 60, 99}, {first, 60, 99}};
     const std::vector<Segment> back{{other, 0, 59}, {first, 0, 99}, {other, 30, 99}};
-    for (Container c : {Container::Mp4, Container::Mkv}) {
+    for (Container c : {Container::Mp4, Container::Mkv, Container::Mov, Container::Ts, Container::Flv}) {
         for (auto* segments : {&there, &back}) {
             if (!why.empty()) break;
             if (segments == &there) {
                 const std::string is = problemOf(*first, *segments, c, false);
-                if (is != sound) why = "wrong reason for the sound: " + is;
+                // FLV files cannot even hold the sound of one of them.
+                if (c == Container::Flv ? is.empty() != sound.empty() : is != sound) why = "wrong reason for the sound: " + is;
                 if (!why.empty()) break;
             }
-            const std::string file = tmp + (segments == &there ? "_1" : "_2") + (c == Container::Mp4 ? ".mp4" : ".mkv");
+            const std::string file = tmp + (segments == &there ? "_1." : "_2.") + label(c);
             try {
                 why = checkJoin(file, *segments, c, sets, sound.empty(), worst);
                 // A result that changes its parameter sets on the way can be edited again.

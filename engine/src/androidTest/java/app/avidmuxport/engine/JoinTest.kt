@@ -28,7 +28,7 @@ class JoinTest {
     }
 
     private fun checkJoins(codec: String, kind: String, risky: Boolean) {
-        for (extension in listOf("mp4", "mkv", "ts")) for (container in Container.entries) {
+        for (extension in listOf("mp4", "mkv", "ts")) for (container in USUAL) {
             val name = "${codec}_$kind.$extension to ${container.label}"
             Clips.open("pairs/${codec}_first.mp4").use { a ->
                 Clips.open("pairs/${codec}_$kind.$extension").use { b ->
@@ -94,7 +94,7 @@ class JoinTest {
     /** Version 0.2 refused these. Now the picture is copied and only the sound converted, which the plan says. */
     @Test
     fun ifOnlyTheSoundDiffersItIsConverted() {
-        for (property in listOf("rate", "layout", "sound", "number")) for (container in Container.entries)
+        for (property in listOf("rate", "layout", "sound", "number")) for (container in USUAL)
             Clips.open("pairs/h264_first.mp4").use { a ->
                 Clips.open("pairs/other_$property.mp4").use { b ->
                     val name = "$property to ${container.label}"

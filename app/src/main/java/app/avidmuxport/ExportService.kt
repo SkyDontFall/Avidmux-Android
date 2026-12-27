@@ -99,7 +99,7 @@ class ExportService : Service() {
         )
         return base()
             .setContentTitle("Exporting ${running?.title.orEmpty()}")
-            .setContentText("$percent%")
+            .setContentText("${running?.tryText.orEmpty()}$percent%")
             .setProgress(100, percent, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

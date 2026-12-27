@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.app.ActivityManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.net.Uri
 import android.os.Looper
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onSiblings
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.Player
 import androidx.test.espresso.IdlingPolicies
 import java.io.File
 import java.time.Duration
@@ -40,12 +49,19 @@ abstract class ScreenTest {
     @Before
     fun failSoon() = IdlingPolicies.setMasterPolicyTimeout(10, TimeUnit.SECONDS)
 
+    /** Robolectric's phone has none. */
+    @Before
+    fun hasMuchMemory() = freeMemoryIs(8_000_000_000)
+
+    protected fun freeMemoryIs(bytes: Long) =
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(ActivityManager::class.java)).setMemoryInfo(ActivityManager.MemoryInfo().apply { availMem = bytes })
+
     protected val model get() = ViewModelProvider(screen.activity)[EditorViewModel::class.java]
     protected val state get() = model.state.value
     protected val draft get() = state.draft!!
 
     protected fun waitFor(what: String, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + 8_000
+        val end = System.currentTimeMillis() + 60_000
         while (!condition()) {
             assertTrue("Timed out: $what, ${describe()}", System.currentTimeMillis() < end)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
@@ -72,18 +88,45 @@ abstract class ScreenTest {
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    protected fun open(vararg names: String) {
-        model.open(names.map(host::clip))
+    protected fun open(vararg names: String) = open(*names.map(host::clip).toTypedArray())
+
+    protected fun open(vararg files: Uri) {
+        model.open(files.toList())
         waitFor("opened") { state.opening == null && state.draft != null }
+        // On a slow computer, the message about playing could otherwise come between closing it and a click, and take the click.
+        waitFor("player") { state.playbackProblem != null || model.player.playbackState == Player.STATE_READY }
     }
 
     protected fun press(label: String) {
+        closePlayProblem()
         screen.onNodeWithContentDescription(label).performScrollTo().performClick()
         screen.waitForIdle()
     }
 
     protected fun choose(text: String) {
+        closePlayProblem()
         screen.onNodeWithText(text).performClick()
+        screen.waitForIdle()
+    }
+
+    /** Without the decoders of a phone, the app says that it cannot play the video. That lies over the lowest buttons. */
+    protected fun closePlayProblem(): Boolean {
+        val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true) or hasText("Image sequences can only be played", substring = true))
+        if (problem.fetchSemanticsNodes().isEmpty()) return false
+        problem.onFirst().onSiblings().filterToOne(hasText("OK")).performClick()
+        return true
+    }
+
+    /** After "Export…". That message can appear just before the tap and take it, so the button is tapped again then. */
+    protected fun waitForSheet(isOpen: () -> Boolean) = waitFor("sheet") {
+        isOpen() || closePlayProblem().also { if (it) choose("Export…") } && isOpen()
+    }
+
+    /** Jumps with the "Go to…" panel, which stays open. */
+    protected fun goTo(place: String) {
+        if (screen.onAllNodesWithContentDescription("Close").fetchSemanticsNodes().isEmpty()) choose("Go to…")
+        closePlayProblem()
+        screen.onNodeWithText(place).performScrollTo().performClick()
         screen.waitForIdle()
     }
 
@@ -112,11 +155,20 @@ abstract class ScreenTest {
         screen.waitForIdle()
     }
 
+    /** The number that testclips/make.py drew into this picture. */
+    protected fun numberIn(picture: Bitmap): Int {
+        val bar = picture.width / 16
+        return (0..<12).sumOf { k -> if (Color.green(picture.getPixel((k + 2) * bar + bar / 2, picture.height - picture.height / 16)) > 128) 1 shl k else 0 }
+    }
+
     /** The source frames of the edit, as file name and range. */
     protected fun parts() = draft.timeline.segments.map { "${state.videos.getValue(it.source).name.substringBefore('.')} ${it.frames}" }
 
+    /** Marks exactly these frames. Begins with everything marked, as a marker set beyond the other one swaps with it. */
     protected fun mark(range: IntRange) {
-        model.goTo(range.first); model.setStart(); model.goTo(range.last); model.setEnd()
+        model.markAll()
+        model.goTo(range.first); model.setStart(); model.goTo(range.last + 1); model.setEnd()
         screen.waitForIdle()
+        assertEquals(range, draft.markers.frames)
     }
 }

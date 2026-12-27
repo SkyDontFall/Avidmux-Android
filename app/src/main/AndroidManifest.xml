@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" android:maxSdkVersion="34" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Only for the app's own list of videos (MediaPicker.kt). Without these lines, the app is complete but for that list. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <application
         android:name=".App"
@@ -27,6 +31,7 @@
                 <data android:scheme="content" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="application/x-matroska" />
+                <data android:mimeType="application/mxf" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

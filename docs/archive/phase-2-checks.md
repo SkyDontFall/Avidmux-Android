@@ -1,5 +1,7 @@
 # Phase 2: what shows that each requirement is met
 
+**Archived on 27 December 2026.** This is the record of a finished phase. It is not updated any more.
+
 The requirements are those of the Phase 2 brief (`git show f9474a6:BUILD_PROMPT.md`). Tests marked (P) ran on a real phone, the others on the desktop. "By hand"
 means it was done on the phone's screen. Results are at the end.
 
@@ -54,7 +56,7 @@ means it was done on the phone's screen. Results are at the end.
 | Other parameter sets: in the stream, decodes on the phone, with a warning | `JoinTest.*WithDifferentParameterSets`, `setsInTheStreamHaveTheRightTag` (P), `ExportingTest.differentSettingsAreJoinedWithAWarning` |
 | Anything else refused with the property | `JoinTest.anyOtherDifferenceIsRefused` (P), `pair_test`, `ExportingTest.differentFormatsAreRefusedWithTheReason` |
 
-The brief first named the tag `avc3` for H.264. It was changed to `avc1`; bug 6 in [BUGS_FIXED.md](../BUGS_FIXED.md) says why.
+The brief first named the tag `avc3` for H.264. It was changed to `avc1`; bug 6 in [BUGS_FIXED.md](../../BUGS_FIXED.md) says why.
 
 ## 5. Projects
 
@@ -69,7 +71,7 @@ The brief first named the tag `avc3` for H.264. It was changed to `avc1`; bug 6 
 
 ## 6. Smart cut
 
-An experiment, not in the app. `SmartCutTest` (P); see [smart-cut.md](smart-cut.md).
+An experiment, not in the app. `SmartCutTest` (P); see [smart-cut.md](../smart-cut.md).
 
 ## Rules
 

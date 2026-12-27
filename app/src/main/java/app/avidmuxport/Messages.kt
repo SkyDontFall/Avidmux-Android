@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.avidmuxport
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+
+/** How long a message stays that only says that something worked. */
+const val SHORT_MESSAGE_MS = 6_000L
+
+/** Everything the app has to say at the moment. It lies over the controls, never over the picture, and changes no sizes. */
+@Composable
+fun Messages(state: EditorState, export: ExportState, problem: String?, onProblemSeen: () -> Unit, model: EditorViewModel, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = 8.dp).padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+        if (problem != null) Notice(problem, onProblemSeen)
+        state.message?.let { Notice(it, model::dismissMessage) }
+        state.done?.let {
+            ShortLived(it, model::dismissMessage)
+            Message(it, MaterialTheme.colorScheme.secondaryContainer) { TextButton(model::dismissMessage) { Text("OK") } }
+        }
+        ExportStatus(state, export, model)
+    }
+}
+
+/** Something that did not work, or that the user has to know. It stays until they close it. */
+@Composable
+fun Notice(text: String, onDismiss: () -> Unit) = Message(text, MaterialTheme.colorScheme.errorContainer) {
+    TextButton(onDismiss) { Text("OK", color = MaterialTheme.colorScheme.onErrorContainer) }
+}
+
+/** With [many] buttons, these stand below the text, which would be too narrow beside them. */
+@Composable
+private fun Message(text: String, color: Color, many: Boolean = false, buttons: @Composable () -> Unit) =
+    Surface(shape = RoundedCornerShape(8.dp), color = color, shadowElevation = 6.dp) {
+        Column {
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text, Modifier.weight(1f).padding(top = 8.dp, bottom = if (many) 0.dp else 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (!many) buttons()
+            }
+            if (many) Row(Modifier.align(Alignment.End)) { buttons() }
+        }
+    }
+
+/** Closes a message by itself. Only time when the app is on screen counts, and Android can ask for more of it. */
+@Composable
+private fun ShortLived(message: Any, onEnd: () -> Unit) {
+    val end by rememberUpdatedState(onEnd)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(message) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(accessibility?.calculateRecommendedTimeoutMillis(SHORT_MESSAGE_MS, containsText = true, containsControls = true) ?: SHORT_MESSAGE_MS)
+            end()
+        }
+    }
+}
+
+/** Progress and outcome of the current export. */
+@Composable
+private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorViewModel) {
+    val context = LocalContext.current
+    when (state) {
+        ExportState.Idle -> {}
+        is ExportState.Failed -> {
+            val again = state.software?.takeIf { editor.isOpen(it.edit) }
+            if (again == null) Notice("Export failed. ${state.message}", model::dismissExport)
+            else Message("Export failed. ${state.message}", MaterialTheme.colorScheme.errorContainer, many = true) {
+                val color = MaterialTheme.colorScheme.onErrorContainer
+                TextButton({ model.save(again) }) { Text("Export with software", color = color) }
+                TextButton(model::dismissExport) { Text("OK", color = color) }
+            }
+        }
+        is ExportState.Running -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
+                    Text("Exporting ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
+                }
+                TextButton(model::cancelExport) { Text("Cancel") }
+            }
+        }
+        is ExportState.Saved -> {
+            // A note is about the result, so the user has to see it.
+            if (state.note == null) ShortLived(state, model::dismissExport)
+            val canCompare = editor.canCompare(state)
+            Message("Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(), MaterialTheme.colorScheme.secondaryContainer, many = canCompare) {
+                if (canCompare) TextButton({ model.compare(state) }) { Text("Compare") }
+                TextButton({ if (!context.view(state)) model.cannotView(state) }) { Text("View") }
+                TextButton(model::dismissExport) { Text("OK") }
+            }
+        }
+    }
+}
+
+/** Opens a saved file in another app. False if there is none for it. */
+fun Context.view(saved: ExportState.Saved): Boolean = try {
+    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri, saved.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+}

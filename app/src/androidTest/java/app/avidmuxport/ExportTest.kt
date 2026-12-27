@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
@@ -13,15 +17,20 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Encoding
-import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.ExportMode
+import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.SoundCodec
 import app.avidmuxport.engine.SoundFrom
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.SoundTrack
+import app.avidmuxport.engine.Timeline
+import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.VideoSource
 import app.avidmuxport.engine.whole
 import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -92,6 +101,38 @@ class ExportTest {
         }
     }
 
+    /** With the phone's encoder. What the screen compares is the same frame of both, and nearly the same picture. */
+    @Test
+    fun aFileOfAChosenSizeCanBeComparedWithItsOriginal() {
+        open("size_3840x2160.mp4").use { source ->
+            val video = VideoSettings(fileSize = 3_000_000, side = 1080)
+            val work = ExportJob.Video(Edit.exactTrim(source, 5..source.index.lastFrame).copy(video = video), Container.Mp4, "avidmux_test")
+            val result = run(work) as ExportState.Saved
+            assertEquals(work, result.encoded)
+            app.contentResolver.openFileDescriptor(result.uri, "r")!!.use { file ->
+                assertTrue("${file.statSize}", file.statSize in 1_500_000..3_000_000)
+                val stills = Stills()
+                VideoSource.open(file).use { new ->
+                    val comparison = Comparison(Timeline.of(work.edit.segments), source, work.edit.look, new)
+                    fun frame(n: Int) = runBlocking { comparison.frame(n, stills, false) { true } }
+                    val all = listOf(0, new.index.lastFrame).map(::frame)
+                    for (f in all) assertTrue("frame ${f.number}: ${apart(f.original, f.new)}", apart(f.original, f.new) < 6)
+                    assertTrue("another frame looks different", apart(all[0].original, all[1].new) > 6)
+                    runBlocking { suspendCoroutine { done -> stills.close { done.resume(Unit) } } }
+                }
+            }
+        }
+    }
+
+    /** By how much the green of two pictures differs, 0 to 255 on average, wherever they have the same place in the picture. */
+    private fun apart(a: Bitmap, b: Bitmap): Double {
+        val places = (1..99).flatMap { y -> (1..99).map { x -> x to y } }
+        return places.sumOf { (x, y) ->
+            fun green(p: Bitmap) = Color.green(p.getPixel(p.width * x / 100, p.height * y / 100))
+            abs(green(a) - green(b))
+        } / places.size.toDouble()
+    }
+
     @Test
     fun cancelLeavesNothingBehind() {
         open("size_3840x2160.mp4").use { source ->
@@ -114,6 +155,9 @@ class ExportTest {
 
     @Test
     fun cancelFromTheNotification() {
+        // The user is asked for this on the screen, at the first export.
+        if (Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val notifications = app.getSystemService(NotificationManager::class.java)
         open("size_3840x2160.mp4").use { source ->
             val work = ExportJob.Video(Edit.exactTrim(source, 0..source.index.lastFrame), Container.Mp4, "avidmux_test")

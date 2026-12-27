@@ -75,7 +75,7 @@ class ReceiveTest {
         send(Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/mp4"))
         waitFor("question shown") { model.state.value.received == listOf(video) }
         instrumentation.runOnMainSync { model.answerReceived(EditorViewModel.Received.Ignore) }
-        assertEquals(20..149, model.state.value.draft!!.marked)
+        assertEquals(20..149, model.state.value.draft!!.markers.frames)
         assertTrue(opened === model.state.value.main)
     }
 

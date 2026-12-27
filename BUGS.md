@@ -33,6 +33,22 @@ None.
 - [16](BUGS_FIXED.md#16-in-landscape-a-tall-keyboard-covers-what-belongs-to-the-field-one-types-into). In landscape, a tall keyboard covers what belongs to the field one types into
 - [17](BUGS_FIXED.md#17-the-sample-rate-in-the-description-of-a-track-is-not-the-one-in-its-menu). The sample rate in the description of a track is not the one in its menu
 - [18](BUGS_FIXED.md#18-the-last-half-second-of-an-edit-has-no-sound-when-playing-starts-there). The last half second of an edit has no sound when playing starts there
+- [20](BUGS_FIXED.md#20-when-a-frame-cannot-be-decoded-the-picture-of-another-frame-stays). When a frame cannot be decoded, the picture of another frame stays
+- [21](BUGS_FIXED.md#21-a-video-whose-file-states-another-shape-of-the-pixels-than-the-video-itself-cannot-be-copied). A video whose file states another shape of the pixels than the video itself cannot be copied
+- [22](BUGS_FIXED.md#22-sound-tracks-that-ffmpeg-cannot-read-count-as-audio-tracks). Sound tracks that FFmpeg cannot read count as audio tracks
+- [23](BUGS_FIXED.md#23-the-last-frame-of-a-vp9-video-in-mp4-can-get-a-wrong-length). The last frame of a VP9 video in MP4 can get a wrong length
+- [24](BUGS_FIXED.md#24-a-re-encoded-video-can-be-cut-without-re-encoding-only-at-its-start). A re-encoded video can be cut without re-encoding only at its start
+- [25](BUGS_FIXED.md#25-a-re-encoded-picture-of-another-size-can-get-slightly-different-colors). A re-encoded picture of another size can get slightly different colors
+- [26](BUGS_FIXED.md#26-some-videos-play-without-a-picture-and-the-app-does-not-say-why). Some videos play without a picture and the app does not say why
+- [27](BUGS_FIXED.md#27-a-project-with-several-large-subtitle-files-is-saved-but-cannot-be-opened-again). A project with several large subtitle files is saved, but cannot be opened again
+- [28](BUGS_FIXED.md#28-with-large-text-on-a-small-phone-buttons-break-inside-words-and-texts-are-cut-off). With large text on a small phone, buttons break inside words and texts are cut off
+- [29](BUGS_FIXED.md#29-after-saving-an-audio-track-the-audio-sheet-hides-the-progress-and-the-outcome). After saving an audio track, the audio sheet hides the progress and the outcome
+- [30](BUGS_FIXED.md#30-the-page-about-and-licenses-hides-a-video-that-another-app-hands-over). The page "About and licenses" hides a video that another app hands over
+- [31](BUGS_FIXED.md#31-in-landscape-the-label-of-the-language-field-loses-its-last-word). In landscape, the label of the language field loses its last word
+- [32](BUGS_FIXED.md#32-in-landscape-the-end-of-a-long-question-cannot-be-read). In landscape, the end of a long question cannot be read
+- [33](BUGS_FIXED.md#33-small-pictures-show-a-frame-that-is-not-there). Small pictures show a frame that is not there
+- [34](BUGS_FIXED.md#34-the-position-line-cannot-reach-the-end). The position line cannot reach the end
+- [35](BUGS_FIXED.md#35-hidden-lines-of-a-video-from-the-phones-encoder-can-hold-old-bytes-from-memory). Hidden lines of a video from the phone's encoder can hold old bytes from memory
 
 Not a bug: 19, the markers include the frame at the end marker, not as in Avidemux. That is the rule of the Phase 1
 brief. On 24 December 2026 the user decided to change the rule in Phase 4, Part A.
@@ -48,3 +64,4 @@ Before this list began, without a number (see the
 - Markers set in the wrong order shrank the range to one frame
 - Later parts of a copy could start on a keyframe that needs earlier frames
 - Android's reader found no video in joined H.264 MP4 files (`avc3`)
+- [36](BUGS_FIXED.md#36-with-large-text-the-effects-panel-broke-words-and-cut-off-buttons). With large text, the Effects panel broke words and cut off buttons

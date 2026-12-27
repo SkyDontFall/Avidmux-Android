@@ -71,6 +71,7 @@ std::string soundDifference(const AVCodecParameters* a, const AVCodecParameters*
 
 std::string joinProblem(const Source& first, const Source& other) {
     if (&first == &other) return "";
+    if (first.images() || other.images()) return "an image sequence has to be encoded";
     const AVCodecParameters *a = first.videoParams(), *b = other.videoParams();
     if (a->codec_id != b->codec_id) return differs("the video format", displayName(b->codec_id), displayName(a->codec_id));
     if (a->width != b->width || a->height != b->height) return differs("the resolution", size(b), size(a));

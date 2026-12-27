@@ -8,13 +8,18 @@ struct PictureInfo {
     bool clean = false;       // a decoder can start here and nothing after it refers further back
     bool open = false;        // a decoder can start here, but frames shown before it must be dropped
     bool reference = true;    // other frames may refer to this one
-    bool bidirectional = false;  // MPEG-1/2/4 B picture: shown as soon as it is decoded
+    bool bidirectional = false;  // B picture of MPEG-1/2/4 and VC-1: shown as soon as it is decoded
     bool empty = false;       // produces no picture (MPEG-4 "not coded" placeholder)
 };
 
 /** Calls f(pointer, size) for each NAL unit. lengthSize 0 means Annex B start codes. */
 void forEachNal(const uint8_t* data, int size, int lengthSize,
                 const std::function<void(const uint8_t*, int)>& f);
+
+/**
+ * Calls f(type, start, header size, end) for each unit of an AV1 packet, until it returns false or the packet makes no sense.
+ */
+void forEachObu(const uint8_t* data, int size, const std::function<bool(int, const uint8_t*, int, const uint8_t*)>& f);
 
 /** NAL length field size for avcC/hvcC extradata, or 0 for Annex B streams. */
 int nalLengthSize(const AVCodecParameters* par);

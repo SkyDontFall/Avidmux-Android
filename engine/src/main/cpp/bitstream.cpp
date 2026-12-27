@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bitstream.h"
 
+#include <algorithm>
 #include <cstring>
 
 int nalLengthSize(const AVCodecParameters* par) {
@@ -206,31 +207,35 @@ static PictureInfo inspectMpeg(const AVPacket* pkt, bool mpeg4) {
     return r;
 }
 
-static PictureInfo inspectAv1(const AVPacket* pkt) {
-    PictureInfo r;
-    const uint8_t* d = pkt->data;
+void forEachObu(const uint8_t* d, int size, const std::function<bool(int, const uint8_t*, int, const uint8_t*)>& f) {
     int at = 0;
-    while (at < pkt->size) {
-        int type = d[at] >> 3 & 15;
-        bool extension = d[at] & 4, sized = d[at] & 2;
+    while (at < size) {
+        const int start = at, type = d[at] >> 3 & 15;
+        const bool extension = d[at] & 4, sized = d[at] & 2;
         at += extension ? 2 : 1;
-        uint64_t len = pkt->size - at;
+        uint64_t len = std::max(0, size - at);
         if (sized) {
             len = 0;
-            for (int i = 0; i < 8 && at < pkt->size; i++) {
-                uint8_t v = d[at++];
+            for (int i = 0; i < 8 && at < size; i++) {
+                const uint8_t v = d[at++];
                 len |= uint64_t(v & 127) << (7 * i);
                 if (!(v & 128)) break;
             }
         }
-        if (at >= pkt->size || len > uint64_t(pkt->size - at)) break;
-        if (type == 3 || type == 6) {  // frame header or frame
-            // show_existing_frame = 0, frame_type = KEY_FRAME, show_frame = 1
-            r.clean = (d[at] & 0xF0) == 0x10;
-            break;
-        }
+        if (at > size || len > uint64_t(size - at)) return;
+        if (!f(type, d + start, at - start, d + at + len)) return;
         at += static_cast<int>(len);
     }
+}
+
+static PictureInfo inspectAv1(const AVPacket* pkt) {
+    PictureInfo r;
+    forEachObu(pkt->data, pkt->size, [&](int type, const uint8_t* start, int header, const uint8_t* end) {
+        if (type != 3 && type != 6) return true;  // neither a frame header nor a frame
+        // show_existing_frame = 0, frame_type = KEY_FRAME, show_frame = 1
+        r.clean = start + header < end && (start[header] & 0xF0) == 0x10;
+        return false;
+    });
     return r;
 }
 
@@ -244,6 +249,61 @@ static PictureInfo inspectVp9(const AVPacket* pkt) {
     return r;
 }
 
+static PictureInfo inspectVp8(const AVPacket* pkt) {
+    PictureInfo r;
+    r.clean = pkt->size > 0 && !(pkt->data[0] & 1);
+    r.empty = pkt->size > 0 && !(pkt->data[0] >> 4 & 1);  // only for others to refer to, never shown
+    return r;
+}
+
+/** Finds one of the start codes of VC-1's advanced profile. Returns what follows it, or null. */
+static const uint8_t* afterCode(const uint8_t* d, int size, uint8_t code) {
+    for (int i = 0; i + 4 < size; i++)
+        if (!d[i] && !d[i + 1] && d[i + 2] == 1 && d[i + 3] == code) return d + i + 4;
+    return nullptr;
+}
+
+/** WMV 9 (WMV3) and VC-1. Containers say when a frame is decoded, but not always when it is shown. */
+static PictureInfo inspectVc1(const AVCodecParameters* par, const AVPacket* pkt) {
+    PictureInfo r;
+    r.empty = pkt->size == 0;
+    if (r.empty) return r;
+    const uint8_t *d = pkt->data, *end = d + pkt->size, *header = par->extradata;
+    int at = 0;
+    auto bit = [&](const uint8_t* from, int n) { return from[n / 8] >> (7 - n % 8) & 1; };
+    auto next = [&] { return d + at / 8 < end ? bit(d, at++) : 0; };
+    enum { I, P, B } type = P;
+    bool entry = pkt->flags & AV_PKT_FLAG_KEY, closed = false;
+    if (par->codec_id == AV_CODEC_ID_WMV3) {
+        if (par->extradata_size < 4) return r;
+        const bool interpolates = bit(header, 30), reducesRange = bit(header, 24), hasB = bit(header, 25) || bit(header, 26) || bit(header, 27);
+        at = (interpolates ? 1 : 0) + 2 + (reducesRange ? 1 : 0);
+        type = next() ? P : !hasB || next() ? I : B;
+        closed = !hasB;
+    } else {
+        const uint8_t* sequence = afterCode(d, pkt->size, 0x0F);
+        const uint8_t* last = sequence ? end : header + par->extradata_size;
+        if (!sequence) sequence = afterCode(header, par->extradata_size, 0x0F);
+        const bool interlaced = sequence && last - sequence > 5 && bit(sequence, 41);
+        if (const uint8_t* point = afterCode(d, pkt->size, 0x0E)) entry = true, closed = bit(point, 1);
+        if (const uint8_t* frame = afterCode(d, pkt->size, 0x0D)) d = frame;
+        const bool fields = interlaced && next() && next();
+        if (fields) {
+            const bool two = next(), one = next();
+            type = two ? B : one ? P : I;
+        } else {
+            int ones = 0;
+            while (ones < 4 && next()) ones++;
+            type = ones == 0 || ones == 4 ? P : ones == 2 ? I : B;
+        }
+    }
+    r.clean = type == I && entry && closed;
+    r.open = type == I && entry && !closed;
+    r.bidirectional = type == B;
+    r.reference = type != B;
+    return r;
+}
+
 PictureInfo inspectPicture(const AVCodecParameters* par, int lengthSize, const AVPacket* pkt) {
     switch (par->codec_id) {
         case AV_CODEC_ID_H264: return inspectH264(pkt, lengthSize);
@@ -252,10 +312,14 @@ PictureInfo inspectPicture(const AVCodecParameters* par, int lengthSize, const A
         case AV_CODEC_ID_MPEG2VIDEO: return inspectMpeg(pkt, false);
         case AV_CODEC_ID_MPEG4: return inspectMpeg(pkt, true);
         case AV_CODEC_ID_AV1: return inspectAv1(pkt);
+        case AV_CODEC_ID_VP8: return inspectVp8(pkt);
         case AV_CODEC_ID_VP9: return inspectVp9(pkt);
+        case AV_CODEC_ID_WMV3:
+        case AV_CODEC_ID_VC1: return inspectVc1(par, pkt);
         default: {
             PictureInfo r;
-            r.clean = pkt->flags & AV_PKT_FLAG_KEY;
+            const AVCodecDescriptor* d = avcodec_descriptor_get(par->codec_id);
+            r.clean = pkt->flags & AV_PKT_FLAG_KEY || (d && d->props & AV_CODEC_PROP_INTRA_ONLY);
             r.empty = pkt->size == 0;
             return r;
         }

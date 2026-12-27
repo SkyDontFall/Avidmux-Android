@@ -20,9 +20,11 @@ class CopyTest {
                 val n = source.index.lastFrame
                 for (container in Container.entries) {
                     val name = "${file.name}->${container.label}"
-                    if (Exporter.pictureProblem(source, container) != null) continue
+                    if (container.isRaw || Exporter.pictureProblem(source, container) != null) continue
+                    val tracks = if (container == Container.Flv) minOf(1, source.info.audio.size) else source.info.audio.size
                     try {
-                        val edit = Edit.losslessTrim(source, n / 3..n / 2)!!
+                        val whole = Edit.losslessTrim(source, n / 3..n / 2)!!
+                        val edit = if (tracks == source.info.audio.size) whole else whole.copy(tracks = whole.soundTracks.take(tracks))
                         val kept = edit.segments.single().frames
                         assertTrue("$name range", kept.first <= n / 3 && kept.last >= n / 2)
                         Clips.export(edit, container).use { out ->
@@ -33,7 +35,7 @@ class CopyTest {
                                 Native.videoPacketHashes(out.handle, 0, out.index.lastFrame),
                             )
                             assertEquals("$name rotation", source.info.rotation, out.info.rotation)
-                            assertEquals("$name audio tracks", source.info.audio.size, out.info.audio.size)
+                            assertEquals("$name audio tracks", tracks, out.info.audio.size)
                             assertEquals("$name transfer", source.info.transfer, out.info.transfer)
                             if (source.info.rotation == 0) assertEquals(
                                 "$name frames", source.codes(kept), out.codes(0..out.index.lastFrame),
@@ -48,7 +50,7 @@ class CopyTest {
         }
         println("Trimmed ${done.size} clip and container pairs")
         assertEquals(emptyList<String>(), problems.toList())
-        assertTrue(done.size >= 90)
+        assertTrue(done.size >= 300)
     }
 
     @Test

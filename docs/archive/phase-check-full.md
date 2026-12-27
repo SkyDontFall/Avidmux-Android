@@ -1,6 +1,11 @@
-# Phase check
+# Phase check, full version
 
-The last step of every phase in [ROADMAP.md](../ROADMAP.md). Paste the text below into Claude Code when the
+**Archived on 27 December 2026. Not in use.** The user decided that phases no longer end with this check. Do not follow this file unless the
+user asks for it. The paths in the text to paste are those from before the move.
+
+This was the backup of the shorter check, [phase-check.md](phase-check.md).
+
+The last step of every phase in [ROADMAP.md](../../ROADMAP.md). Paste the text below into Claude Code when the
 phase is built. It plans the tests, runs those on the desktop, asks for the phone when they pass, and tests and fixes until
 the phase does what `BUILD_PROMPT.md` and `ROADMAP.md` ask for. Only then does it mark the phase as done.
 
@@ -8,7 +13,7 @@ The text works for any phase without changes. It must stay under 4,000 character
 only from the pasted text and the conversation, so what it must judge is in the text, and the details are below it.
 
 ```text
-/goal The current phase operates correctly, and ROADMAP.md shows that phase as "done". Read all of docs/phase-check.md first and obey it, also the part below this text. Do the loop until all the END CONDITIONS are true.
+/goal The current phase operates correctly, and ROADMAP.md shows that phase as "done". Read all of docs/phase-check-full.md first and obey it, also the part below this text. Do the loop until all the END CONDITIONS are true.
 
 DEFINITIONS
 - "Current phase": the phase that BUILD_PROMPT.md gives.
@@ -16,7 +21,7 @@ DEFINITIONS
 - "Bug": a result that does not agree with a requirement. Each open bug prevents "done", also one from a previous phase.
 - "Bug list": BUGS.md. Obey its top. Fixed bugs are in BUGS_FIXED.md.
 - "Check report": docs/phase-N-checks.md. N is the current phase.
-- Priority: the requirements say what is correct, docs/phase-check.md how to test, README.md the usual commands. Record each conflict in the check report and ask the user. An open conflict prevents "done".
+- Priority: the requirements say what is correct, docs/phase-check-full.md how to test, README.md the usual commands. Record each conflict in the check report and ask the user. An open conflict prevents "done".
 
 BEFORE THE LOOP
 1. Read BUILD_PROMPT.md, ROADMAP.md, README.md and docs/.
@@ -50,7 +55,7 @@ Show the proof of each condition in the conversation:
 4. The bug list has no open bugs. Each fixed bug names the check that proves the fix, and it passed.
 5. Each row of the landscape list passed on the phone.
 Only when 1 to 5 are true, update the documents and commit them:
-6. In ROADMAP.md, the heading of the phase shows "done" and the date. The text gives the phone model and the known limits.
+6. In ROADMAP.md, the heading of the phase shows "done" and the date. The text gives the Android version of the phone, but not its make or model, and the known limits.
 7. README.md and the check report agree with the results.
 
 STOP RULE
@@ -97,11 +102,9 @@ An old input can hide a new bug. Before the tests of each loop:
 
 - `python testclips/make.py --check` must report 0 problems. If not, run `make.py` without a name filter.
 - Run `run.sh library`. It builds only what changed.
-- The phone's FFmpeg must be complete, and newer than `engine/ffmpeg/build.sh` and its patches. `phone_tests.py` checks this first, also
-  without a phone, and stops if it is not so. Then run `engine/ffmpeg/build.sh`, as
-  [its README](../engine/ffmpeg/README.md) says. This compares file times. It does not prove what the library was made from, so the check
-  report states that limit, with other evidence. When `build.sh` next changes, make it also write the hashes of itself and
-  the patches into `BUILD_INFO.txt`, and make `phone_tests.py` compare those.
+- The phone's FFmpeg must be the one that `engine/ffmpeg/build.sh` makes from its present text and patches. The script writes its own
+  checksum, those of the patches and those of the libraries into `BUILD_INFO.txt`, and `phone_tests.py` compares them first, also
+  without a phone. It stops if one differs. Then run `engine/ffmpeg/build.sh`, as [engine/ffmpeg/README.md](../../engine/ffmpeg/README.md) says.
 - Run `testclips/push.sh`. It copies only clips that changed. `phone_tests.py` checks the clips on the desktop as above, and compares the
   hashes of those on the phone with them. It stops if one differs.
 - The app and both test apps must come from the commit that is tested. `phone_tests.py` builds and installs them itself, so commit

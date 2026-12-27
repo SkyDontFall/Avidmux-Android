@@ -1,14 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.Manifest.permission.READ_EXTERNAL_STORAGE
+import android.Manifest.permission.READ_MEDIA_VIDEO
+import android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
 import android.content.ContentProvider
+import android.content.ContentResolver.QUERY_ARG_SQL_SELECTION
+import android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS
+import android.content.ContentResolver.QUERY_ARG_SQL_SORT_ORDER
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelProvider
@@ -35,7 +48,8 @@ object HostFiles {
         System.loadLibrary("avidmux_engine")
     }
 
-    external fun descriptor(handle: Long): Int
+    /** A new descriptor for this file of Java's: a handle on Windows, else a descriptor. */
+    external fun descriptor(file: Long): Int
     external fun close(fd: Int)
 }
 
@@ -49,6 +63,15 @@ class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
         if (!onWindows) return super.getFd()
         if (fd < 0) fd = HostFiles.descriptor(ReflectionHelpers.getField(getFileDescriptor() as FileDescriptor, "handle"))
         return fd
+    }
+
+    /** The engine closes this one itself. */
+    @Implementation
+    fun detachFd(): Int {
+        val given = if (onWindows) getFd() else HostFiles.descriptor(super.getFd().toLong())
+        fd = -1
+        super.close()
+        return given
     }
 
     @Implementation
@@ -81,18 +104,90 @@ class FolderProvider(private val folder: File) : ContentProvider() {
     }
 }
 
-/** The part of Android's shared storage that exports use. */
+/** A folder and what is in it, as Android's file browser gives it to an app: content://authority/tree/folder/document/file. */
+class TreeProvider(private val root: File) : ContentProvider() {
+    /** Some storages do not say how large files are. */
+    var hidesSizes = false
+
+    fun tree(folder: String): Uri = DocumentsContract.buildTreeDocumentUri("folders", folder)
+
+    override fun onCreate() = true
+    override fun getType(uri: Uri) = "image/*"
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
+    override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
+
+    override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor {
+        val folder = DocumentsContract.getDocumentId(uri)
+        // No order, as Android promises none.
+        val files = File(root, folder).listFiles()?.sortedBy { it.name.reversed() } ?: throw IllegalArgumentException("Missing file for $folder")
+        return MatrixCursor(columns!!).apply {
+            for (file in files) addRow(columns.map {
+                when (it) {
+                    Document.COLUMN_DOCUMENT_ID -> "$folder/${file.name}"
+                    Document.COLUMN_DISPLAY_NAME -> file.name
+                    Document.COLUMN_SIZE -> if (hidesSizes) null else file.length()
+                    else -> error("no $it")
+                }
+            })
+        }
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val id = DocumentsContract.getDocumentId(uri)
+        if (!id.startsWith(DocumentsContract.getTreeDocumentId(uri) + "/")) throw SecurityException("$uri is outside of the folder")
+        return ParcelFileDescriptor.open(File(root, id), ParcelFileDescriptor.parseMode(mode))
+    }
+}
+
+/** Android's shared storage, as far as the app uses it. Without permission, an app sees only its own files there. */
 class MediaProvider : ContentProvider() {
-    class Entry(val file: File, val values: ContentValues)
+    class Entry(val file: File, val kind: String, val values: ContentValues)
 
     val entries = sortedMapOf<Long, Entry>()
+    /** New files are not made until this is open: an export that takes long. */
+    @Volatile var gate = CountDownLatch(0)
+    /** What the user has chosen for this app, if they do not let it see everything. */
+    val chosen = mutableSetOf<Long>()
+    /** What another app lets this one read for now. */
+    val shared = mutableSetOf<Long>()
 
     override fun onCreate() = true
     override fun getType(uri: Uri) = entries[ContentUris.parseId(uri)]?.values?.getAsString(MediaStore.MediaColumns.MIME_TYPE)
 
-    override fun insert(uri: Uri, values: ContentValues?): Uri = synchronized(entries) {
+    /** A video of another app, or a file that this one is still writing. */
+    fun addForeign(name: String, clip: String, added: Long, pending: Boolean = false, kind: String = "video", owner: String = "some.other.app"): Uri {
+        val copy = File.createTempFile("media", null).apply { deleteOnExit() }
+        File(clips, clip).copyTo(copy, overwrite = true)
         val id = (entries.keys.lastOrNull() ?: 0) + 1
-        entries[id] = Entry(File.createTempFile("media", null).apply { deleteOnExit() }, ContentValues(values))
+        entries[id] = Entry(copy, kind, ContentValues().apply {
+            put("_display_name", name); put("mime_type", "video/mp4"); put("duration", 12_300); put("date_added", added)
+            put("is_pending", if (pending) 1 else 0); put("owner_package_name", owner)
+        })
+        return Uri.parse("content://media/external/$kind/media/$id")
+    }
+
+    private fun granted(permission: String) = context!!.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Whether this file is in the lists that the app gets. */
+    private fun lists(id: Long): Boolean {
+        if (entries[id]?.values?.getAsString("owner_package_name") == context!!.packageName) return true
+        val all = granted(if (Build.VERSION.SDK_INT >= 33) READ_MEDIA_VIDEO else READ_EXTERNAL_STORAGE)
+        return all || id in chosen && Build.VERSION.SDK_INT >= 34 && granted(READ_MEDIA_VISUAL_USER_SELECTED)
+    }
+
+    private fun readable(uri: Uri): Entry {
+        val id = ContentUris.parseId(uri)
+        if (!lists(id) && id !in shared) throw SecurityException("$uri is not for this app")
+        return entries[id] ?: throw FileNotFoundException("$uri is gone")
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri = gate.await().run { create(uri, values) }
+
+    private fun create(uri: Uri, values: ContentValues?): Uri = synchronized(entries) {
+        val id = (entries.keys.lastOrNull() ?: 0) + 1
+        val all = ContentValues(values).apply { put("owner_package_name", context!!.packageName) }
+        entries[id] = Entry(File.createTempFile("media", null).apply { deleteOnExit() }, uri.pathSegments[1], all)
         ContentUris.withAppendedId(uri, id)
     }
 
@@ -102,19 +197,39 @@ class MediaProvider : ContentProvider() {
     }
 
     override fun delete(uri: Uri, where: String?, args: Array<String>?): Int = synchronized(entries) {
+        val own = entries[ContentUris.parseId(uri)]?.values?.getAsString("owner_package_name") == context!!.packageName
+        if (!own) throw SecurityException("$uri belongs to another app")
         entries.remove(ContentUris.parseId(uri))?.file?.delete()
         1
     }
 
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor {
-        val id = uri.lastPathSegment?.toLongOrNull()
+        val id = uri.lastPathSegment?.toLongOrNull() ?: return query(uri, columns, Bundle().apply {
+            putString(QUERY_ARG_SQL_SELECTION, where)
+            putStringArray(QUERY_ARG_SQL_SELECTION_ARGS, args)
+            putString(QUERY_ARG_SQL_SORT_ORDER, order)
+        }, null)
         return MatrixCursor(columns!!).apply {
-            if (id != null) entries[id]?.let { e -> addRow(columns.map { e.values.get(it) }) }
+            if (lists(id) || id in shared) entries[id]?.let { e -> addRow(columns.map { e.values.get(it) }) }
         }
     }
 
+    /** Lists come from a real table, so that conditions and order are tested too. */
+    override fun query(uri: Uri, columns: Array<String>?, how: Bundle?, signal: CancellationSignal?): Cursor = synchronized(entries) {
+        if (uri.lastPathSegment?.toLongOrNull() != null) return query(uri, columns, null, null, null)
+        val table = SQLiteDatabase.create(null)
+        table.execSQL("CREATE TABLE files (_id INTEGER, _display_name TEXT, duration INTEGER, date_added INTEGER, is_pending INTEGER, owner_package_name TEXT)")
+        for ((id, entry) in entries) if (entry.kind == uri.pathSegments[1] && lists(id)) table.insertOrThrow("files", null, ContentValues().apply {
+            put("_id", id)
+            for (name in listOf("_display_name", "duration", "date_added", "is_pending", "owner_package_name")) put(name, entry.values.getAsString(name))
+        })
+        val pending = if (how?.getInt(MediaStore.QUERY_ARG_MATCH_PENDING) == MediaStore.MATCH_ONLY) "is_pending = 1" else "ifnull(is_pending, 0) = 0"
+        val where = how?.getString(QUERY_ARG_SQL_SELECTION)
+        table.query("files", columns, pending + if (where == null) "" else " AND ($where)", how?.getStringArray(QUERY_ARG_SQL_SELECTION_ARGS), null, null, how?.getString(QUERY_ARG_SQL_SORT_ORDER))
+    }
+
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(entries.getValue(ContentUris.parseId(uri)).file, ParcelFileDescriptor.MODE_READ_WRITE)
+        ParcelFileDescriptor.open(readable(uri).file, ParcelFileDescriptor.parseMode(mode))
 }
 
 /** With -PrequireHostTests, tests fail instead of being skipped if the desktop engine or the clips are missing or old. */
@@ -141,12 +256,14 @@ private val outdated: String? by lazy {
     }
 }
 
-/** Skips or fails the test unless the desktop engine and the clips were built. Offers both content providers. */
+/** Skips or fails the test unless the desktop engine and the clips were built. Offers the content providers. */
 class HostEngine : ExternalResource() {
     val media = MediaProvider()
     /** Files that tests may change. */
     val documents: File = Files.createTempDirectory("documents").toFile()
     private val slow = FolderProvider(documents)
+    /** The folders in [documents]. */
+    val folders = TreeProvider(documents)
 
     override fun before() {
         val missing = if (library == null) BUILD_LIBRARY else MAKE_CLIPS.takeIf { !File(clips, "h264_bf.mp4").exists() }
@@ -154,9 +271,11 @@ class HostEngine : ExternalResource() {
         assumeTrue(missing, missing == null)
         // AndroidX keeps the first application it sees, but every test has an application and storage of its own.
         ReflectionHelpers.setStaticField(ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null)
-        HostFiles // fails right away if the library cannot be loaded
+        // Fails right away if the library cannot be loaded. Windows loads it only once, so tests for another version of Android have none.
+        if (Build.VERSION.SDK_INT == 36) HostFiles
         register("clips", FolderProvider(clips))
         register("documents", slow)
+        register("folders", folders)
         register(MediaStore.AUTHORITY, media)
     }
 

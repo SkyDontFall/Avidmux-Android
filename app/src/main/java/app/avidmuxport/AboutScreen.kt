@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -56,7 +57,7 @@ private val components = listOf(
     Component(
         "FFmpeg 9.1",
         "Reads, decodes and writes the files. Used under the GNU General Public License, version 3 or later, with " +
-            "two small changes. Those and the build script are in this app's source, under engine/ffmpeg.",
+            "a few small changes. Those and the build script are in this app's source, under engine/ffmpeg.",
         "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "FFmpeg-notice", "GPL-3.0",
     ),
     Component(
@@ -68,10 +69,56 @@ private val components = listOf(
         "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz", "Opus-license",
     ),
     Component(
+        "libwebp 1.6.0", "Encodes WebP pictures. BSD 3-clause license, with a patent grant.",
+        "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz", "libwebp-license",
+    ),
+    Component(
+        "x264", "Encodes H.264 video. Copyright © 2003–2025 x264 project. Used under the GNU General Public License, version 3 or later.",
+        "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.gz", "GPL-3.0",
+    ),
+    Component(
+        "x265 4.2", "Encodes HEVC video. Copyright © 2013–2025 MulticoreWare, Inc. Used under the GNU General Public License, version 3 or later.",
+        "https://bitbucket.org/multicoreware/x265_git/downloads/x265_4.2.tar.gz", "GPL-3.0",
+    ),
+    Component(
+        "SVT-AV1 4.3.0", "Encodes AV1 video. BSD 3-clause Clear license, with the patent license of the Alliance for Open Media.",
+        "https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.gz", "SVT-AV1-license",
+    ),
+    Component(
+        "libvpx 1.17.0", "Encodes VP9 video. BSD 3-clause license, with a patent grant.",
+        "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz", "libvpx-license",
+    ),
+    Component(
         "LAME 4.1",
         "Encodes MP3 sound. Used under the GNU Library General Public License, version 2 or later. " +
             "Home page: https://lame.sourceforge.io",
         "https://sourceforge.net/projects/lame/files/lame/4.1/lame-4.1.tar.gz/download", "LGPL-2.0",
+    ),
+    Component(
+        "libass 0.17.5", "Draws text and subtitles into the picture. ISC license.",
+        "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz", "libass-license",
+    ),
+    Component(
+        "vid.stab 1.1.2", "Finds how the camera shakes, for the stabilizer. Copyright © 2007–2011 Georg Martius. Used under the GNU General Public License, version 3 or later.",
+        "https://github.com/georgmartius/vid.stab/archive/refs/tags/v1.1.2.tar.gz", "GPL-3.0",
+    ),
+    Component(
+        "FreeType 2.15.0",
+        "Reads the font for libass. Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). " +
+            "All rights reserved. Used under the FreeType License.",
+        "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz", "FreeType-FTL",
+    ),
+    Component(
+        "FriBidi 1.0.18", "Puts right-to-left text in order for libass. GNU Lesser General Public License, version 2.1 or later.",
+        "https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz", "LGPL-2.1",
+    ),
+    Component(
+        "HarfBuzz 15.2.0", "Shapes text for libass. MIT license.",
+        "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz", "HarfBuzz-license",
+    ),
+    Component(
+        "Noto Sans", "The font of text in the picture. Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1.",
+        "https://github.com/notofonts/latin-greek-cyrillic", "NotoSans-OFL",
     ),
     Component(
         "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",
@@ -115,6 +162,13 @@ private fun Components(onShow: (String) -> Unit) {
         item {
             Text("About and licenses", style = MaterialTheme.typography.titleLarge)
             Text("Version $version", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                buildAnnotatedString {
+                    append("Inspired by Avidemux, the video editor for computers. This app is a separate project and contains none of its code. ")
+                    link("https://avidemux.org")
+                },
+                Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium,
+            )
             TextButton({ onShow(LOG) }) { Text("Show diagnostic log") }
         }
         items(components) { c ->
@@ -124,8 +178,7 @@ private fun Components(onShow: (String) -> Unit) {
                 Text(
                     buildAnnotatedString {
                         append("Source code: ")
-                        val style = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
-                        withLink(LinkAnnotation.Url(c.source, TextLinkStyles(style))) { append(c.source) }
+                        link(c.source)
                     },
                     Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
                 )
@@ -138,6 +191,12 @@ private fun Components(onShow: (String) -> Unit) {
             Text(remember { Engine.version() }, Modifier.padding(bottom = 20.dp), style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun AnnotatedString.Builder.link(address: String) {
+    val style = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
+    withLink(LinkAnnotation.Url(address, TextLinkStyles(style))) { append(address) }
 }
 
 /** Stands for the log where the name of a license could be. */

@@ -26,13 +26,36 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
     fun startUs(chosenUs: Long): Long =
         chosenUs + moves.filter { it.segment == 0 && !it.isEnd }.sumOf { m -> chosen[0].source.index.run { startUs(m.possible) - startUs(m.chosen) } }
 
+    /**
+     * When in the copy this frame of the chosen part is shown, in microseconds. If the copy leaves it out, the next one
+     * counts. Null if there is none.
+     */
+    fun placeOf(frame: Int): Long? {
+        val whole = Timeline.of(chosen)
+        val segment = whole.segmentAt(frame)
+        val kept = chosen.indices.map { i ->
+            fun moved(isEnd: Boolean, frame: Int) = moves.find { it.segment == i && it.isEnd == isEnd }?.possible ?: frame
+            chosen[i].run { copy(frames = moved(false, frames.first)..moved(true, frames.last)) }
+        }
+        val before = kept.take(segment).sumOf { it.durationUs }
+        val at = whole.sourceFrame(frame).frame
+        return kept[segment].run {
+            when {
+                at <= frames.last -> before + source.index.run { startUs(maxOf(at, frames.first)) - startUs(frames.first) }
+                segment < kept.lastIndex -> before + durationUs
+                else -> null
+            }
+        }
+    }
+
     companion object {
         /**
          * Moves each cut that is not clean to the nearest place that is. A single segment instead grows, so
-         * that no chosen frame is lost. Null when some segment has no clean place to start and end.
+         * that no chosen frame is lost. Null when some segment has no clean place to start and end, or is a frozen frame.
          */
         fun of(segments: List<Segment>): CopyPlan? {
             val chosen = Timeline.of(segments).segments
+            if (chosen.any { it.motion.holdUs > 0 }) return null
             val possible = chosen.mapIndexed { i, s ->
                 val index = s.source.index
                 s.copy(frames = (if (chosen.size == 1) index.snapForCopy(s.frames) else index.nearestForCopy(s.frames, after = i > 0)) ?: return null)

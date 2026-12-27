@@ -1,0 +1,65 @@
+mediacodecdec: decode pictures with 10 bits as 10 bits
+
+Android's decoders give pictures with 8 bits unless they are asked for COLOR_FormatYUVP010, and
+FFmpeg 9.1 neither asks for it nor knows it. This asks for it where the video has 10 bits, and
+copies such pictures as P010.
+
+Changes FFmpeg files under their own license, LGPL-2.1-or-later.
+
+--- a/libavcodec/mediacodec_sw_buffer.c
++++ b/libavcodec/mediacodec_sw_buffer.c
+@@ -138,2 +138,3 @@
+     int i;
++    const int bytes = avctx->pix_fmt == AV_PIX_FMT_P010LE ? 2 : 1;
+     uint8_t *src = NULL;
+@@ -148,3 +149,3 @@
+             src += s->crop_top * s->stride;
+-            src += s->crop_left;
++            src += s->crop_left * bytes;
+         } else if (i == 1) {
+@@ -154,3 +155,3 @@
+             src += s->crop_top * s->stride;
+-            src += s->crop_left;
++            src += s->crop_left * bytes;
+         }
+@@ -164,5 +165,5 @@
+             if (i == 0) {
+-                width = avctx->width;
++                width = avctx->width * bytes;
+             } else if (i == 1) {
+-                width = FFMIN(frame->linesize[i], FFALIGN(avctx->width, 2));
++                width = FFMIN(frame->linesize[i], FFALIGN(avctx->width, 2) * bytes);
+             }
+--- a/libavcodec/mediacodecdec.c
++++ b/libavcodec/mediacodecdec.c
+@@ -32,2 +32,3 @@
+ #include "libavutil/intreadwrite.h"
++#include "libavutil/pixdesc.h"
+ #include "libavutil/pixfmt.h"
+@@ -438,2 +439,7 @@
+         ff_AMediaFormat_setInt32(format, "height", avctx->height);
++
++        /* Unless they are asked for COLOR_FormatYUVP010, decoders reduce 10 bits to 8. */
++        const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(avctx->pix_fmt);
++        if (desc && desc->comp[0].depth == 10)
++            ff_AMediaFormat_setInt32(format, "color-format", 0x36);
+     } else {
+--- a/libavcodec/mediacodecdec_common.c
++++ b/libavcodec/mediacodecdec_common.c
+@@ -194,2 +194,3 @@
+     COLOR_FormatYCbYCr                                    = 0x19,
++    COLOR_FormatYUVP010                                   = 0x36,
+     COLOR_FormatAndroidOpaque                             = 0x7F000789,
+@@ -210,2 +211,3 @@
+     { COLOR_FormatYUV420Planar,                              AV_PIX_FMT_YUV420P },
++    { COLOR_FormatYUVP010,                                   AV_PIX_FMT_P010LE  },
+     { COLOR_FormatYUV420SemiPlanar,                          AV_PIX_FMT_NV12    },
+@@ -491,2 +493,3 @@
+         break;
++    case COLOR_FormatYUVP010:
+     case COLOR_FormatYUV420SemiPlanar:
+@@ -592,2 +595,4 @@
+     AMEDIAFORMAT_GET_INT32(s->color_format, "color-format", 1);
++    if (s->color_format == COLOR_FormatYUVP010 && s->stride < 2 * s->width)
++        s->stride *= 2; // it counts samples, not bytes
+     avctx->pix_fmt = mcdec_map_color_format(avctx, s, s->color_format);

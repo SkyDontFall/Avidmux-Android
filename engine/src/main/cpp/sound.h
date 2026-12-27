@@ -1,12 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "shaper.h"
+#include "effects.h"
+#include "motion.h"
 #include "source.h"
 
-/** Frames first..last of a source, inclusive, in display order. */
+/**
+ * Frames first..last of a source, inclusive, in display order. This is the one place that turns times of the source into
+ * times of the result.
+ */
 struct Segment {
     std::shared_ptr<const Source> source;
     int first, last;
+    Effects effects = {};  // count only where frames are decoded for an output with a size of its own
+    Motion motion = {};
+
+    int count() const { return last - first + 1; }
+    /** The number in the source of the frame that is seen as number k. */
+    int shownAt(int k) const;
+    /** When that one begins, counted from the start of the segment. For the count of frames, how long the segment takes. */
+    int64_t begin(int k, AVRational base) const;
+    int64_t length(AVRational base) const { return begin(count(), base); }
+    double seconds() const { return double(length(NANO)) / 1e9; }
+    /** When this place of the source is seen or heard, counted in nanoseconds from the first frame and from the start of the segment. */
+    int64_t timeAt(int64_t place) const;
+    /** Where playing begins in the source, in nanoseconds since the first frame of all: at the end if it is reversed. */
+    int64_t startPlace() const;
+    /** In this one, the frames begin at whole numbers, if there is no ramp. */
+    AVRational timeBase() const;
 };
 
 /** An opened audio file, or the sound of a video of which nothing else is wanted. */
@@ -70,6 +92,16 @@ struct SoundTrack {
     int inputs = 0;        // channels that map refers to
     std::vector<int> map;  // the input for each channel, or -1 for silence; empty mixes as usual
     double gain = 1;
+    Shape shape;    // before the gain
+    int pitch = 0;  // in semitones, before the shape; the length stays
+    int tempo = 100;  // of an added file, in percent; its pitch stays
+    /** Points of the volume curve: seconds since the start of the export, and dB. Straight in dB between them. After the gain. */
+    std::vector<std::pair<double, double>> curve;
+    /** A fade: in seconds since the start of the export, silent at zero and as it is at full, straight in between. Only inside of the zone. */
+    struct Ramp {
+        double zoneStart, zoneEnd, zero, full;
+    };
+    std::vector<Ramp> ramps;
     int64_t bitrate = 0;
     int bits = 16;
 };
@@ -88,12 +120,14 @@ struct Layout {
     static Layout of(const std::vector<Segment>& segments, AVRational base, int64_t start = 0);
 };
 
-/** A run of sound without a cut: what the file has from `from` on goes to `out`. In nanoseconds. */
+/** A run of sound without a cut: what the file has from `from` on goes to `out`, or if it is reversed, what comes before. In nanoseconds. length is that of the result. */
 struct Piece {
     int64_t out, length;
     std::shared_ptr<const Media> media;  // null is silence
     int track;
     int64_t from;
+    Motion motion = {};
+    int64_t place = 0;  // of from, counted as the motion does
 };
 
 /**

@@ -1,37 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
-import org.robolectric.annotation.Config
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.compose.setContent
+import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.assertIsDisplayed
-import android.provider.MediaStore
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.media3.common.C
-import androidx.media3.datasource.DataSpec
-import android.net.Uri
-import androidx.activity.compose.setContent
-import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import app.avidmuxport.engine.CurvePoint
 import app.avidmuxport.engine.Channels
+import app.avidmuxport.engine.SoundShape
+import app.avidmuxport.engine.Compression
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.Encoding
@@ -56,17 +59,23 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** The audio tracks of an edit: the audio sheet, exports, added files and projects. */
 class SoundScreenTest : ScreenTest() {
     private fun openAudio() {
-        screen.onNodeWithText("Audio: ", substring = true).performScrollTo().performClick()
-        screen.waitForIdle()
+        press("Audio: ${state.soundTracks.size} track" + if (state.soundTracks.size == 1) "" else "s, you hear track ${state.heardNumber + 1}")
         screen.onNodeWithText("Add audio file").performScrollTo().assertIsEnabled()
     }
 
     private fun tap(text: String) {
         screen.onAllNodesWithText(text).onFirst().performScrollTo().performClick()
+        screen.waitForIdle()
+    }
+
+    /** Without scrolling, for dialogs and the row below the timeline. */
+    private fun click(text: String) {
+        screen.onAllNodesWithText(text).onFirst().performClick()
         screen.waitForIdle()
     }
 
@@ -243,9 +252,9 @@ class SoundScreenTest : ScreenTest() {
         picture("audio_settings")
         // What Android finds in each kind of file, see SoundTracksTest.
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Pcm)) } }
-        shows("PCM is only offered in MKV and audio files.")
+        shows("PCM is not offered in MP4, TS, MPG or FLV files.")
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Ac3), channels = Channels.Mix(1)) } }
-        shows("AC3 is only offered in MP4 and audio files.")
+        shows("AC3 is not offered in MKV, MOV, MPG or FLV files.")
         screen.waitForIdle()
         screen.activity.onBackPressedDispatcher.onBackPressed()
         val edit = Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound)
@@ -286,6 +295,126 @@ class SoundScreenTest : ScreenTest() {
         assertTrue(finished().note!!.startsWith("Track 1 had changed and was measured again: "))
     }
 
+    /** Pitch, fades and the volume curve: set in the sheet, the curve with a finger on the waveform, each an undo step. */
+    @Test
+    fun pitchFadesAndTheVolumeCurve() {
+        open("h264_bf.mp4")
+        openAudio()
+        tap("Settings")
+        model.changeSound { it.changed(0) { t -> t.copy(shape = t.shape.copy(pitch = 3), fadeInMs = 1000) } }
+        screen.waitForIdle()
+        shows("+3 semitones")
+        shows("1 s")
+        shows("Its settings change the sound itself, so it cannot be copied.")
+        tap("Change on the timeline")
+        assertTrue("the curve is being changed", state.curving)
+        shows("Volume curve of track 1")
+        val timeline = screen.onNodeWithContentDescription("Position")
+        // The middle of the waveform is −14 dB: +12 at the top, −40 at the bottom.
+        timeline.performTouchInput { down(Offset(centerX, height - (8 + 24).dp.toPx())); up() }
+        val added = state.soundTracks.single().curve.single()
+        assertEquals(-14.0, added.db, 0.51)
+        assertTrue("$added", added.atUs in 1_000_000..9_000_000)
+        timeline.performTouchInput {
+            down(Offset(centerX, height - (8 + 24).dp.toPx()))
+            repeat(10) { moveBy(Offset(0f, -2.dp.toPx())) }
+            up()
+        }
+        val moved = state.soundTracks.single().curve.single()
+        assertEquals("the same time", added.atUs, moved.atUs)
+        assertTrue("louder: $moved", moved.db > added.db + 15)
+        picture("audio_curve")
+        timeline.performTouchInput { down(Offset(centerX, height - (8 + 24 + 20).dp.toPx())); up() }
+        assertEquals("a tap on a point removes it", emptyList<CurvePoint>(), state.soundTracks.single().curve)
+        timeline.performTouchInput { down(Offset(centerX - 100.dp.toPx(), height - 10.dp.toPx())); up() }
+        timeline.performTouchInput { down(Offset(centerX + 100.dp.toPx(), height - 50.dp.toPx())); up() }
+        assertEquals(2, state.soundTracks.single().curve.size)
+        model.undo()
+        assertEquals(1, state.soundTracks.single().curve.size)
+        tap("Done")
+        assertFalse(state.curving)
+        val position = draft.frame
+        timeline.performTouchInput { down(Offset(centerX + 100.dp.toPx(), height - 20.dp.toPx())); up() }
+        assertEquals("without the curve, the waveform moves the position again", 1, state.soundTracks.single().curve.size)
+        assertTrue(draft.frame != position)
+    }
+
+    /** Silent parts are marked with how much would go, and go only when the user says so, as one undo step. */
+    @Test
+    fun silentPartsAreFoundAndRemoved() {
+        // A beep of 0.1 s each second: 0.9 s of silence after each, of which 0.1 s stays at each end.
+        open("h264_bf.mp4")
+        val frames = draft.timeline.frameCount
+        choose("Go to…")
+        tap("Find silent parts…")
+        screen.onAllNodesWithText("In track 1, which you hear, in all of the video.", substring = true).onFirst().assertExists()
+        click("0.5 s")
+        picture("silences_dialog")
+        click("Find")
+        waitFor("found") { state.searching == null }
+        val found = state.silences!!
+        assertEquals(6, found.parts.size)
+        for ((k, part) in found.parts.withIndex()) {
+            val t = draft.timeline
+            assertEquals("start of $k", k + 0.2, t.startUs(part.first) / 1e6, 0.045)
+            assertEquals("end of $k", k + 0.9, t.endUs(part.last) / 1e6, 0.045)
+        }
+        picture("silences_found")
+        screen.onAllNodesWithText("6 silent parts: ${formatSeconds(found.goneUs)} would go.", substring = true).onFirst().assertExists()
+        assertEquals("nothing is removed yet", frames, draft.timeline.frameCount)
+        click("Remove")
+        assertNull(state.silences)
+        assertEquals(frames - found.parts.sumOf { it.count() }, draft.timeline.frameCount)
+        model.undo()
+        assertEquals("one undo step", frames, draft.timeline.frameCount)
+
+        // At least 1 s, as the default is, finds none of the gaps of 0.9 s.
+        assertTrue("the panel closed for the timeline", screen.onAllNodesWithText("Find silent parts…").fetchSemanticsNodes().isEmpty())
+        choose("Go to…")
+        tap("Find silent parts…")
+        click("Find")
+        waitFor("looked") { state.searching == null }
+        assertNull(state.silences)
+        screen.onAllNodesWithText("There is no silent part of at least 1 s below −40 dB.", substring = true).onFirst().assertExists()
+        click("OK") // the message lies over the lowest buttons
+        choose("Go to…")
+        tap("Find silent parts…")
+        click("0.5 s")
+        click("Find")
+        waitFor("found") { state.searching == null && state.silences != null }
+        click("Keep")
+        assertNull("kept", state.silences)
+        assertEquals(frames, draft.timeline.frameCount)
+    }
+
+    /** Normalizing measures after them, so a change asks for a new measurement. */
+    @Test
+    fun compressionAndBands() {
+        open("sounds/loud.mp4")
+        openAudio()
+        tap("Settings")
+        tap("Normalize")
+        waitFor("measured") { state.measuring == null && (state.soundTracks.single().level as? Level.Normalized)?.measured != null }
+        val plain = (state.soundTracks.single().level as Level.Normalized).measured!!.db!!
+        tap("Off")
+        tap("Strong")
+        assertEquals(Compression.Strong, state.soundTracks.single().shape.compression)
+        assertNull("measured again", (state.soundTracks.single().level as Level.Normalized).measured)
+        screen.onAllNodesWithText("As it is").onFirst().performScrollTo().performClick()
+        screen.waitForIdle()
+        screen.onAllNodesWithText("+6 dB").onLast().performScrollTo().performClick()
+        screen.waitForIdle()
+        assertEquals(SoundShape(Compression.Strong, bassDb = 6), state.soundTracks.single().shape)
+        shows("Its settings change the sound itself, so it cannot be copied.")
+        picture("audio_shape")
+        tap("Measure again")
+        waitFor("measured again") { state.measuring == null && (state.soundTracks.single().level as Level.Normalized).measured != null }
+        val compressed = (state.soundTracks.single().level as Level.Normalized).measured!!.db!!
+        assertTrue("$plain and $compressed dBFS", compressed < plain - 3)
+        model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
+        assertNull(finished().note)
+    }
+
     @Test
     fun clippingIsReportedAfterTheExport() {
         open("sounds/loud.mp4")
@@ -293,7 +422,7 @@ class SoundScreenTest : ScreenTest() {
         model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
         assertTrue(finished().note!!.contains("audio samples were too loud and were cut off (clipping)."))
         screen.waitForIdle()
-        shows("audio samples were too loud")
+        screen.onNodeWithText("audio samples were too loud", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -385,6 +514,10 @@ class SoundScreenTest : ScreenTest() {
         val saved = finished()
         assertEquals("Music/AvidmuxPort/h264_bf_audio.m4a", saved.place)
         assertEquals("audio/mp4", saved.mimeType)
+        // The sheet would hide the progress and the outcome, which closes by itself.
+        screen.waitForIdle()
+        screen.onNodeWithText("Add audio file").assertDoesNotExist()
+        screen.onNodeWithText("Saved to Music/AvidmuxPort/h264_bf_audio.m4a").assertIsDisplayed()
         assertEquals("0", host.media.entries.values.single().values.getAsString(MediaStore.MediaColumns.IS_PENDING))
         read(saved, SoundSource::open).use { assertEquals(3_000_000.0, it.durationUs.toDouble(), 50_000.0) }
     }
@@ -477,7 +610,7 @@ class SoundScreenTest : ScreenTest() {
         addSound("beep.mp3")
         model.changeSound { all -> all.changed(0) { it.copy(level = Level.Gain(3.0)) } }
         model.choose(ExportChoices(Container.Mp4))
-        screen.onNodeWithText("Export…").performScrollTo().performClick()
+        choose("Export…")
         waitFor("planned") { screen.onAllNodesWithText("Copy picture, convert sound").fetchSemanticsNodes().isNotEmpty() }
         picture("export_tracks")
         shows("The picture is copied exactly, the sound is converted.")

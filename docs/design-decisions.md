@@ -1038,3 +1038,33 @@ No untracked files were left out, as there were none. No file in the scope had u
 | `testclips/push.sh` | read |
 | `testclips/shipping_tests.py` | read |
 | `tools/release.py` | read |
+
+## 7. Decisions of Phase 6
+
+Sections 1 to 6 are the review of 25 December 2026. These decisions came after it.
+
+### 61. A transition belongs to the segment that it leads to, and the timeline counts the frames of both segments once
+
+- **Files:** `Transition.kt`, `Timeline.kt`, `Draft.kt` in `engine/src/main/java/app/avidmuxport/engine`
+- **Decision:** `Segment.transition` says how a segment follows the one before it. The two overlap for that time, so the edit gets shorter. A frame of the edit in a transition
+  belongs to the segment that ends, and `SourceFrame.mix` says what is seen with it. The frames in a transition are those of the video that has more of them there; two photos get 30 per second.
+- **Reason:** All that uses segments (exports, undo, projects, the clipboard) carries transitions without a second list that has to stay in step. Each frame of the edit still belongs to exactly one segment.
+- **Edit steps count in places:** a place counts all frames of all segments, also those that a transition hides. A step runs on places, as it did before there were transitions, and then the numbers go
+  back to frames. A transition whose segments get another neighbor, or no longer have room, goes away in the same step, and the app says so.
+- **Limits:** 40 ms to 10 s, and each segment is seen alone for at least 40 ms. So a transition is always a little shorter than the shorter segment, and each segment has a frame of its own.
+- **Rejected:** a list of transitions beside the segments (each step would have to repair it); counting hidden frames as frames of the edit (each step forward, each picture export and each time would need an exception).
+- **Known limit:** projects count frames in transitions, so `transitionTimes` must never change.
+- **Evidence:** `TransitionTest` makes 1,800 random steps on edits with transitions and checks each frame, time and marker.
+
+### 62. Layers have times of the edit, and a cut does not move them
+
+- **Files:** `Layers.kt`, `Draft.kt`
+- **Decision:** A layer track holds layers that never overlap, and the order of the tracks is the stack order. Layers and beats stay at their times when a cut makes the edit shorter, as added sounds and volume curves do.
+  Movement points count from the start of their layer, so they move with it.
+- **Reason:** One rule for all that lies beside the main video. **Rejected:** moving layers with the frame below them, which would tear them from music that stays.
+
+### 63. Phase 6 writes project version 5, and only if the edit uses something new
+
+- **Files:** `Project.kt`, `Layers.kt`
+- **Decision:** Transitions, layers, beats, mixed tracks and ducking need version 5. Other projects are written as before, as version 3 or 4, so that 0.5.0 can open them.
+- **Evidence:** `OldProjectsTest` opens a stored file of each version from 1 to 4. Those of 3 and 4 were written by the code of 0.5.0, and saving them again gives the same text.

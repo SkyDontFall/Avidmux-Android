@@ -190,6 +190,9 @@ data class EffectFile(val name: String, val label: String) {
     }
 }
 
+internal fun EffectFile.toJson() = JSONObject().put("name", name).put("label", label)
+internal fun JSONObject.toFile() = EffectFile(getString("name"), getString("label"))
+
 /** Changes of the colors, each from -100 to 100, and a 3D LUT (a .cube file), which comes first. The same as Effects::Look in C++. */
 data class Grade(val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val warmth: Int = 0, val lut: EffectFile? = null) {
     init {
@@ -553,8 +556,6 @@ data class Effects(
         /** Of hidden areas, pictures, drawings and texts each. */
         const val MOST_ITEMS = 50
 
-        private fun EffectFile.toJson() = JSONObject().put("name", name).put("label", label)
-        private fun JSONObject.toFile() = EffectFile(getString("name"), getString("label"))
         private fun JSONObject.putSpan(span: Span) = apply {
             span.startUs?.let { put("startUs", it) }
             span.endUs?.let { put("endUs", it) }

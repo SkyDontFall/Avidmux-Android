@@ -94,6 +94,38 @@ class ProjectsTest : ScreenTest() {
         assertEquals(listOf("a 0..149", "b 0..59"), parts())
     }
 
+    /** Until there are screens for them, transitions and layers only come from a project. */
+    @Test
+    fun aProjectWithATransitionAndALayerOpens() {
+        makeEdit()
+        save("plain.avidmux")
+        val plain = org.json.JSONObject(File(host.documents, "plain.avidmux").readText())
+        val layerVideo = org.json.JSONObject().put("uri", host.document("c.mp4", "noaudio.mp4").toString()).put("name", "c.mp4").put("size", File(host.documents, "c.mp4").length()).put("frames", 150)
+        plain.put("version", 5).getJSONArray("sources").put(layerVideo)
+        plain.getJSONArray("segments").getJSONObject(2).put("transition", org.json.JSONObject().put("kind", "crossfade").put("lengthUs", 500_000))
+        plain.put("layers", org.json.JSONArray().put(org.json.JSONObject().put("muted", false).put("hidden", false).put("locked", false).put("items", org.json.JSONArray().put(
+            org.json.JSONObject().put("startUs", 0).put("style", org.json.JSONObject()).put("video", org.json.JSONObject().put("source", 2).put("first", 0).put("last", 9)),
+        ))))
+        host.document("mixed.avidmux")
+        File(host.documents, "mixed.avidmux").writeText(plain.toString())
+        model.open(listOf(host.document("mixed.avidmux")))
+        waitFor("project") { state.projectFile?.name == "mixed.avidmux" && state.opening == null }
+        assertEquals(edited, parts())
+        assertEquals(1, draft.timeline.transitionCount)
+        assertEquals(3, state.videos.size)
+        assertEquals("a.mp4", state.main!!.name)
+        // Without the end of a, there is nothing left that the transition could show.
+        mark(100..129)
+        press("Delete marked part")
+        assertEquals(0, draft.timeline.transitionCount)
+        assertEquals("A transition was removed, as its two parts have changed.", state.message)
+        model.undo()
+        assertEquals(1, draft.timeline.transitionCount)
+        model.reset()
+        assertEquals("the video of the layer is not in it", listOf("a 0..149", "b 0..59"), parts())
+        assertEquals(emptyList<Any>(), draft.layers)
+    }
+
     /** The text of added subtitle files is in the project, and their number has no limit. */
     @Test
     fun aProjectThatWouldBeTooLargeToOpenIsNotSaved() {

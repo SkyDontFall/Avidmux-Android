@@ -443,7 +443,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             log.error("Opening a project", e)
             return say("This project file is damaged.")
         }
-        startWith(draft, asOpened(sources.map { it.whole() }), draft.takeIf { !unsaved }, file, project.export)
+        // A video that only a layer shows is no part of what the edit began with.
+        val shown = draft.timeline.segments.map { it.source }
+        startWith(draft, asOpened(sources.filter { it in shown }.map { it.whole() }), draft.takeIf { !unsaved }, file, project.export)
         if (file != null) remember(Recent(file.uri, file.name, isProject = true))
     }
 
@@ -594,8 +596,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun edit(operation: (Draft) -> Draft?): Boolean {
         pause()
         val history = state.value.history ?: return false
-        show(history.edit(operation(history.present) ?: return false))
+        val before = history.present
+        val after = operation(before) ?: return false
+        show(history.edit(after))
         closeUnused()
+        val lost = before.timeline.transitionCount - after.timeline.transitionCount
+        if (lost > 0) say(if (lost == 1) "A transition was removed, as its two parts have changed." else "$lost transitions were removed, as their parts have changed.")
         return true
     }
 

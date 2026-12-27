@@ -1,0 +1,16 @@
+{
+ "format": "avidmuxport-project",
+ "version": 1,
+ "sources": [
+  {"uri": "content://a", "name": "a.mp4", "size": 5000000000, "frames": 100},
+  {"uri": "content://b", "name": "b.mp4", "size": 5000000000, "frames": 30}
+ ],
+ "segments": [
+  {"source": 1, "first": 5, "last": 9},
+  {"source": 0, "first": 20, "last": 29},
+  {"source": 1, "first": 0, "last": 0}
+ ],
+ "markers": {"first": 3, "last": 12},
+ "position": 7,
+ "export": {"container": "mp4", "sound": "original"}
+}

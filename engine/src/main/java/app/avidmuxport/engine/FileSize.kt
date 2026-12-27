@@ -54,7 +54,7 @@ val USUAL_SIDES = listOf(2160, 1440, 1080, 720, 540, 480, 360, 240)
 
 /** For the picture alone, in bits per second. */
 private fun roomFor(edit: Edit, container: Container, soundBytes: Long): Double {
-    val seconds = edit.segments.sumOf { it.durationUs } / 1e6
+    val seconds = edit.segments.lengthUs / 1e6
     val frames = edit.rate?.let { (seconds * it.pictures / it.seconds).toInt() } ?: edit.segments.sumOf { it.frames.count() }
     val around = container.around
     val bytes = edit.video.fileSize!! / around.factor - soundBytes - ONCE - frames.toDouble() * around.perFrame - seconds * around.perSecond
@@ -70,7 +70,7 @@ private fun aboutBytes(edit: Edit, plan: List<PlannedTrack>): Long = plan.sumOf 
         f.codec == SoundCodec.Flac -> 7L * f.rate * f.channels * f.bits / 10
         else -> 1L * f.rate * f.channels * f.bits
     }
-    (bits / 8.0 * edit.segments.sumOf { it.durationUs } / 1e6).toLong()
+    (bits / 8.0 * edit.segments.lengthUs / 1e6).toLong()
 }
 
 /** What they really take. Reads the packets of copies. Other tracks are made for that, in this folder, as nobody knows it before. */
@@ -93,7 +93,7 @@ fun Exporter.planSize(edit: Edit, container: Container): SizePlan? {
     if (edit.video.fileSize == null) return null
     val sound = aboutBytes(edit, planSound(edit, container))
     val picture = newPicture(edit, container)
-    val fps = edit.rate?.run { pictures.toDouble() / seconds } ?: (edit.segments.sumOf { it.frames.count() } * 1e6 / edit.segments.sumOf { it.durationUs })
+    val fps = edit.rate?.run { pictures.toDouble() / seconds } ?: (edit.segments.sumOf { it.frames.count() } * 1e6 / edit.segments.lengthUs)
     val perPixel = if (picture.codec == "h264") 0.04 else 0.025
     fun good(scale: Double) = (perPixel * picture.width * picture.height * scale.pow(2) * fps / 1000).roundToInt()
     val kbps = (roomFor(edit, container, sound) / 1000 * edit.video.encoder.firstTry).coerceIn(-1.0, VideoSettings.MAX_KBPS.toDouble()).toInt()
@@ -120,7 +120,7 @@ internal fun Exporter.exportToSize(
     val room = roomFor(edit, container, sound) / 1000
     var kbps = (room * edit.video.encoder.firstTry).coerceAtMost(VideoSettings.MAX_KBPS.toDouble()).toInt()
     if (kbps < VideoSettings.MIN_KBPS) throw EngineException(SizePlan(kbps, sound, 0, null).problem(size)!!)
-    val seconds = edit.segments.sumOf { it.durationUs } / 1e6
+    val seconds = edit.segments.lengthUs / 1e6
     var made = 0L
     for (attempt in 1..SIZE_TRIES) {
         if (attempt > 1) onTry(attempt)

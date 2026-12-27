@@ -1,0 +1,503 @@
+{
+ "sdr": true,
+ "subtitles": [
+  {
+   "default": true,
+   "name": "",
+   "language": "deu",
+   "track": 1
+  },
+  {
+   "default": false,
+   "file": "a.srt",
+   "name": "Added",
+   "language": "eng",
+   "video": 1,
+   "text": "1\n00:00:00,000 --> 00:00:01,000\nHi\n"
+  }
+ ],
+ "canvas": {
+  "width": 1080,
+  "height": 1920
+ },
+ "named": [
+  {
+   "name": "Start",
+   "frame": 0
+  },
+  {
+   "name": "Ünïcode \"end\"",
+   "frame": 16
+  }
+ ],
+ "sources": [
+  {
+   "size": 5000000000,
+   "frames": 100,
+   "name": "a.mp4",
+   "uri": "content://a"
+  },
+  {
+   "size": 5000000000,
+   "frames": 30,
+   "name": "b.mp4",
+   "uri": "content://b"
+  }
+ ],
+ "format": "avidmuxport-project",
+ "version": 4,
+ "tracks": [
+  {
+   "default": true,
+   "shiftMs": -1500,
+   "shape": {
+    "bass": 3,
+    "middle": -12,
+    "pitch": -7,
+    "compression": "medium",
+    "treble": 12
+   },
+   "rate": 44100,
+   "gainDb": -3.5,
+   "sound": 0,
+   "tempo": 150,
+   "language": "fra",
+   "convert": {
+    "codec": "mp3",
+    "kbps": 256
+   },
+   "track": 1,
+   "map": [
+    1,
+    -1
+   ]
+  },
+  {
+   "default": false,
+   "shiftMs": 0,
+   "curve": [
+    {
+     "atUs": 0,
+     "db": -40
+    },
+    {
+     "atUs": 1234567,
+     "db": 12
+    }
+   ],
+   "gainDb": 0,
+   "fadeOutMs": 10000,
+   "language": "und",
+   "track": 0,
+   "fadeInMs": 1500
+  }
+ ],
+ "segments": [
+  {
+   "last": 9,
+   "motion": {
+    "silent": false,
+    "ramp": {
+     "start": 200000,
+     "end": 400000,
+     "to": 200
+    },
+    "keepsPitch": false,
+    "speed": 50,
+    "reversed": false,
+    "hold": 0
+   },
+   "source": 1,
+   "first": 5
+  },
+  {
+   "effects": {
+    "border": 1402304,
+    "subtitles": {
+     "size": 75,
+     "track": 0
+    },
+    "sharpen": 25,
+    "fadeOut": {
+     "color": 16777215,
+     "sound": false,
+     "startUs": 0,
+     "endUs": 1000000
+    },
+    "hidden": [
+     {
+      "how": "blur",
+      "path": [
+       0,
+       0.25,
+       0.75,
+       40000,
+       0.5,
+       0.75
+      ],
+      "top": 0.5,
+      "left": 0,
+      "width": 0.5,
+      "height": 0.5
+     },
+     {
+      "how": "fill",
+      "top": 0.25,
+      "left": 0.25,
+      "width": 0.125,
+      "height": 0.125
+     }
+    ],
+    "zoom": {
+     "start": {
+      "top": 0,
+      "size": 1,
+      "left": 0
+     },
+     "end": {
+      "top": 0.25,
+      "size": 0.5,
+      "left": 0.25
+     },
+     "startUs": 40000,
+     "endUs": 900000
+    },
+    "turn": 90,
+    "tilt": -123,
+    "titles": [{
+     "edge": "box",
+     "size": 140,
+     "color": 0,
+     "x": 0.5,
+     "y": 0.5,
+     "text": "Title\nsecond line",
+     "endUs": 500000,
+     "align": 5
+    }],
+    "fill": "cut",
+    "pictures": [{
+     "file": {
+      "name": "00112233445566778899aabbccddeeff.png",
+      "label": "logo.png"
+     },
+     "top": 0.75,
+     "left": -0.25,
+     "aspect": 1.5,
+     "width": 0.5,
+     "startUs": 0,
+     "endUs": 900000,
+     "opacity": 50
+    }],
+    "mirrored": true,
+    "denoise": 100,
+    "drawings": [{
+     "figure": "oval",
+     "color": 0,
+     "thickness": 4,
+     "points": [
+      0.25,
+      0.25,
+      0.75,
+      0.875
+     ]
+    }],
+    "grade": {
+     "saturation": -7,
+     "brightness": 5,
+     "warmth": 8,
+     "contrast": 6,
+     "lut": {
+      "name": "00112233445566778899aabbccddeeff.cube",
+      "label": "a.cube"
+     }
+    },
+    "deinterlaced": true,
+    "crop": {
+     "top": 4,
+     "left": 2,
+     "width": 200,
+     "height": 100
+    },
+    "blurred": true
+   },
+   "last": 21,
+   "source": 0,
+   "first": 20
+  },
+  {
+   "effects": {
+    "border": 1402304,
+    "subtitles": {
+     "size": 75,
+     "track": 0
+    },
+    "sharpen": 25,
+    "fadeOut": {
+     "color": 16777215,
+     "sound": false,
+     "startUs": 0,
+     "endUs": 1000000
+    },
+    "hidden": [
+     {
+      "how": "blur",
+      "path": [
+       0,
+       0.25,
+       0.75,
+       40000,
+       0.5,
+       0.75
+      ],
+      "top": 0.5,
+      "left": 0,
+      "width": 0.5,
+      "height": 0.5
+     },
+     {
+      "how": "fill",
+      "top": 0.25,
+      "left": 0.25,
+      "width": 0.125,
+      "height": 0.125
+     }
+    ],
+    "zoom": {
+     "start": {
+      "top": 0,
+      "size": 1,
+      "left": 0
+     },
+     "end": {
+      "top": 0.25,
+      "size": 0.5,
+      "left": 0.25
+     },
+     "startUs": 40000,
+     "endUs": 900000
+    },
+    "turn": 90,
+    "tilt": -123,
+    "titles": [{
+     "edge": "box",
+     "size": 140,
+     "color": 0,
+     "x": 0.5,
+     "y": 0.5,
+     "text": "Title\nsecond line",
+     "endUs": 500000,
+     "align": 5
+    }],
+    "fill": "cut",
+    "pictures": [{
+     "file": {
+      "name": "00112233445566778899aabbccddeeff.png",
+      "label": "logo.png"
+     },
+     "top": 0.75,
+     "left": -0.25,
+     "aspect": 1.5,
+     "width": 0.5,
+     "startUs": 0,
+     "endUs": 900000,
+     "opacity": 50
+    }],
+    "mirrored": true,
+    "denoise": 100,
+    "drawings": [{
+     "figure": "oval",
+     "color": 0,
+     "thickness": 4,
+     "points": [
+      0.25,
+      0.25,
+      0.75,
+      0.875
+     ]
+    }],
+    "grade": {
+     "saturation": -7,
+     "brightness": 5,
+     "warmth": 8,
+     "contrast": 6,
+     "lut": {
+      "name": "00112233445566778899aabbccddeeff.cube",
+      "label": "a.cube"
+     }
+    },
+    "deinterlaced": true,
+    "crop": {
+     "top": 4,
+     "left": 2,
+     "width": 200,
+     "height": 100
+    },
+    "blurred": true
+   },
+   "last": 22,
+   "motion": {
+    "silent": false,
+    "keepsPitch": true,
+    "speed": 100,
+    "reversed": false,
+    "hold": 2000000
+   },
+   "source": 0,
+   "first": 22
+  },
+  {
+   "effects": {
+    "border": 1402304,
+    "subtitles": {
+     "size": 75,
+     "track": 0
+    },
+    "sharpen": 25,
+    "fadeOut": {
+     "color": 16777215,
+     "sound": false,
+     "startUs": 0,
+     "endUs": 1000000
+    },
+    "hidden": [
+     {
+      "how": "blur",
+      "path": [
+       0,
+       0.25,
+       0.75,
+       40000,
+       0.5,
+       0.75
+      ],
+      "top": 0.5,
+      "left": 0,
+      "width": 0.5,
+      "height": 0.5
+     },
+     {
+      "how": "fill",
+      "top": 0.25,
+      "left": 0.25,
+      "width": 0.125,
+      "height": 0.125
+     }
+    ],
+    "zoom": {
+     "start": {
+      "top": 0,
+      "size": 1,
+      "left": 0
+     },
+     "end": {
+      "top": 0.25,
+      "size": 0.5,
+      "left": 0.25
+     },
+     "startUs": 40000,
+     "endUs": 900000
+    },
+    "turn": 90,
+    "tilt": -123,
+    "titles": [{
+     "edge": "box",
+     "size": 140,
+     "color": 0,
+     "x": 0.5,
+     "y": 0.5,
+     "text": "Title\nsecond line",
+     "endUs": 500000,
+     "align": 5
+    }],
+    "fill": "cut",
+    "pictures": [{
+     "file": {
+      "name": "00112233445566778899aabbccddeeff.png",
+      "label": "logo.png"
+     },
+     "top": 0.75,
+     "left": -0.25,
+     "aspect": 1.5,
+     "width": 0.5,
+     "startUs": 0,
+     "endUs": 900000,
+     "opacity": 50
+    }],
+    "mirrored": true,
+    "denoise": 100,
+    "drawings": [{
+     "figure": "oval",
+     "color": 0,
+     "thickness": 4,
+     "points": [
+      0.25,
+      0.25,
+      0.75,
+      0.875
+     ]
+    }],
+    "grade": {
+     "saturation": -7,
+     "brightness": 5,
+     "warmth": 8,
+     "contrast": 6,
+     "lut": {
+      "name": "00112233445566778899aabbccddeeff.cube",
+      "label": "a.cube"
+     }
+    },
+    "deinterlaced": true,
+    "crop": {
+     "top": 4,
+     "left": 2,
+     "width": 200,
+     "height": 100
+    },
+    "blurred": true
+   },
+   "last": 29,
+   "source": 0,
+   "first": 22
+  },
+  {
+   "last": 0,
+   "motion": {
+    "silent": true,
+    "keepsPitch": true,
+    "speed": 100,
+    "reversed": false,
+    "hold": 0
+   },
+   "source": 1,
+   "first": 0
+  }
+ ],
+ "sounds": [{
+  "size": 77,
+  "durationUs": 123456789,
+  "name": "music.mp3",
+  "uri": "content://y"
+ }],
+ "rate": "30000/1001",
+ "position": 7,
+ "markers": {
+  "start": 5,
+  "end": 5
+ },
+ "export": {
+  "container": "mp4",
+  "chapters": true,
+  "sound": "original",
+  "name": "x",
+  "video": {
+   "keyframes": 2,
+   "side": 0,
+   "fileSize": 25000000,
+   "twoPasses": false,
+   "effort": "medium",
+   "encoder": "auto",
+   "quality": "good"
+  },
+  "leaveOut": ["place"]
+ }
+}

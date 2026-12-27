@@ -179,6 +179,21 @@ data class CurvePoint(val atUs: Long, val db: Double) {
     }
 }
 
+/**
+ * A track gets quieter by [depthDb] while someone speaks in the sound that it is mixed with, within [attackMs], and is back [releaseMs] after that.
+ */
+data class Ducking(val depthDb: Int = 12, val attackMs: Int = 200, val releaseMs: Int = 800) {
+    init {
+        require(depthDb in DEPTH && attackMs in ATTACK_MS && releaseMs in RELEASE_MS) { "bad ducking $this" }
+    }
+
+    companion object {
+        val DEPTH = 1..40
+        val ATTACK_MS = 10..2000
+        val RELEASE_MS = 10..5000
+    }
+}
+
 /** An audio track of the result. Without [encoding] it is copied. */
 data class SoundTrack(
     val from: SoundFrom,
@@ -199,6 +214,9 @@ data class SoundTrack(
     val fadeInMs: Int = 0, val fadeOutMs: Int = 0,
     /** In order of time, each time once. Before the first point and after the last one, their value goes on. */
     val curve: List<CurvePoint> = emptyList(),
+    /** All tracks that have this make one track of the result, at the place of the first of them and with its language and format. */
+    val mixed: Boolean = false,
+    val ducking: Ducking? = null,
 ) {
     init {
         require(from.track >= 0 && language.matches(LANGUAGE) && shiftMs in -MAX_SHIFT_MS..MAX_SHIFT_MS) { "bad track $this" }
@@ -214,10 +232,10 @@ data class SoundTrack(
     /** Whether the settings need the sound to be decoded. Moving it does not. */
     val isProcessed: Boolean
         get() = level != Level.None || rate != null || channels != Channels.Same || !shape.isNone || tempo != 100 || fadeInMs > 0 || fadeOutMs > 0 ||
-            curve.isNotEmpty()
+            curve.isNotEmpty() || mixed || ducking != null
 
-    /** The same in an export of these [segments], whose fades of the picture can fade the videos' own sound. */
-    fun isProcessedIn(segments: List<Segment>): Boolean = isProcessed || from is SoundFrom.Videos && segments.any { it.fadesSound }
+    /** The same in an export of these [segments], whose fades and transitions of the picture can change the videos' own sound. */
+    fun isProcessedIn(segments: List<Segment>): Boolean = isProcessed || from is SoundFrom.Videos && segments.any { it.fadesSound || it.transition != null }
 
     /** Whether the peak still has to be found for an export of [part]. */
     fun needsMeasuring(part: List<Segment>): Boolean = level is Level.Normalized && level.measured?.part != part

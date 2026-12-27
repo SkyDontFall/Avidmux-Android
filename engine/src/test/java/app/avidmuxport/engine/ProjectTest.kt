@@ -127,6 +127,64 @@ class ProjectTest {
         assertEquals("This project file is damaged.", broken { put("sdr", "perhaps") })
     }
 
+    private val file = EffectFile("00112233445566778899aabbccddeeff.gif", "a.gif")
+    private fun moving(vararg points: Pair<Long, Double>) = Moving(points.mapIndexed { i, (at, value) -> MovePoint(at, value, Easing.entries[i % 4]) })
+    private val style = LayerStyle(
+        Placing(moving(0L to 0.25, 500L to 0.75), moving(0L to 0.5, 500L to -1.0), moving(0L to 1.0, 9L to 2.5, 10L to 0.5), moving(5L to -90.0), moving(0L to 0.0, 100L to 100.0, 200L to 50.5, 300L to 0.0)),
+        Box(0.25, 0.0, 0.5, 1.0), KeyColor(0x10F020, 55, 5), Mask(MaskShape.Vignette, Box(0.125, 0.25, 0.5, 0.5), 30), Blend.Multiply, -6.5,
+    )
+    private val layered = draft.copy(
+        layers = listOf(
+            LayerTrack(listOf(
+                Layer(LayerContent.Video(Segment(c, 2..7, Effects(turn = 90), Motion(silent = true))), 0, style), Layer(LayerContent.Image(file, 2_000_000), 240_000),
+                Layer(LayerContent.Animation(file, false, 1_000_000), 3_000_000, LayerStyle(blend = Blend.Overlay)),
+            ), muted = true, locked = true),
+            LayerTrack(hidden = true),
+            LayerTrack(listOf(Layer(LayerContent.Text("Two\nlines", 500_000, 100, 0x123456, TitleEdge.Box), 7), Layer(LayerContent.Video(Segment(a, 0..9)), 500_007))),
+        ),
+        beats = Beats(listOf(5, 500_000), 120.5, -20_000),
+    )
+
+    /** Version 5 brought all of Phase 6 at once. */
+    @Test
+    fun transitionsLayersAndBeatsComeBackTheSame() {
+        val long = Draft(Timeline.of(listOf(a.whole(), b.whole())))
+        val transition = long.withTransition(1, Transition(TransitionKind.Zoom, 400_000))!!
+        val photos = Draft(Timeline.of(listOf(Segment(a, 0..0, motion = Motion(holdUs = 3_000_000)), Segment(b, 0..0, motion = Motion(holdUs = 3_000_000)))))
+            .withTransition(1, Transition(TransitionKind.Crossfade, 1_000_000))!!.goToEnd().copy(atEnd = false)
+        val mixed = processed.copy(sound = processed.sound!!.map { it.copy(mixed = true, ducking = Ducking(20, 100, 1500)) })
+        for (changed in listOf(layered, draft.copy(layers = listOf(LayerTrack())), draft.copy(beats = Beats()), transition, transition.copy(frame = 119, named = listOf(NamedMarker(95, "x"))), photos, mixed)) {
+            val saved = projectOf(changed)
+            assertEquals(5, JSONObject(saved.toJson()).getInt("version"))
+            assertEquals(saved, Project.fromJson(saved.toJson()))
+            val videos = saved.sources.map { s -> listOf(a, b, c).first { "$it" == s.name } }
+            assertEquals(changed, Project.fromJson(saved.toJson()).toDraft(videos, if (saved.sounds.isEmpty()) emptyList() else listOf(music)))
+        }
+        assertEquals("the video of a layer comes last", listOf("a", "b", "c"), projectOf(layered).sources.map { it.name })
+        assertEquals("also if it was opened first", listOf("b", "a"), projectOf(Draft(Timeline.of(b), layers = listOf(LayerTrack(listOf(Layer(LayerContent.Video(Segment(a, 0..9)))))))).sources.map { it.name })
+    }
+
+    @Test
+    fun damagedLayersAreRefused() {
+        val long = Draft(Timeline.of(listOf(a.whole(), b.whole()))).withTransition(1, Transition(TransitionKind.Zoom, 400_000))!!.copy(layers = layered.layers, beats = layered.beats)
+        val text = projectOf(long).toJson()
+        assertEquals(long, Project.fromJson(text).toDraft(listOf(a, b, c)))
+        fun JSONObject.item(track: Int, i: Int) = getJSONArray("layers").getJSONObject(track).getJSONArray("items").getJSONObject(i)
+        fun JSONObject.style() = item(0, 0).getJSONObject("style")
+        for (change in listOf<JSONObject.() -> Unit>(
+            { getJSONArray("segments").getJSONObject(1).getJSONObject("transition").put("lengthUs", 1) }, { getJSONArray("segments").getJSONObject(1).getJSONObject("transition").put("kind", "melt") },
+            { item(0, 0).getJSONObject("video").put("source", 3) }, { item(0, 0).getJSONObject("video").put("last", 10) }, { item(0, 0).remove("video") },
+            { item(0, 0).getJSONObject("video").put("transition", JSONObject().put("kind", "wipe").put("lengthUs", 100_000)) }, { item(0, 0).put("startUs", -1) },
+            { item(0, 1).getJSONObject("content").put("lengthUs", 0) }, { item(0, 1).getJSONObject("content").getJSONObject("image").put("name", "../a.gif") }, { getJSONArray("layers").getJSONObject(0).remove("locked") },
+            { style().put("blend", "burn") }, { style().put("volumeDb", 13) }, { style().getJSONObject("mask").put("softness", 101) }, { style().getJSONObject("mask").put("width", 0.9) },
+            { style().getJSONObject("key").put("strength", 101) }, { style().getJSONObject("crop").put("left", -0.1) }, { style().getJSONArray("x").getJSONObject(1).put("atUs", 400) },
+            { style().getJSONArray("scale").getJSONObject(1).put("value", 0) }, { style().getJSONArray("turn").getJSONObject(0).put("easing", "bounce") }, { style().put("opacity", org.json.JSONArray()) },
+            { getJSONObject("beats").put("perMinute", 401) }, { getJSONObject("beats").put("found", org.json.JSONArray(listOf(5, 4))) },
+        )) JSONObject(text).apply(change).toString().let { assertEquals(it, "This project file is damaged.", failure(it)) }
+        val overlap = JSONObject(text).apply { item(0, 1).put("startUs", 5) }.toString()
+        assertThrows("the videos say how long layers are", IllegalArgumentException::class.java) { Project.fromJson(overlap).toDraft(listOf(a, b, c)) }
+    }
+
     @Test
     fun markersAtOnePlaceComeBack() {
         val nothing = draft.copy(markers = Markers(5, 5))
@@ -184,7 +242,7 @@ class ProjectTest {
     @Test
     fun wrongFilesAreRefused() {
         assertTrue(failure("{}").startsWith("This is not"))
-        assertTrue(failure(changed { put("version", 5) }).contains("newer version"))
+        assertTrue(failure(changed { put("version", 6) }).contains("newer version"))
         val damaged = listOf(
             "", "[", project.toJson().dropLast(20), changed { remove("segments") }, changed { put("position", 16) },
             changed { put("position", -1) }, changed { getJSONObject("markers").put("end", 17) },

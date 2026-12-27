@@ -79,6 +79,15 @@ class TimelineTest {
     }
 
     @Test
+    fun framesAfterTheEndDoNotCount() {
+        val t = timeline(a to 0..9, b to 0..9)
+        assertEquals(t.slice(15..19), t.slice(15..40))
+        assertEquals(emptyList<Segment>(), t.slice(20..40))
+        assertEquals(t.without(15..19), t.without(15..40))
+        assertEquals(listOf(100, 100, 200), t.changed(15..40, null) { it.copy(motion = Motion(Speed.of(200, true))) }.segments.map { it.speed.percent })
+    }
+
+    @Test
     fun removingEverythingIsRefused() {
         assertNull(Timeline.of(a).without(0..99))
         assertEquals(1, Timeline.of(a).without(0..98)!!.frameCount)

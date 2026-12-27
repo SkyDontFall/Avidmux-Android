@@ -22,6 +22,7 @@ import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.VideoInfo
+import app.avidmuxport.engine.lengthUs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPict
     val about = "Saves an image file that plays by itself in chats and on web pages, without sound."
     if (!open) return Choice("GIF or animated WebP", about, null, "Set up", { open = true }, exports = false) {}
 
-    val length = segments.sumOf { it.durationUs }
+    val length = segments.lengthUs
     val fps = segments.sumOf { it.frames.count() } * 1e6 / length
     var type by rememberSaveable { mutableStateOf(AnimationType.Gif) }
     var side by rememberSaveable { mutableIntStateOf(480) }

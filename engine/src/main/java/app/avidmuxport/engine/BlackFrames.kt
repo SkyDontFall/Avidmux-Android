@@ -20,11 +20,11 @@ internal fun Timeline.findIn(
         val own = framesOf(i)
         val frames = maxOf(own.first, range.first)..minOf(own.last, range.last)
         if (frames.isEmpty()) continue
-        val shift = segments[i].frames.first - own.first
-        val found = search(segments[i].source, frames.first + shift..frames.last + shift) { part ->
+        val ends = listOf(frames.first, frames.last).map { sourceFrame(it).frame }
+        val found = search(segments[i].source, ends.min()..ends.max()) { part ->
             progress?.onProgress((done + part * frames.count()) / range.count()) ?: true
         }
-        if (found >= 0) return found - shift
+        if (found >= 0) return frameOf(i, found).coerceIn(frames)
         done += frames.count()
     }
     return null

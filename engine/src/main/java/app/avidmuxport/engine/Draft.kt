@@ -54,7 +54,8 @@ internal fun List<NamedMarker>.fit(frames: Long): Boolean =
  * the named markers. While the user has not changed the audio tracks, [sound] is null and they follow the main video, and
  * while [subtitles] is null, the result has all that the videos have. Without a [canvas], the size of the result follows the
  * main video, and without a [rate], all frames keep their times. With [sdr], a main video with
- * HDR gets normal colors.
+ * HDR gets normal colors. The [layers] lie over the timeline, the lowest first, at times of the edit: like added sounds, they stay there when a cut
+ * makes the edit shorter. The [beats] are times of the edit too.
  * The position is where the current frame starts or, with [atEnd], after the last frame, which is then the current one.
  * Never changes; every operation returns a new one.
  */
@@ -63,16 +64,24 @@ data class Draft(
     val sound: List<SoundTrack>? = null, val named: List<NamedMarker> = emptyList(),
     val subtitles: List<SubtitleTrack>? = null, val canvas: PictureSize? = null,
     val rate: FrameRate? = null, val sdr: Boolean = false, val atEnd: Boolean = false,
+    val layers: List<LayerTrack> = emptyList(), val beats: Beats? = null,
 ) {
     init {
         require(!atEnd || frame == timeline.lastFrame) { "frame $frame is not the end" }
         require(frame in timeline.all && markers.end <= timeline.frameCount) { "bad frame $frame or $markers" }
         require(named.fit(timeline.frameCount.toLong())) { "bad named markers $named" }
+        require(layers.size <= LayerTrack.MOST) { "too many layer tracks" }
     }
 
     /** Whether both hold the same work, wherever the two markers and the current frame are. */
     fun sameEdit(other: Draft?): Boolean =
-        timeline == other?.timeline && sound == other.sound && named == other.named && subtitles == other.subtitles && canvas == other.canvas && rate == other.rate && sdr == other.sdr
+        timeline == other?.timeline && sound == other.sound && named == other.named && subtitles == other.subtitles && canvas == other.canvas && rate == other.rate && sdr == other.sdr &&
+            layers == other.layers && beats == other.beats
+
+    /**
+     * What only an encoder can make of the pictures, for the user: transitions and layers.
+     */
+    val mixes: List<String> get() = listOfNotNull("transitions".takeIf { exportSegments.any { it.transition != null } }, "layers".takeIf { layers.any { !it.hidden && it.layers.isNotEmpty() } })
 
     /**
      * The finished pictures, or null for an edit that changes none: that one keeps its frames as they are. Their size is
@@ -80,15 +89,59 @@ data class Draft(
      */
     fun output(main: Footage): OutputPicture? {
         val converts = if (main.info.isHdr) sdr else timeline.segments.any { it.source.info.isHdr }
-        if (canvas == null && !converts && timeline.segments.all { it.effects.isNone }) return null
+        if (canvas == null && !converts && timeline.segments.all { it.effects.isNone && it.transition == null } && layers.all { it.hidden || it.layers.isEmpty() }) return null
         return OutputPicture(main, canvas ?: usualSize(main), if (converts && main.info.isHdr) Conversion.Video else Conversion.None)
     }
 
     /** The size of the result while the user has not chosen one. */
     fun usualSize(main: Footage): PictureSize = timeline.segments.firstOrNull { it.source == main }?.effects.let { (it ?: Effects.NONE).sizeOf(main.info) }
 
+    /**
+     * Makes a step in places, see [Timeline]: [change] gets this draft with all its numbers as places. Then come the transitions that still
+     * fit, and the numbers go back to the frames that show the same.
+     */
+    private fun inPlaces(change: Draft.() -> Draft?): Draft? {
+        val before = copy(timeline = timeline.apart, markers = markers.moved(timeline::placeOfMarker), frame = timeline.placeOf(frame),
+            named = named.inOrder(timeline.apart.frameCount, timeline::placeOf))
+        val after = before.change() ?: return null
+        val now = after.timeline.together
+        // Several frames of a transition can be one place. If nothing moved, they stay what they were.
+        if (now.frameCount == timeline.frameCount && after.markers == before.markers && after.frame == before.frame && after.named == before.named)
+            return after.copy(timeline = now, markers = markers, frame = frame, named = named)
+        return after.copy(timeline = now, markers = after.markers.moved(now::markerAtPlace), frame = now.frameAtPlace(after.frame), named = after.named.inOrder(now.frameCount, now::frameAtPlace))
+    }
+
+    private fun Markers.moved(to: (Int) -> Int) = Markers(to(start), to(end))
+
+    /** With other numbers. If two get the same one, the second goes to the next frame. */
+    private fun List<NamedMarker>.inOrder(count: Int, to: (Int) -> Int): List<NamedMarker> {
+        var next = 0
+        return map { it.copy(frame = to(it.frame)) }.sortedBy { it.frame }.map { marker -> marker.copy(frame = maxOf(marker.frame, next)).also { next = it.frame + 1 } }.filter { it.frame < count }
+    }
+
+    /**
+     * With this transition from the segment before number [segment] to that one, or without any. Null if it is longer than
+     * [Timeline.longestTransitionUs]. Steps that leave no room for a transition, or give one of its segments another neighbor, remove it.
+     */
+    fun withTransition(segment: Int, transition: Transition?): Draft? {
+        if (transition != null && transition.lengthUs > (timeline.longestTransitionUs(segment) ?: 0)) return null
+        return inPlaces { copy(timeline = timeline.withTransition(segment, transition)) }
+    }
+
+    /** With the layers of one track changed, in any order. Null if the track is locked, or if two of them would be there at once. */
+    fun withLayers(track: Int, change: (List<Layer>) -> List<Layer>): Draft? {
+        val old = layers[track]
+        val new = change(old.layers).sortedBy { it.startUs }
+        return if (old.locked || !new.follow()) null else copy(layers = layers.mapIndexed { i, t -> if (i == track) t.copy(layers = new) else t })
+    }
+
     /** With the effects of these frames changed, as far as they come from the video [only]. */
-    fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Draft = copy(timeline = timeline.withEffects(frames, only, change))
+    fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Draft = changed(frames, only) { it.copy(effects = change(it)) }
+
+    private fun changed(frames: IntRange, only: Footage?, change: (Segment) -> Segment): Draft {
+        val places = timeline.placesOf(frames)
+        return inPlaces { copy(timeline = timeline.changed(places, only, change)) }!!
+    }
 
     /**
      * With these frames played at another speed, as far as they come from the video [only]. With another [toPercent], each segment
@@ -106,7 +159,7 @@ data class Draft(
 
     /** With these frames played in another way. A frozen frame stays as it is. */
     fun withMotion(frames: IntRange, only: Footage?, change: (Segment) -> Motion): Draft =
-        copy(timeline = timeline.changed(frames, only) { if (it.motion.holdUs > 0) it else it.copy(motion = change(it)) })
+        changed(frames, only) { if (it.motion.holdUs > 0) it else it.copy(motion = change(it)) }
 
     /**
      * With the picture of the current frame shown for this long. Either the sound pauses, and what follows comes later. Or it goes on, and
@@ -116,7 +169,7 @@ data class Draft(
         val at = timeline.segmentAt(frame)
         val segment = timeline.segments[at]
         val shown = timeline.sourceFrame(frame).frame
-        if (!soundGoesOn) return insert(listOf(segment.copy(frames = shown..shown, motion = Motion(holdUs = lengthUs))))
+        if (!soundGoesOn) return insert(listOf(segment.copy(frames = shown..shown, motion = Motion(holdUs = lengthUs), transition = null)))
         if (!segment.motion.isForward) return null
         val end = timeline.startUs(frame) + lengthUs
         val last = timeline.framesOf(at).last.let { if (timeline.endUs(it) <= end) it else timeline.frameAt(end - 1) }
@@ -256,17 +309,17 @@ data class Draft(
     fun renamed(marker: NamedMarker, name: String): Draft = copy(named = named.map { if (it == marker) it.copy(name = name.trim()) else it })
 
     /** Without the marked part, at the frame that followed it. Null if nothing is marked, or everything. */
-    fun deleteMarked(): Draft? {
+    fun deleteMarked(): Draft? = inPlaces {
         val gone = markers.frames
-        if (gone.isEmpty()) return null
-        return timeline.without(gone)?.let { rest ->
-            Draft(rest, frame = gone.first.coerceAtMost(rest.lastFrame), sound = sound, named = named.moved {
+        if (gone.isEmpty()) return@inPlaces null
+        timeline.without(gone)?.let { rest ->
+            copy(timeline = rest, markers = Markers(0, rest.frameCount), frame = gone.first.coerceAtMost(rest.lastFrame), atEnd = false, named = named.moved {
                 when {
                     it < gone.first -> it
                     it > gone.last -> it - gone.count()
                     else -> null
                 }
-            }, subtitles = subtitles, canvas = canvas, rate = rate, sdr = sdr)
+            })
         }
     }
 
@@ -283,25 +336,27 @@ data class Draft(
      * or goes to what follows. Null if nothing would go, or everything.
      */
     fun deleteAll(gone: List<IntRange>): Draft? {
-        val parts = gone.filter { !it.isEmpty() }
-        require(parts.zipWithNext().all { (a, b) -> a.last < b.first } && parts.all { it.first >= 0 && it.last <= timeline.lastFrame }) { "bad parts $gone" }
-        if (parts.isEmpty()) return null
+        val frames = gone.filter { !it.isEmpty() }
+        require(frames.zipWithNext().all { (a, b) -> a.last < b.first } && frames.all { it.first >= 0 && it.last <= timeline.lastFrame }) { "bad parts $gone" }
+        val parts = frames.map { timeline.placesOf(it) }.filter { !it.isEmpty() }
+        return if (parts.isEmpty()) null else inPlaces { deletePlaces(parts) }
+    }
+
+    private fun deletePlaces(parts: List<IntRange>): Draft? {
         val rest = parts.asReversed().fold(timeline as Timeline?) { t, part -> t?.without(part) } ?: return null
         fun before(frame: Int) = parts.filter { it.last < frame }.sumOf { it.count() }
         fun moved(frame: Int): Int? = if (parts.any { frame in it }) null else frame - before(frame)
         // In a part that goes, the frame after it.
         val now = moved(frame) ?: parts.first { frame in it }.first.let { it - before(it) }
-        return Draft(rest, frame = now.coerceIn(0, rest.lastFrame), sound = sound, named = named.moved(::moved), subtitles = subtitles, canvas = canvas, rate = rate, sdr = sdr)
+        return copy(timeline = rest, markers = Markers(0, rest.frameCount), frame = now.coerceIn(0, rest.lastFrame), atEnd = false, named = named.moved(::moved))
     }
 
     /** Only the marked part. Null if nothing is marked. */
-    fun keepMarked(): Draft? {
+    fun keepMarked(): Draft? = inPlaces {
         val kept = markers.frames
-        if (kept.isEmpty()) return null
-        return Draft(
-            Timeline.of(markedSegments), frame = frame.coerceIn(kept) - kept.first, sound = sound,
-            named = named.moved { if (it in kept) it - kept.first else null }, subtitles = subtitles, canvas = canvas, rate = rate, sdr = sdr,
-        )
+        if (kept.isEmpty()) return@inPlaces null
+        val rest = Timeline.of(markedSegments).apart
+        copy(timeline = rest, markers = Markers(0, rest.frameCount), frame = frame.coerceIn(kept) - kept.first, atEnd = false, named = named.moved { if (it in kept) it - kept.first else null })
     }
 
     /** With [parts], which have these [names], in front of the current frame, which moves to the first inserted one. */
@@ -311,6 +366,11 @@ data class Draft(
     fun append(parts: List<Segment>, names: List<NamedMarker> = emptyList()): Draft = insertAt(timeline.frameCount, parts, names).copy(frame = frame)
 
     private fun insertAt(at: Int, parts: List<Segment>, names: List<NamedMarker>): Draft {
+        val place = timeline.placeOfMarker(at)
+        return inPlaces { insertAtPlace(place, parts, names) }!!
+    }
+
+    private fun insertAtPlace(at: Int, parts: List<Segment>, names: List<NamedMarker>): Draft {
         val result = timeline.withInserted(parts, at)
         val added = result.frameCount - timeline.frameCount
         val marks = when {
@@ -320,7 +380,7 @@ data class Draft(
             else -> markers
         }
         val all = named.moved { if (it < at) it else it + added } + names.map { it.copy(frame = it.frame + at) }
-        return Draft(result, marks, at, sound, all.sortedBy { it.frame }, subtitles, canvas, rate, sdr)
+        return copy(timeline = result, markers = marks, frame = at, atEnd = false, named = all.sortedBy { it.frame })
     }
 
     /** With the current segment moved this many places later, or earlier if negative. Null if it cannot. */
@@ -335,7 +395,9 @@ data class Draft(
      * With this segment in front of frame [at], counted as it is now; the frame count means after the end. A segment that
      * goes on across that place is split. Null if nothing would change.
      */
-    fun moveSegment(segment: Int, at: Int): Draft? {
+    fun moveSegment(segment: Int, at: Int): Draft? = timeline.placeOfMarker(at).let { place -> inPlaces { moveToPlace(segment, place) } }
+
+    private fun moveToPlace(segment: Int, at: Int): Draft? {
         val moving = timeline.framesOf(segment)
         if (at in moving.first..moving.last + 1) return null
         val first = if (at > moving.last) at - moving.count() else at
@@ -345,7 +407,8 @@ data class Draft(
             return if (without >= first) without + moving.count() else without
         }
         val rest = timeline.without(moving)!! // there is something at that place
-        return Draft(rest.withInserted(timeline.slice(moving), first), frame = moved(frame), sound = sound, named = named.moved(::moved), subtitles = subtitles, canvas = canvas, rate = rate, sdr = sdr)
+        val result = rest.withInserted(timeline.slice(moving), first)
+        return copy(timeline = result, markers = Markers(0, result.frameCount), frame = moved(frame), atEnd = false, named = named.moved(::moved))
     }
 
     /** At the frames that [to] says, without those where it says null. */
@@ -361,7 +424,7 @@ data class History(val present: Draft, val past: List<Draft> = emptyList(), val 
         return copy(present = draft)
     }
 
-    /** A change to the timeline, its effects, the size of the result, the sound or the named markers. */
+    /** A change to the timeline, its effects, the size of the result, the sound, the named markers, the layers or the beats. */
     fun edit(draft: Draft): History =
         if (draft.sameEdit(present)) copy(present = draft)
         else History(draft, (past + present).takeLast(LIMIT))
@@ -374,7 +437,7 @@ data class History(val present: Draft, val past: List<Draft> = emptyList(), val 
 
     /** Every video that is still needed. */
     val sources: Set<Footage>
-        get() = (past + present + future).flatMapTo(LinkedHashSet()) { d -> d.timeline.segments.map { it.source } }
+        get() = (past + present + future).flatMapTo(LinkedHashSet()) { d -> d.timeline.segments.map { it.source } + d.layers.videos.map { it.source } }
 
     /** Every added audio file that is still needed. */
     val sounds: Set<AddedSound>

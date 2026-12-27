@@ -41,6 +41,7 @@ import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Speed
 import app.avidmuxport.engine.VideoInfo
 import app.avidmuxport.engine.ZoomPart
+import app.avidmuxport.engine.lengthUs
 import app.avidmuxport.engine.seenSize
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -266,7 +267,7 @@ val Draft.rateText: String?
     get() {
         val rate = rate ?: return null
         val now = exportSegments.sumOf { it.frames.count() }
-        val then = (exportSegments.sumOf { it.durationUs } / 1e6 * rate.pictures / rate.seconds).roundToInt()
+        val then = (exportSegments.lengthUs / 1e6 * rate.pictures / rate.seconds).roundToInt()
         return when {
             then > now -> "About ${then - now} of $then frames are repeated."
             then < now -> "About ${now - then} of $now frames are left out."

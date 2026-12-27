@@ -41,8 +41,10 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
     }
 }
 
-/** A run of frames, first and last included, what is done to their pictures, and how they are played. */
-data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL) {
+/** A run of frames, first and last included, what is done to their pictures, how they are played, and how they follow what is before them: with a cut if [transition] is null. */
+data class Segment(
+    val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL, val transition: Transition? = null,
+) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
         require((motion.holdUs == 0L || frames.first == frames.last) && (motion.still ?: 0) < source.index.count) { "bad $motion for $frames" }
@@ -145,7 +147,7 @@ data class Edit(
 
     internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate, output?.conversion == Conversion.Video)
 
-    val durationUs: Long get() = segments.sumOf { it.durationUs }
+    val durationUs: Long get() = segments.lengthUs
 
     /** The audio tracks of the result, whether the user chose them or not. */
     val soundTracks: List<SoundTrack>
@@ -312,7 +314,7 @@ object Exporter {
                     converted(i, wanted.copy(bits = 16), "Android finds only 16-bit PCM in MOV files.")
                 wanted != null || convertAll -> converted(i, wanted ?: fallback, null)
                 t.isProcessed -> converted(i, fallback, "Its settings change the sound itself.")
-                t.isProcessedIn(edit.segments) -> converted(i, fallback, "A fade of the picture fades its sound too.")
+                t.isProcessedIn(edit.segments) -> converted(i, fallback, if (edit.segments.any { it.fadesSound }) "A fade of the picture fades its sound too." else "A transition mixes the sound of two parts.")
                 problem.isNullOrEmpty() -> PlannedTrack(t, sources[i], null)
                 else -> converted(i, fallback, problem)
             }
@@ -439,19 +441,19 @@ internal fun SoundTrack.nativeNumbers(segments: List<Segment>, startUs: Long): L
     }
     // Each fade: where it counts, where it is silent and where it is as loud as without it.
     val fades = mutableListOf<List<Double>>()
-    val length = segments.sumOf { it.durationUs } / 1e6
+    val begins = segments.beginsUs()
+    val length = begins.last() / 1e6
     val always = 1e9
     if (fadeInMs > 0) fades += listOf(-always, always, 0.0, fadeInMs / 1000.0)
     if (fadeOutMs > 0) fades += listOf(-always, always, length, length - fadeOutMs / 1000.0)
     if (from is SoundFrom.Videos) {
-        var begin = 0L
-        for (s in segments) {
+        for ((i, s) in segments.withIndex()) {
+            val begin = begins[i]
             for ((fade, isIn) in listOf(s.effects.fadeIn to true, s.effects.fadeOut to false)) {
                 if (fade == null || !fade.sound || s.motion.still != null || s.motion.holdUs > 0) continue
                 val (a, b) = listOf(fade.startUs, fade.endUs).map { begin + s.timeAt(it.toDouble()) }
                 fades += listOf(begin / 1e6, (begin + s.durationUs) / 1e6, (if (isIn) a else b) / 1e6, (if (isIn) b else a) / 1e6)
             }
-            begin += s.durationUs
         }
     }
     add(fades.size.toDouble())

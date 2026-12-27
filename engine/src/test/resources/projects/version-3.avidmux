@@ -1,0 +1,119 @@
+{
+ "subtitles": [
+  {
+   "default": true,
+   "name": "",
+   "language": "deu",
+   "track": 1
+  },
+  {
+   "default": false,
+   "file": "a.srt",
+   "name": "Added",
+   "language": "eng",
+   "video": 1,
+   "text": "1\n00:00:00,000 --> 00:00:01,000\nHi\n"
+  }
+ ],
+ "named": [
+  {
+   "name": "Start",
+   "frame": 0
+  },
+  {
+   "name": "Ünïcode \"end\"",
+   "frame": 15
+  }
+ ],
+ "sources": [
+  {
+   "size": 5000000000,
+   "frames": 100,
+   "name": "a.mp4",
+   "uri": "content://a"
+  },
+  {
+   "size": 5000000000,
+   "frames": 30,
+   "name": "b.mp4",
+   "uri": "content://b"
+  }
+ ],
+ "sounds": [{
+  "size": 77,
+  "durationUs": 123456789,
+  "name": "music.mp3",
+  "uri": "content://y"
+ }],
+ "format": "avidmuxport-project",
+ "position": 7,
+ "markers": {
+  "start": 5,
+  "end": 5
+ },
+ "version": 3,
+ "export": {
+  "container": "mov",
+  "chapters": false,
+  "sound": "original",
+  "name": "x",
+  "video": {
+   "keyframes": 10,
+   "side": 720,
+   "kbps": 2500,
+   "twoPasses": true,
+   "effort": "slow",
+   "encoder": "x264",
+   "quality": "small"
+  },
+  "look": {
+   "high": 100,
+   "wide": 239,
+   "turn": 270
+  },
+  "leaveOut": []
+ },
+ "tracks": [
+  {
+   "default": true,
+   "shiftMs": -1500,
+   "rate": 44100,
+   "gainDb": -3.5,
+   "sound": 0,
+   "language": "fra",
+   "convert": {
+    "codec": "mp3",
+    "kbps": 256
+   },
+   "track": 1,
+   "map": [
+    1,
+    -1
+   ]
+  },
+  {
+   "default": false,
+   "shiftMs": 0,
+   "normalize": {"measured": false},
+   "language": "und",
+   "track": 0
+  }
+ ],
+ "segments": [
+  {
+   "last": 9,
+   "source": 1,
+   "first": 5
+  },
+  {
+   "last": 29,
+   "source": 0,
+   "first": 20
+  },
+  {
+   "last": 0,
+   "source": 1,
+   "first": 0
+  }
+ ]
+}

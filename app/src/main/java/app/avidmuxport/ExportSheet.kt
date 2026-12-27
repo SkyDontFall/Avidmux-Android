@@ -62,6 +62,7 @@ import app.avidmuxport.engine.NewPicture
 import app.avidmuxport.engine.Conversion
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.OutputPicture
+import app.avidmuxport.engine.lengthUs
 import app.avidmuxport.engine.withoutHdr
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
@@ -113,7 +114,7 @@ fun ExportSheet(
         )
         Text(
             draft.exportText + (if (exported == draft.timeline.all) "" else ", frames ${exported.first}–${exported.last}") +
-                ": ${formatTime(segments.sumOf { it.durationUs })}" +
+                ": ${formatTime(segments.lengthUs)}" +
                 if (segments.size > 1) " in ${segments.size} segments" else "",
         )
         // Another app can send a video while this is open.
@@ -210,7 +211,7 @@ private fun NameField(now: String, onName: (String) -> Unit) {
 val Draft.effectsProblem: String?
     get() {
         val names = exportSegments.flatMap { it.effects.names + it.motion.names }.distinct() + listOfNotNull("size".takeIf { canvas != null }, "frame rate".takeIf { rate != null },
-            "normal colors".takeIf { sdr && exportSegments.any { it.source.info.isHdr } })
+            "normal colors".takeIf { sdr && exportSegments.any { it.source.info.isHdr } }) + mixes
         return if (names.isEmpty()) null
         else "Effects change the picture itself, so it has to be encoded again. This edit uses: ${names.joinToString()}."
     }
@@ -292,8 +293,8 @@ private fun CopyChoice(
             )
         }
         Text(
-            "Length ${formatTime(plan.segments.sumOf { it.durationUs })}" +
-                if (moves.isEmpty()) "" else " instead of ${formatTime(segments.sumOf { it.durationUs })}",
+            "Length ${formatTime(plan.segments.lengthUs)}" +
+                if (moves.isEmpty()) "" else " instead of ${formatTime(segments.lengthUs)}",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
         )
         if (container.isRaw && main.source.info.rotation != 0) Warning("This video is stored turned, and a raw stream cannot say so. The copy will lie on its side.")
@@ -402,7 +403,7 @@ fun Warning(text: String) =
 private fun rawLimits(segments: List<Segment>, chosen: FrameRate?): String {
     val first = segments[0].beginUs(1)
     val steady = chosen != null || segments.all { s -> (0..<s.count).all { abs(s.beginUs(it + 1) - s.beginUs(it) - first) < 2_000 } }
-    val rate = chosen?.run { pictures.toDouble() / seconds } ?: (segments.sumOf { it.frames.count() } * 1e6 / segments.sumOf { it.durationUs })
+    val rate = chosen?.run { pictures.toDouble() / seconds } ?: (segments.sumOf { it.frames.count() } * 1e6 / segments.lengthUs)
     return "Only the picture, for other programs: no sound, no title, and nothing that says when each frame is shown. " +
         (if (steady) "The other program must be told the frame rate: ${plain((rate * 1000).roundToInt() / 1000.0)} frames per second."
         else "The frames of this part last for different times, which gets lost.") +

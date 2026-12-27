@@ -18,12 +18,14 @@ fun Timeline.findScenes(range: IntRange, progress: Progress? = null): Scenes = f
 /** Asks [search] about the frames of each segment. */
 internal fun Timeline.findScenes(range: IntRange, progress: Progress?, search: (Footage, IntRange, Progress) -> FloatArray): Scenes {
     val scores = FloatArray(range.count())
-    var done = 0
-    for (s in slice(range)) {
-        val count = s.frames.count()
-        search(s.source, s.frames) { part -> progress?.onProgress((done + part * count) / scores.size) ?: true }.copyInto(scores, done)
-        scores[done] = 0f
-        done += count
+    for (i in segments.indices) {
+        val frames = framesOf(i).run { maxOf(first, range.first)..minOf(last, range.last) }
+        if (frames.isEmpty()) continue
+        val shown = frames.map { sourceFrame(it).frame }
+        val first = shown.min()
+        val found = search(segments[i].source, first..shown.max()) { part -> progress?.onProgress((frames.first - range.first + part * frames.count()) / scores.size) ?: true }
+        // The first one is a cut already, and one that stays in the picture starts nothing new.
+        for (k in 1..<shown.size) if (shown[k] != shown[k - 1]) scores[frames.first - range.first + k] = found[shown[k] - first]
     }
     return Scenes(range.first, scores)
 }

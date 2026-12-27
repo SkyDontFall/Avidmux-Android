@@ -11,6 +11,7 @@ test files (https://fate-suite.ffmpeg.org). They are not part of this project.
 
 Usage: python make.py [--ffmpeg path] [--font path.ttf] [--jobs n] [name-filter]
        python make.py --check     makes nothing; fails if a clip is missing or older than this script
+       python make.py --selfcheck makes nothing; reads the golden clips back and compares them with what was asked
 """
 import argparse
 import hashlib
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import urllib.request
 import zlib
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -29,10 +31,11 @@ p.add_argument("--ffmpeg", default="ffmpeg")
 p.add_argument("--font", default="C:/Windows/Fonts/arial.ttf")
 p.add_argument("--jobs", type=int, default=6)
 p.add_argument("--check", action="store_true")
+p.add_argument("--selfcheck", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "encoders", "images", "pairs", "refused", "samples", "sounds", "texts"):
+for folder in ("black", "encoders", "golden", "images", "pairs", "refused", "samples", "sounds", "texts"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -302,6 +305,23 @@ mixed = [(SMALL, 0), (QUARTERS.format(s="320x240"), 0), ("color=yellow:s=100x100
 mixed += [(f"{SMALL},{turn}", direction) for direction, turn in STORED.items()]
 pictures = [f"images/{n}/img_{i:03}.{ext}" for n, (_, ext) in series.items() for i in range(30)]
 pictures += [f"images/mixed_{ext}/img_{i:03}.{ext}" for ext in ("png", "jpg") for i in range(len(mixed))]
+# Golden clips: the answers are known, so --selfcheck reads them back. Beeps are 1 kHz at whole seconds,
+# except in camera B: its beeps come SHIFT s late and its clock runs DRIFT fast. The green screen has a red box.
+W, H, CAM, SHIFT, DRIFT = 640, 360, 20, 0.75, 0.003
+GREEN = f"color=c=0x00b140:s={W}x{H}:r=25:d=4,drawbox=x=40:y=210:w=120:h=90:color=red:t=fill,{marks(W, H)}"
+KEYED = GREEN + ",format=rgba,colorkey=0x00b140:0.2:0.1"
+clips |= {
+    "golden/bars.mp4": lavfi(f"smptebars=s={W}x{H}:r=25:d=4,{marks(W, H)}") + beep(1000, seconds=4) + x264(2) + AAC,
+    "golden/cam_a.mp4": lavfi(f"testsrc2=s={W}x{H}:r=25:d={CAM},{marks(W, H)}") + beep(1000, seconds=CAM) + x264(2) + AAC,
+    "golden/cam_b.mp4": lavfi(f"testsrc2=s={W}x{H}:r=25:d={CAM},{marks(W, H)}") + lavfi(
+        f"aevalsrc='0.5*sin(2*PI*1000*t)*gte(t,{SHIFT})*lt(mod((t-{SHIFT})/(1+{DRIFT}),1),0.1)':s=48000:c=stereo:d={CAM}")
+    + x264(2) + AAC,
+    "golden/green.mp4": lavfi(GREEN) + x264(2),
+    # The GIF encoder drops alpha, so the palette keeps one entry for transparency. No dither: it would blur the barcode.
+    "golden/transparent.gif": lavfi(KEYED) + ["-filter_complex", "[0:v]split[a][b];[a]palettegen=reserve_transparent=1[p];"
+                                              "[b][p]paletteuse=alpha_threshold=128:dither=none"],
+    "golden/transparent.apng": lavfi(KEYED) + ["-c:v", "apng", "-f", "apng"],
+}
 
 
 if args.check:
@@ -362,6 +382,69 @@ def draw(item):
     return done
 
 
+def raw(path, *opts):
+    """What FFmpeg decodes from a finished clip: the raw bytes of the stream that opts choose."""
+    r = subprocess.run([args.ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path), *opts, "-"],
+                       capture_output=True)
+    if r.returncode:
+        raise RuntimeError(f"{path.name}: {r.stderr.decode(errors='replace')[-300:]}")
+    return r.stdout
+
+
+def numbers(data, w, h, bpp):
+    """The frame number that the barcode of each frame shows (white = 1, lowest bit on the left)."""
+    bar, size = w // 16, w * h * bpp
+    return [sum((data[f * size + ((h - 10) * w + (k + 2) * bar + bar // 2) * bpp] > 128) << k for k in range(12))
+            for f in range(len(data) // size)]
+
+
+def beeps(path):
+    """When each 1 kHz beep starts, in seconds, to 1 ms."""
+    samples = array("h", raw(path, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le"))
+    loud = [max(map(abs, samples[i:i + 8])) > 8000 for i in range(0, len(samples) - 7, 8)]
+    return [i / 1000 for i, on in enumerate(loud) if on and (i == 0 or not loud[i - 1])]
+
+
+def fit(xs, ys):
+    """The line through the points by least squares: its intercept and slope."""
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+    return my - slope * mx, slope
+
+
+def selfcheck():
+    """Reads the golden clips back and compares them with what was asked. Returns the exit code."""
+    bad = []
+    for name, seconds in (("bars.mp4", 4), ("cam_a.mp4", CAM), ("cam_b.mp4", CAM), ("green.mp4", 4)):
+        got = numbers(raw(OUT / "golden" / name, "-f", "rawvideo", "-pix_fmt", "gray"), W, H, 1)
+        if got != list(range(seconds * 25)):
+            bad.append(f"{name}: frame numbers are not 0 to {seconds * 25 - 1}, in order")
+    bars, a, b = (beeps(OUT / "golden" / name) for name in ("bars.mp4", "cam_a.mp4", "cam_b.mp4"))
+    if len(bars) != 4 or any(abs(t - k) > 0.01 for k, t in enumerate(bars)):
+        bad.append(f"bars.mp4: beeps not at 0 to 3 s, found {bars}")
+    if len(a) != CAM or any(abs(t - k) > 0.01 for k, t in enumerate(a)):
+        bad.append(f"cam_a.mp4: beeps not at whole seconds, found {len(a)}")
+    if len(b) != CAM or any(abs(t - SHIFT - k * (1 + DRIFT)) > 0.01 for k, t in enumerate(b)):
+        bad.append(f"cam_b.mp4: beeps not at the shifted, drifted times, found {len(b)}")
+    shift, slope = fit(a, b) if len(a) == len(b) else (0, 1)
+    if abs(shift - SHIFT) > 0.005:
+        bad.append(f"shift is {shift:.4f} s, asked {SHIFT} s")
+    if abs(slope - 1 - DRIFT) > 0.0002:
+        bad.append(f"drift is {slope - 1:.5f}, asked {DRIFT}")
+    for name in ("transparent.gif", "transparent.apng"):
+        data = raw(OUT / "golden" / name, "-f", "rawvideo", "-pix_fmt", "rgba")
+        size, n = W * H * 4, len(data) // (W * H * 4)
+        if numbers(data, W, H, 4) != list(range(n)) or n != 100:
+            bad.append(f"{name}: frame numbers are not 0 to 99, in order")
+        alpha = lambda f, x, y: data[f * size + (y * W + x) * 4 + 3]
+        if any(alpha(f, 5, 5) != 0 or alpha(f, 100, 255) != 255 for f in range(n)):
+            bad.append(f"{name}: green is not transparent, or the red box is not solid")
+    print("\n".join([*bad, f"golden clips: {len(bad)} problems"]))
+    return 1 if bad else 0
+
+
+if args.selfcheck:
+    sys.exit(selfcheck())
 ok = True
 for name, data in texts.items():
     (OUT / name).write_bytes(data)

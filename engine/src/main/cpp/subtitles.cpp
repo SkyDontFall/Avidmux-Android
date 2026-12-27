@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include <unordered_map>
 
 #include "fd_io.h"
 #include "output.h"
@@ -177,6 +178,7 @@ int64_t toMilli(int64_t nanoseconds) { return av_rescale_q(nanoseconds, NANO, MI
 /** What is left of the cues after the cuts. */
 std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
     std::vector<Shown> all;
+    std::unordered_map<const Cue*, size_t> latest;  // where each cue was last put in `all`
     for (auto& part : layout.parts) {
         const Source& s = *part.segment.source;
         const TextTrack* text = nullptr;
@@ -206,9 +208,13 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
             const Shown one{toMilli(part.out + from), toMilli(part.out + until), &cue, text};
             if (until <= from || one.end <= one.start) continue;
             // Text that goes on across a cut is still one.
-            const auto before = std::find_if(all.begin(), all.end(), [&](const Shown& a) { return a.cue == &cue && std::abs(a.end - one.start) <= 1; });
-            if (before != all.end()) before->end = one.end;
-            else all.push_back(one);
+            const auto before = latest.find(&cue);
+            if (before != latest.end() && std::abs(all[before->second].end - one.start) <= 1) {
+                all[before->second].end = one.end;
+            } else {
+                latest[&cue] = all.size();
+                all.push_back(one);
+            }
         }
     }
     std::stable_sort(all.begin(), all.end(), [](const Shown& a, const Shown& b) { return a.start < b.start; });

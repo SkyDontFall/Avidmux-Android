@@ -1,8 +1,11 @@
 # Phase check, full version
 
-**Backup. Do not use or follow this file unless the user asks for it.** The check in use is [phase-check.md](phase-check.md).
+**Archived on 27 December 2026. Not in use.** The user decided that phases no longer end with this check. Do not follow this file unless the
+user asks for it. The paths in the text to paste are those from before the move.
 
-The last step of every phase in [ROADMAP.md](../ROADMAP.md). Paste the text below into Claude Code when the
+This was the backup of the shorter check, [phase-check.md](phase-check.md).
+
+The last step of every phase in [ROADMAP.md](../../ROADMAP.md). Paste the text below into Claude Code when the
 phase is built. It plans the tests, runs those on the desktop, asks for the phone when they pass, and tests and fixes until
 the phase does what `BUILD_PROMPT.md` and `ROADMAP.md` ask for. Only then does it mark the phase as done.
 
@@ -101,7 +104,7 @@ An old input can hide a new bug. Before the tests of each loop:
 - Run `run.sh library`. It builds only what changed.
 - The phone's FFmpeg must be the one that `engine/ffmpeg/build.sh` makes from its present text and patches. The script writes its own
   checksum, those of the patches and those of the libraries into `BUILD_INFO.txt`, and `phone_tests.py` compares them first, also
-  without a phone. It stops if one differs. Then run `engine/ffmpeg/build.sh`, as [engine/ffmpeg/README.md](../engine/ffmpeg/README.md) says.
+  without a phone. It stops if one differs. Then run `engine/ffmpeg/build.sh`, as [engine/ffmpeg/README.md](../../engine/ffmpeg/README.md) says.
 - Run `testclips/push.sh`. It copies only clips that changed. `phone_tests.py` checks the clips on the desktop as above, and compares the
   hashes of those on the phone with them. It stops if one differs.
 - The app and both test apps must come from the commit that is tested. `phone_tests.py` builds and installs them itself, so commit

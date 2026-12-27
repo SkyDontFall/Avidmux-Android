@@ -1,6 +1,6 @@
 # Design decisions
 
-Written by the [design check](design-check.md).
+Written by the [design check](archive/design-check.md).
 
 ## 1. State
 
@@ -11,7 +11,7 @@ Written by the [design check](design-check.md).
 - **Start of the improvement:** `a3d5cd9`
 - **Improvement:** complete on 25 December 2026. The user was asked about every proposed change and every open question. 45 and 57 were chosen and are done. 20 and 31 were measured on two phones and stay as they are.
 - **Last commit that changed code:** `3a25acd`. All tests that need no phone passed on it, see part 5.
-- **Phone results from before this commit no longer count,** as Kotlin code in the app changed. [phase-4-checks.md](phase-4-checks.md) says so too, and all phone tests ran again on later commits. Since 26 December 2026, the phase check runs only the tests that a change can affect ([What to test](phase-check.md#what-to-test)).
+- **Phone results from before this commit no longer count,** as Kotlin code in the app changed. [phase-4-checks.md](archive/phase-4-checks.md) says so too, and all phone tests ran again on later commits. From 26 December 2026 until it was archived a day later, the phase check ran only the tests that a change can affect ([What to test](archive/phase-check.md#what-to-test)).
 
 The review has 60 decisions: 58 `keep`, 2 `change`, 0 `measure first`, 0 `removed`.
 Of the 42 decisions of Phase 3, none is gone. Those whose text says more or something else now are 2, 3, 4, 6, 7, 8, 11, 13, 17 to 20, 24, 26, 28 to 31, 33, 35, 38 and 40 to 42.
@@ -244,7 +244,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 - **Strongest alternative:** The phone's decoder as the default. Gain: less battery for everybody. Cost: `ROADMAP.md` wants software as the default, results would depend on the phone, and on the test phone H.264 and VP9 take longer.
 - **Verdict:** `keep`
 - **What happened:** Nothing changed.
-- **Evidence:** `docs/phase-4-checks.md`, Part D: 44 to 78 % less energy on two phones. `HardwareDecodingTest` compared 65 clips on one phone and 71 on the other: every sample was the same.
+- **Evidence:** `docs/archive/phase-4-checks.md`, Part D: 44 to 78 % less energy on two phones. `HardwareDecodingTest` compared 65 clips on one phone and 71 on the other: every sample was the same.
 
 ### 19. The phone's encoder is the automatic choice for re-encoding, and only it gets a constant bitrate of 1.3 times the source
 
@@ -575,7 +575,7 @@ All runs:
 - **Strongest alternative:** Test on a phone only. Gain: no `#ifndef __ANDROID__` in the engine. Cost: each test needs the phone, which is often not connected.
 - **Verdict:** `keep`
 - **What happened:** Nothing changed.
-- **Evidence:** Bugs 1, 10, 23 and 25 have desktop tests. In `decoder_test`, FFmpeg's decoder lays out its pictures as phones do, so every way from the decoder to the encoder is tested without a phone. What differs from the phone is written in `docs/design-check.md`.
+- **Evidence:** Bugs 1, 10, 23 and 25 have desktop tests. In `decoder_test`, FFmpeg's decoder lays out its pictures as phones do, so every way from the decoder to the encoder is tested without a phone. What differs from the phone is written in `docs/archive/design-check.md`.
 
 ### 41. A script runs the phone tests and proves which tests ran on which build
 
@@ -678,7 +678,7 @@ All runs:
 - **Strongest alternative:** One layout for all pictures. Gain: one way instead of several. Cost: see the evidence.
 - **Verdict:** `keep`
 - **What happened:** Nothing changed.
-- **Evidence:** `docs/phase-4-checks.md`, Part D: HEVC in 4K needed 0.065 J per frame before and 0.038 J after, with 10 bits 0.137 and 0.051 J. These are means of two long runs in alternating order, not 7 short ones, as the rule for battery asks. `decoder_test` checks every way with 115 videos.
+- **Evidence:** `docs/archive/phase-4-checks.md`, Part D: HEVC in 4K needed 0.065 J per frame before and 0.038 J after, with 10 bits 0.137 and 0.051 J. These are means of two long runs in alternating order, not 7 short ones, as the rule for battery asks. `decoder_test` checks every way with 115 videos.
 
 ### 52. The engine writes GIF and WebP files and tells their size beforehand from a few frames
 

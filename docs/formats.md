@@ -46,7 +46,7 @@ well is only a note, because the app opens files with its own engine.
 `testclips/make.py` downloads them and checks what it got. They have no barcode: `sample_test` compares each frame with what plain FFmpeg
 decodes from start to end. The transparency of VP6 is not kept.
 
-What each check found is in [phase-4-checks.md](phase-4-checks.md).
+What each check found is in [phase-4-checks.md](archive/phase-4-checks.md).
 
 ### Audio codecs by container
 
@@ -68,7 +68,7 @@ What each check found is in [phase-4-checks.md](phase-4-checks.md).
 | WMA Pro | no | yes (c) | no | no | no | yes (c) | no | no |
 | Speex, Nellymoser, Flash ADPCM | no | no | no | no | yes | no | no | no |
 
-Audio files without a video: MP3, AAC, M4A, FLAC, WAV, OGG with Opus or Vorbis, AC3, E-AC3 and MKA, all **yes** ([Phase 3](phase-3-checks.md)).
+Audio files without a video: MP3, AAC, M4A, FLAC, WAV, OGG with Opus or Vorbis, AC3, E-AC3 and MKA, all **yes** ([Phase 3](archive/phase-3-checks.md)).
 
 ### Image sequences
 
@@ -150,7 +150,7 @@ MPG files are therefore only for copies of MPEG-1 and MPEG-2 video. The app cann
 (g) With more bits or channels Android does not find it. The app writes 16 bits, or AAC for more channels, and says why.
 
 "copied" means that sound which is already like that can stay as it is, but is not offered to convert to. FLV files hold one audio track. Many phones have no AC3
-decoder, for which the app warns. More details are in [phase-3-checks.md](phase-3-checks.md).
+decoder, for which the app warns. More details are in [phase-3-checks.md](archive/phase-3-checks.md).
 
 ### Subtitles, chapters and what a file says about itself
 

@@ -26,7 +26,7 @@ It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.26
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.5.0 (Phases 1 to 5) is built and tested on one phone with Android 16. The last check of Phase 5 is still open. [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.5.0 (Phases 1 to 5) is built and tested on one phone with Android 16. [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -120,13 +120,13 @@ The app's phone tests use a copy of the app, `app.reelseam.check`, which `-Pchec
 `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
 `HardwareDecodingTest` compares the phone's decoder with software for each kind of clip that the phone has a chip for, and prints which those are.
 
-These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. A phase check runs only the tests that the phase can affect: follow "What to test", "Test inputs" and "What counts as a pass" in [docs/phase-check.md](docs/phase-check.md). `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
+These commands alone do not prove that a phase works, as they can run with old clips, an old library or an old app. "Test inputs" and "What counts as a pass" in the archived [phase check](docs/archive/phase-check.md) say how to avoid that. `smart_test` on the desktop is part of the same experiment as `SmartCutTest`.
 
 Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips or the engine library are missing. With it they fail, also if one is older than its source.
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.reelseam`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-5-checks.md](docs/phase-5-checks.md), [docs/phase-4-checks.md](docs/phase-4-checks.md), [docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
+[docs/phase-5-checks.md](docs/phase-5-checks.md), [docs/archive/phase-4-checks.md](docs/archive/phase-4-checks.md), [docs/archive/phase-3-checks.md](docs/archive/phase-3-checks.md) and [docs/archive/phase-2-checks.md](docs/archive/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

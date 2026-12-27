@@ -1,6 +1,9 @@
 # Phase check
 
-The last step of every phase in [ROADMAP.md](../ROADMAP.md), from Phase 4 on. Paste the text below into Claude Code when the
+**Archived on 27 December 2026. Not in use.** The user decided that phases no longer end with this check. Do not follow this file unless the
+user asks for it. The paths in the text to paste are those from before the move.
+
+The last step of every phase in [ROADMAP.md](../../ROADMAP.md), from Phase 4 on. Paste the text below into Claude Code when the
 phase is built. It finds what the phase changed, in code and on the screen, and tests that and what it can affect. It does not test
 everything again. It fixes what it finds, until every check that is due has passed. Only then does it mark the phase as done.
 
@@ -151,8 +154,8 @@ An old input can hide a new bug. Before the tests of each loop, do what the test
 - For the tests of `app/`, run `engine/src/hostTest/run.sh library`. It builds only what changed.
 - For phone tests, the phone's FFmpeg must be the one that `engine/ffmpeg/build.sh` makes from its present text and patches. The script writes its own
   checksum, those of the patches and those of the libraries into `BUILD_INFO.txt`, and `phone_tests.py` compares them first, also
-  without a phone. If one differs, it stops: run `engine/ffmpeg/build.sh`, as [engine/ffmpeg/README.md](../engine/ffmpeg/README.md) says.
-- Before you use the phone, obey "The test phone" in [AGENTS.md](../AGENTS.md), also to back up and restore the user's data.
+  without a phone. If one differs, it stops: run `engine/ffmpeg/build.sh`, as [engine/ffmpeg/README.md](../../engine/ffmpeg/README.md) says.
+- Before you use the phone, obey "The test phone" in [AGENTS.md](../../AGENTS.md), also to back up and restore the user's data.
 - For phone tests, run `testclips/push.sh`. It copies only clips that changed. `phone_tests.py` checks the clips on the desktop as above, and compares the
   hashes of those on the phone with them. It stops if one differs.
 - The app and both test apps must come from the commit that is tested. `phone_tests.py` builds and installs them itself, so commit
@@ -199,7 +202,7 @@ script or write the test in the usual form.
   due, or if the user asks for it.
 - **`shipping_tests.py`** has no choice of parts. It must end with `ALL PASSED`.
 - **Experiments** are only the tests that `README.md` calls so: `SmartCutTest` and `smart_test`. They are never due and prevent nothing, also
-  when they were changed. If you run one, use its command in [smart-cut.md](smart-cut.md), and record the result in a row of its own.
+  when they were changed. If you run one, use its command in [smart-cut.md](../smart-cut.md), and record the result in a row of its own.
 
 ## Manual checks
 

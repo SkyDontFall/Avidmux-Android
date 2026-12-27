@@ -1,6 +1,9 @@
 # Design check
 
-The step before the [phase check](phase-check.md) in every phase of [ROADMAP.md](../ROADMAP.md). The phase check
+**Archived on 27 December 2026. Not in use.** The user decided that phases no longer end with this check. Do not follow this file unless the
+user asks for it. The paths in the text to paste are those from before the move.
+
+The step before the [phase check](phase-check.md) in every phase of [ROADMAP.md](../../ROADMAP.md). The phase check
 asks "does it work?". This one asks "why was it done this way, and is there a better way?". It comes first because it
 can change code, which the phase check then tests. "Keep it as it is" is a good answer if the reason holds.
 

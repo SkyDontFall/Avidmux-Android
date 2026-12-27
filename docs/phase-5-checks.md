@@ -202,6 +202,25 @@ are still open.
 passed. Engine: 72 of 72 (the 5 `SmartCutTest` experiments are left out). App: 27 of 27. 481 clips, 0 problems. This includes Parts F
 and G and the silent FLAC clip.
 
+## Checks on the screen, 28 December 2026
+
+On the third test phone (Android 16), large font (1.45), with `adb` and screenshots, on `3888926` (the first rows on `227a701`,
+before bug 36 was repaired). Clip: `encoders/moving.mp4`.
+
+| What | Result |
+|---|---|
+| Crop by hand: drag a corner | The crop follows, and "Show before" appears |
+| "Show before" and back | The frame without and with its effects |
+| Stabilize: "Examine and stabilize" | Done, with its message |
+| Hide an area, then "Follow from here" | Followed to the end of the part |
+| Effects panel with large text | Words broken and buttons cut off: bug 36, repaired and looked at again |
+| Landscape, with the panel open | Picture and panel side by side, the edit kept |
+| Playing with a hidden area | Plays, and says that it does not show hidden areas |
+| Export with the followed area | 1920×1080, 360 frames, AAC sound, the blur moves with the object |
+
+Not looked at on the screen: color sliders, LUT, sharpen, denoise, text, subtitles, pictures on top, drawings, speed,
+direction, zoom, fades, sound filters, copying effects, HDR on an HDR screen, the phone's decoder with `PHONES`.
+
 ## Bug 35, repaired
 
 (P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,

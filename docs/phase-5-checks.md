@@ -1,6 +1,6 @@
 # Checks of Phase 5
 
-The requirements are those of the Phase 5 brief, [BUILD_PROMPT.md](../BUILD_PROMPT.md). Tests marked (P) need a real phone, the others run on the
+The requirements are those of the Phase 5 brief (`git show 9dd2431:BUILD_PROMPT.md`). Tests marked (P) need a real phone, the others run on the
 desktop. **Status: in work.** This file is completed in milestone 14.
 
 ## A3. How playing shows the effects

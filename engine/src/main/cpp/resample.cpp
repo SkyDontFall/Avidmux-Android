@@ -11,6 +11,17 @@ static double cubic(double x) {
     return x < 2 ? ((a * x - 5 * a) * x + 8 * a) * x - 4 * a : 0;
 }
 
+Axis colorAxis(const Axis& a, bool half, double place) {
+    const int step = half ? 2 : 1;
+    Axis c = a;
+    c.count = a.count / 2;
+    c.scale = a.scale * 2 / step;
+    c.shift = (a.scale * (place + 0.5) + a.shift - 0.5 - (half ? place : 0)) / step + 0.5 - 0.5 * c.scale;
+    c.low = a.low / step;
+    c.high = std::max(c.low + 1, (a.high + step - 1) / step);
+    return c;
+}
+
 void Weights::prepare(const Axis& axis) {
     if (axis == axis_ && taps_) return;
     axis_ = axis;

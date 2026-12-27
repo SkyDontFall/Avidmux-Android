@@ -14,7 +14,14 @@ class Timeline private constructor(val segments: List<Segment>, private val over
     private val firstPlaces = segments.runningFold(0) { at, s -> at + s.count }.toIntArray()
 
     /** The times of the frames of the transition after each segment. */
-    private val mixed = segments.indices.map { i -> overlapUs(i + 1).let { if (it == 0L) NO_TIMES else transitionTimes(segments[i], segments[i + 1], it) } }
+    private val mixed = segments.indices.map { i -> overlapUs(i + 1).let { if (it == 0L) NO_TIMES else seen(i + 1, it, transitionTimes(segments[i], segments[i + 1], it)) } }
+
+    /** Of the times of a transition to this segment, those that [part] does not leave out. */
+    private fun seen(segment: Int, lengthUs: Long, times: LongArray): LongArray {
+        if (segments.first().skipUs == 0L && segments.last().dropUs == 0L) return times
+        val begin = firstTimes[segment]
+        return times.filterIndexed { n, it -> begin + (times.getOrNull(n + 1) ?: lengthUs) > NEAR_US / 2 && begin + it < firstTimes.last() - NEAR_US / 2 }.toLongArray()
+    }
 
     /** The frames of each segment that are seen alone, counted in the segment. */
     private val alone = segments.indices.map { i ->
@@ -23,7 +30,10 @@ class Timeline private constructor(val segments: List<Segment>, private val over
         val to = s.durationUs - overlapUs(i + 1)
         val first = if (from == 0L) 0 else s.indexAt(from).let { if (s.beginUs(it + 1) - from < NEAR_US) it + 1 else it }
         val last = if (to == s.durationUs) s.count - 1 else s.indexAt(to).let { if (to - s.beginUs(it) < NEAR_US) it - 1 else it }
-        first..last
+        // The same for what is seen alone.
+        val firstSeen = if (i > 0 || s.skipUs == 0L) first else (first..last).firstOrNull { minOf(s.beginUs(it + 1), to) - s.skipUs > NEAR_US / 2 } ?: (last + 1)
+        val lastSeen = if (i < segments.lastIndex || s.dropUs == 0L) last else (last downTo first).firstOrNull { firstTimes[i] + maxOf(s.beginUs(it), from) < firstTimes.last() - NEAR_US / 2 } ?: (first - 1)
+        firstSeen..lastSeen
     }
     private val firstFrames = segments.indices.runningFold(0) { at, i -> at + alone[i].count() + mixed[i].size }.toIntArray()
 
@@ -64,6 +74,13 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 
     /** Which frame of this segment is seen at this time of the transition after it. */
     private fun indexIn(segment: Int, timeUs: Long): Int = segments[segment].run { indexAt(durationUs - overlapUs(segment + 1) + timeUs + ROUNDING_US) }
+
+    /**
+     * What the native side has to know about the frames of a segment: the first and last one seen alone, then for each frame of the transition to
+     * it the time in nanoseconds since that began, the number in the segment before and the number in this one.
+     */
+    internal fun nativeFrames(segment: Int): Pair<IntRange, List<Long>> = alone[segment] to
+        if (segment == 0) emptyList() else mixed[segment - 1].flatMap { listOf(it * 1000, indexIn(segment - 1, it).toLong(), segments[segment].indexAt(it + ROUNDING_US).toLong()) }
 
     // Places
 
@@ -143,8 +160,9 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 
     fun startUs(frame: Int): Long {
         val i = segmentAt(frame)
-        mixedAt(i, frame)?.let { return firstTimes[i + 1] + it }
-        return firstTimes[i] + maxOf(segments[i].beginUs(alone[i].first + frame - firstFrames[i]), overlapUs(i))
+        // The first frame of a part can have begun before it.
+        mixedAt(i, frame)?.let { return (firstTimes[i + 1] + it).coerceAtLeast(0) }
+        return (firstTimes[i] + maxOf(segments[i].beginUs(alone[i].first + frame - firstFrames[i]), overlapUs(i))).coerceAtLeast(0)
     }
     fun endUs(frame: Int): Long = if (frame == lastFrame) durationUs else startUs(frame + 1)
 
@@ -191,6 +209,31 @@ class Timeline private constructor(val segments: List<Segment>, private val over
         return pieces(places).ifEmpty { return emptyList() }.let(::joined)
     }
 
+    /**
+     * These frames as an export has them: the same pictures at the same times. If they begin or end within a transition, both of its segments
+     * are there with all of it, and say how much of their time is left out.
+     */
+    fun part(range: IntRange): List<Segment> {
+        if (range.isEmpty() || transitionCount == 0) return slice(range)
+        val first = segmentAt(range.first)
+        val end = segmentAt(range.last)
+        val last = if (mixedAt(end, range.last) == null) end else end + 1
+        return (first..last).map { i ->
+            val s = segments[i]
+            fun aloneAt(frame: Int) = alone[i].first + frame - firstFrames[i]
+            val from = if (i > first) 0 else if (mixedAt(i, range.first) == null) aloneAt(range.first) else s.indexAt(s.durationUs - overlapUs(i + 1))
+            val to = if (i < last) s.count - 1 else if (last == end) aloneAt(range.last) else s.indexAt(overlapUs(i) - 1)
+            s.only(from, to).copy(
+                transition = s.transition.takeIf { i > first },
+                skipUs = if (i > first) 0 else (startUs(range.first) - firstTimes[i] - s.beginUs(from)).coerceAtLeast(0),
+                dropUs = if (i < last) 0 else (firstTimes[i] + s.beginUs(to + 1) - endUs(range.last)).coerceAtLeast(0),
+            )
+        }
+    }
+
+    /** What is seen of it from number [from] to number [to]. */
+    private fun Segment.only(from: Int, to: Int) = copy(frames = if (motion.reversed) frames.last - to..frames.last - from else frames.first + from..frames.first + to)
+
     /** What is at these places. Each piece with the start of a segment has its transition, whether the one before it is there or not. */
     private fun pieces(places: IntRange): List<Segment> = segments.mapIndexedNotNull { i, s ->
         val from = maxOf(places.first, firstPlaces[i]) - firstPlaces[i]
@@ -198,10 +241,7 @@ class Timeline private constructor(val segments: List<Segment>, private val over
         when {
             from > to -> null
             from == 0 && to == s.count - 1 -> s
-            else -> s.copy(
-                frames = if (s.motion.reversed) s.frames.last - to..s.frames.last - from else s.frames.first + from..s.frames.first + to,
-                transition = s.transition.takeIf { from == 0 },
-            )
+            else -> s.only(from, to).copy(transition = s.transition.takeIf { from == 0 })
         }
     }
 
@@ -237,6 +277,9 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 
         fun of(segments: List<Segment>): Timeline = Timeline(joined(segments))
 
+        /** What an export of these shows, frame by frame. They can be a [part], of which nothing is joined. */
+        fun ofExport(segments: List<Segment>): Timeline = if (segments.overlaps) Timeline(segments) else of(segments)
+
         /**
          * Neighbors that continue each other in the same source with the same effects and motion become one segment, as there is no cut between
          * them. Transitions that no longer fit are left out.
@@ -265,6 +308,9 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 data class SourceFrame(val source: Footage, val frame: Int, val finish: Finish? = null, val mix: Mix? = null) {
     /** Width by height of the picture as it is seen. */
     val aspect: Double get() = finish?.output?.size?.aspect ?: source.info.displayAspect
+
+    /** The same without what the segments do to their pictures. */
+    fun withoutEffects(): SourceFrame = copy(finish = finish?.copy(effects = Effects.NONE), mix = mix?.run { copy(other = other.withoutEffects()) })
 }
 
 fun Footage.whole() = Segment(this, 0..index.lastFrame)

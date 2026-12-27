@@ -12,8 +12,7 @@ public:
     virtual void writeUntil(int64_t time) = 0;
     /** Writes the rest. */
     virtual void finish() = 0;
-    /** Samples that were cut off because the gain was too high. */
-    virtual int64_t clipped() const { return 0; }
+    virtual SoundReport report() const { return {}; }
 };
 
 /** All audio tracks of an output. Both ways to write the picture drive this alongside. */
@@ -23,7 +22,8 @@ public:
     SoundTracks(Output& out, const std::vector<SoundTrack>& tracks, const Layout& layout);
     void writeUntil(int64_t time);
     void finish();
-    int64_t clipped() const;
+    /** Of all tracks together. */
+    SoundReport report() const;
 
 private:
     std::vector<std::unique_ptr<SoundWriter>> writers_;
@@ -44,8 +44,8 @@ bool canHold(Container container, AVCodecID codec);
 /** The kind of file for sound of this codec on its own. */
 Container soundFileFor(AVCodecID codec);
 
-/** Writes a file with this track only. Returns the number of clipped samples. */
-int64_t saveSound(const SoundTrack& track, const Layout& layout, Container container, int outFd, const Progress& progress);
+/** Writes a file with this track only. */
+SoundReport saveSound(const SoundTrack& track, const Layout& layout, Container container, int outFd, const Progress& progress);
 
 /** Hash of each packet of an audio track, without ADTS headers, so copies can be compared. */
 std::vector<int64_t> audioPacketHashes(const std::shared_ptr<const Media>& media, int track);

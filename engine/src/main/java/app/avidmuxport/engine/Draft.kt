@@ -271,7 +271,7 @@ data class Draft(
 
     /** What an export holds: the marked part, or everything if nothing is marked. */
     val exportFrames: IntRange get() = if (markers.isEmpty) timeline.all else markers.frames
-    val exportSegments: List<Segment> get() = timeline.slice(exportFrames)
+    val exportSegments: List<Segment> get() = timeline.part(exportFrames)
     val exportStartUs: Long get() = timeline.startUs(exportFrames.first)
 
     /** The named markers in what an export holds, as chapters. With a [plan], its times count. */

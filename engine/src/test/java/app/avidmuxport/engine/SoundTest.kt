@@ -150,8 +150,8 @@ class SoundTest {
         val gain = 10.0.pow(-6.0 / 20)
         val want = listOf(
             gain, 2.0, 0.5, -3.0, 2.0, 6.0, 4.0,
-            -1e9, 1e9, 0.0, 0.5, -1e9, 1e9, 3.0, 2.75,
-            0.0, 2.0, 1.96, 1.56, 2.0, 3.0, 2.0, 2.4,
+            -1e9, 1e9, 0.0, 0.5, -1.0, -1e9, 1e9, 3.0, 2.75, -1.0,
+            0.0, 2.0, 1.96, 1.56, -1.0, 2.0, 3.0, 2.0, 2.4, -1.0,
         )
         assertEquals(want.size, numbers.size)
         for ((i, w) in want.withIndex()) assertEquals("number $i", w, numbers[i], 1e-9)

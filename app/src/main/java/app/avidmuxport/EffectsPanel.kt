@@ -266,7 +266,7 @@ val FrameRate.label: String get() = plain((pictures * 1000.0 / seconds).roundToI
 val Draft.rateText: String?
     get() {
         val rate = rate ?: return null
-        val now = exportSegments.sumOf { it.frames.count() }
+        val now = exportFrames.count()
         val then = (exportSegments.lengthUs / 1e6 * rate.pictures / rate.seconds).roundToInt()
         return when {
             then > now -> "About ${then - now} of $then frames are repeated."

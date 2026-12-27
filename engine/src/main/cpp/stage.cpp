@@ -22,6 +22,17 @@ extern "C" {
 #include <libavutil/imgutils.h>
 }
 
+std::pair<double, double> storedColorPlace(const AVFrame* f) {
+    switch (f->chroma_location) {
+        case AVCHROMA_LOC_CENTER: return {0.5, 0.5};
+        case AVCHROMA_LOC_TOPLEFT: return {0, 0};
+        case AVCHROMA_LOC_TOP: return {0.5, 0};
+        case AVCHROMA_LOC_BOTTOMLEFT: return {0, 1};
+        case AVCHROMA_LOC_BOTTOM: return {0.5, 1};
+        default: return {0, 0.5};
+    }
+}
+
 namespace {
 
 /** The same picture without a copy, and without what the decoder says about it, such as captions or the kind of frame it was. */
@@ -54,18 +65,6 @@ bool isPlanes(const AVPixFmtDescriptor* d, int bits) {
     if (d->log2_chroma_w > 1 || d->log2_chroma_h > 1) return false;
     for (int p = 0; p < 3; p++) if (d->comp[p].plane != p || d->comp[p].depth != bits || d->comp[p].shift || d->comp[p].step != (bits > 8 ? 2 : 1)) return false;
     return true;
-}
-
-/** Where the color samples lie among those of brightness, across and down: 0 at the first of a pair, 1 at the second. */
-std::pair<double, double> storedColorPlace(const AVFrame* f) {
-    switch (f->chroma_location) {
-        case AVCHROMA_LOC_CENTER: return {0.5, 0.5};
-        case AVCHROMA_LOC_TOPLEFT: return {0, 0};
-        case AVCHROMA_LOC_TOP: return {0.5, 0};
-        case AVCHROMA_LOC_BOTTOMLEFT: return {0, 1};
-        case AVCHROMA_LOC_BOTTOM: return {0.5, 1};
-        default: return {0, 0.5};
-    }
 }
 
 /** How a stored picture becomes an upright one: sample (x, y) comes from (x0 + x·ax + y·bx, y0 + x·ay + y·by). */
@@ -524,21 +523,6 @@ Stage::Place Stage::placeOf(int width, int height, Effects::Fill fill, Size size
     p.across.high = std::clamp(int(std::ceil((c.left + c.width) * pw)), p.across.low + 1, width);
     p.down.high = std::clamp(int(std::ceil((c.top + c.height) * ph)), p.down.low + 1, height);
     return p;
-}
-
-/**
- * The same axis for color samples. half says whether the source has one for each two of brightness, as the output does, and
- * place where they lie in the source and in the output.
- */
-static Axis colorAxis(const Axis& a, bool half, double place) {
-    const int step = half ? 2 : 1;
-    Axis c = a;
-    c.count = a.count / 2;
-    c.scale = a.scale * 2 / step;
-    c.shift = (a.scale * (place + 0.5) + a.shift - 0.5 - (half ? place : 0)) / step + 0.5 - 0.5 * c.scale;
-    c.low = a.low / step;
-    c.high = std::max(c.low + 1, (a.high + step - 1) / step);
-    return c;
 }
 
 /** Where the colors of an upright picture lie. Turning moves them as well. */

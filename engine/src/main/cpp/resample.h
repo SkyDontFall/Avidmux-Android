@@ -18,6 +18,12 @@ struct Axis {
     bool exact() const { return scale == 1 && shift == std::floor(shift); }
 };
 
+/**
+ * The axis for color samples that belongs to one for brightness. half says whether the source has one for each two of brightness, as the output does, and
+ * place where they lie in the source and in the output.
+ */
+Axis colorAxis(const Axis& a, bool half, double place);
+
 /** The weights of the source's samples for each sample of a line, bicubic. A smaller picture takes all samples into account. */
 class Weights {
 public:

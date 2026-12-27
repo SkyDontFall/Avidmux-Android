@@ -6,6 +6,19 @@
 #include "motion.h"
 #include "source.h"
 
+/** How a segment follows the one before it: for this long, the end of that one and the start of this one are seen and heard together. */
+struct Transition {
+    enum class Kind { Crossfade, Wipe, Slide, Zoom };  // as in Kotlin
+    /** When a frame of the transition begins, in nanoseconds since its start, and what it shows, as numbers in the two segments. */
+    struct Frame {
+        int64_t time;
+        int before, after;
+    };
+    Kind kind = Kind::Crossfade;
+    int64_t length = 0;  // nanoseconds; 0 is a cut
+    std::vector<Frame> frames = {};
+};
+
 /**
  * Frames first..last of a source, inclusive, in display order. This is the one place that turns times of the source into
  * times of the result.
@@ -15,6 +28,11 @@ struct Segment {
     int first, last;
     Effects effects = {};  // count only where frames are decoded for an output with a size of its own
     Motion motion = {};
+    Transition transition = {};
+    /** The first and last frame that are seen alone, as numbers in the segment. Without a transition, those are all. */
+    int aloneFirst = 0, aloneLast = INT_MAX;
+    /** How much of the start of the first segment and of the end of the last one is left out, in nanoseconds: an export can begin or end in a transition. */
+    int64_t skip = 0, drop = 0;
 
     int count() const { return last - first + 1; }
     /** The number in the source of the frame that is seen as number k. */
@@ -97,16 +115,34 @@ struct SoundTrack {
     int tempo = 100;  // of an added file, in percent; its pitch stays
     /** Points of the volume curve: seconds since the start of the export, and dB. Straight in dB between them. After the gain. */
     std::vector<std::pair<double, double>> curve;
-    /** A fade: in seconds since the start of the export, silent at zero and as it is at full, straight in between. Only inside of the zone. */
+    /**
+     * A fade: in seconds since the start of the export, silent at zero and as it is at full, straight in between. Only inside of the zone, or
+     * only of the sound of one segment, where a transition mixes it with another one.
+     */
     struct Ramp {
         double zoneStart, zoneEnd, zero, full;
+        int segment = -1;
     };
     std::vector<Ramp> ramps;
     int64_t bitrate = 0;
     int bits = 16;
+    /** If there are any, they are what is heard, mixed with the rate and channels above, and only language, codec, bitrate and bits count from here. */
+    std::vector<SoundTrack> parts = {};
 };
 
-/** Where the picture goes. All times are in nanoseconds. */
+/** What became of sound that was too loud: how many samples were cut off, and the lowest number that a mix was multiplied with. */
+struct SoundReport {
+    int64_t clipped = 0;
+    double lowest = 1;
+};
+
+/**
+ * When each segment begins, and at last when the result ends, in units of this base. The first one begins before 0 if some of it is left out,
+ * and the last one can end after the result.
+ */
+std::vector<int64_t> beginsOf(const std::vector<Segment>& segments, AVRational base);
+
+/** Where the picture goes. All times are in nanoseconds. In a transition, a part begins before the last one ends. */
 struct Layout {
     struct Part {
         Segment segment;

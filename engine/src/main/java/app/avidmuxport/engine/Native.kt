@@ -31,7 +31,8 @@ internal object Native {
     external fun closeDecoder(decoder: Long)
     /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main] after this [Conversion]. With no size, the frames as they are. */
     external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int, conversion: Int)
-    external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
+    /** In a transition, [other] is a second decoder for [otherFrame], and [kind] and [share] say how both are mixed. Otherwise it is 0. */
+    external fun renderFrame(decoder: Long, frame: Int, other: Long, otherFrame: Int, kind: Int, share: Double, bitmap: Bitmap)
     /** Why this file cannot be used as a LUT, or empty. */
     external fun lutProblem(path: String): String
     /** Width and height of a picture file, upright; throws if it cannot be used. */
@@ -48,7 +49,8 @@ internal object Native {
     external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
 
-    external fun grabFrame(decoder: Long, frame: Int, fd: Int)
+    /** The first ones are those of [renderFrame]. */
+    external fun grabFrame(decoder: Long, frame: Int, other: Long, otherFrame: Int, kind: Int, share: Double, fd: Int)
 
     external fun joinProblem(first: Long, other: Long): String
     external fun needsSetsInStream(first: Long, other: Long): Boolean
@@ -64,7 +66,7 @@ internal object Native {
     external fun phoneDecoderDifference(sources: LongArray, ranges: LongArray, progress: Progress?): String
     external fun breakPhoneDecoder(failAt: Int, changeAt: Int)
 
-    // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
+    // Audio tracks are described by the arrays of Flat; start is in nanoseconds. What writes files returns the number of clipped samples and the lowest gain of a mix.
     external fun copyProblems(
         sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, exact: Boolean,
@@ -84,18 +86,18 @@ internal object Native {
         sources: LongArray, ranges: LongArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
         subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
-    ): Long
+    ): DoubleArray
     /** [notes] is an empty folder that two passes may write to. */
     external fun exportReencode(
         main: Long, sources: LongArray, ranges: LongArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
         subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, effects: Array<String>, notes: String,
         fd: Int, progress: Progress?,
-    ): Long
+    ): DoubleArray
     external fun saveSound(
         sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
-    ): Long
+    ): DoubleArray
     /** For [ranges], see [nativeRanges]. The size of the finished pictures is 0 without effects. With [sdr], an HDR main video gets normal colors. */
     external fun writeAnimation(
         sources: LongArray, ranges: LongArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, sdr: Boolean, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,

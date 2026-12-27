@@ -134,8 +134,24 @@ class TransitionTest {
     fun soundAndLengthCountTransitions() {
         assertEquals(two.timeline.durationUs, two.timeline.segments.lengthUs)
         val track = SoundTrack(SoundFrom.Videos(0), fadeOutMs = 1000)
-        assertEquals("the fade ends with the edit", listOf(3.6, 2.6), track.nativeNumbers(two.timeline.segments, 0).takeLast(2))
+        assertEquals("the fade ends with the edit", listOf(3.6, 2.6, -1.0), track.nativeNumbers(two.timeline.segments, 0).takeLast(3))
         assertTrue(SoundTrack(SoundFrom.Videos(0)).isProcessedIn(two.timeline.segments))
+    }
+
+    @Test
+    fun aFadeOfThePictureStaysInItsOwnSegment() {
+        val faded = two.withEffects(0..49) { Effects(fadeOut = Fade(1_600_000, 2_000_000)) }.timeline.segments
+        assertEquals("only the first one gets quieter", listOf(0.0, 2.0, 2.0, 1.6, 0.0), SoundTrack(SoundFrom.Videos(0)).nativeNumbers(faded, 0).takeLast(5))
+    }
+
+    @Test
+    fun aPartOfATransitionNeedsAnEncoder() {
+        assertEquals(listOf("transitions"), two.mark(45..60).mixes)
+        assertEquals("what the transition hid stays hidden", listOf(b to 30..69), two.mark(50..89).exportSegments.map { it.source to it.frames })
+        assertEquals(emptyList<String>(), two.mark(50..89).mixes)
+        assertEquals(listOf(a to 40..49, b to 20..34), two.mark(45..54).exportSegments.map { it.source to it.frames })
+        assertEquals(listOf(200_000L to 0L, 0L to 0L), two.mark(45..54).exportSegments.map { it.skipUs to it.dropUs })
+        assertEquals(listOf(0L to 0L, 0L to 200_000L), two.mark(30..44).exportSegments.map { it.skipUs to it.dropUs })
     }
 
     @Test
@@ -187,6 +203,59 @@ class TransitionTest {
             }
         }
         assertTrue("$kept", kept > 1000)
+    }
+
+    /** Exports of any frames, also of some from within transitions: they show the same at the same times. */
+    @Test
+    fun aPartShowsWhatTheEditShows() {
+        val random = Random(3)
+        val sources = listOf(a, b, c, slow)
+        var inside = 0
+        repeat(400) {
+            var d = Draft(Timeline.of(List(4) {
+                val s = sources.random(random)
+                val from = random.nextInt(s.index.count)
+                if (random.nextInt(4) == 0) hold(s, from, random.nextLong(100_000, 3_000_000))
+                else Segment(s, from..random.nextInt(from, s.index.count), motion = Motion(Speed(listOf(50, 100, 100, 130, 400).random(random)), reversed = random.nextBoolean()))
+            }))
+            for (i in 1..<d.timeline.segments.size) d.timeline.longestTransitionUs(i)?.let { most ->
+                d = d.withTransition(i, Transition(TransitionKind.entries.random(random), if (random.nextBoolean()) most else random.nextLong(40_000, most + 1)))!!
+            }
+            val t = d.timeline
+            repeat(10) { n ->
+                val from = random.nextInt(t.frameCount)
+                val range = if (n == 0) t.all else from..random.nextInt(from, t.frameCount)
+                val part = t.part(range)
+                val shown = Timeline.ofExport(part)
+                val what = "$t $range"
+                if (n == 0) assertEquals(what, t.segments, part)
+                assertEquals(what, range.count(), shown.frameCount)
+                assertEquals(what, part.lengthUs, shown.durationUs)
+                assertTrue(what, abs(t.endUs(range.last) - t.startUs(range.first) - shown.durationUs) <= NEAR_US)
+                for (f in range) {
+                    val was = t.sourceFrame(f)
+                    val new = shown.sourceFrame(f - range.first)
+                    assertEquals("$what $f", was.copy(mix = null), new.copy(mix = null))
+                    assertEquals("$what $f", was.mix?.run { transition to other }, new.mix?.run { transition to other })
+                    assertEquals("$what $f", was.mix?.share ?: 0.0, new.mix?.share ?: 0.0, 1e-4)
+                    assertTrue("$what $f", abs(t.startUs(f) - t.startUs(range.first) - shown.startUs(f - range.first)) <= NEAR_US)
+                }
+                if (part.first().skipUs > 0 || part.last().dropUs > 0) inside++
+                // The native side goes through the same frames in the same way.
+                val numbers = part.nativeRanges()
+                var at = 0
+                val frames = part.flatMapIndexed { i, s ->
+                    val own = numbers.sliceArray(at..<at + 18)
+                    val mixed = List(own[17].toInt()) { k -> numbers.slice(at + 18 + 3 * k..at + 20 + 3 * k) }
+                    at += 18 + 3 * mixed.size
+                    mixed.map { (_, before, own) -> part[i - 1].run { source to shownAt(before.toInt()) } to s.run { source to shownAt(own.toInt()) } } +
+                        (own[11]..own[12]).map { s.run { source to shownAt(it.toInt()) } to null }
+                }
+                assertEquals(what, numbers.size, at)
+                assertEquals(what, shown.all.map { f -> shown.sourceFrame(f).run { (source to frame) to mix?.other?.run { source to frame } } }, frames)
+            }
+        }
+        assertTrue("$inside", inside > 500)
     }
 
     private fun check(t: Timeline) {

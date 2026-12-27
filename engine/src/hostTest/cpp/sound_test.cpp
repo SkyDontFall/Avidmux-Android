@@ -225,8 +225,8 @@ Result write(const std::vector<Segment>& segments, const std::vector<SoundTrack>
     r.path = TEMP + "/sound_" + std::to_string(getpid()) + "_" + std::to_string(counter++) + (c == Container::Mp4 ? ".mp4" : ".mkv");
     const int fd = openFd(r.path, O_RDWR | O_CREAT | O_TRUNC);
     const auto start = std::llrint(startSeconds * 1e9);
-    r.clipped = copyPicture ? copySegments(segments, tracks, start, c, fd, nullptr)
-                            : reencodeSegments(*segments[0].source, segments, tracks, start, c, fd, nullptr);
+    r.clipped = (copyPicture ? copySegments(segments, tracks, start, c, fd, nullptr)
+                             : reencodeSegments(*segments[0].source, segments, tracks, start, c, fd, nullptr)).clipped;
     close(fd);
     r.video = load(r.path);
     if (!copyPicture) return r;
@@ -1493,7 +1493,85 @@ std::string pitchSeeks() {
     return "after a seek, a second differs by up to " + std::to_string(worst).substr(0, 4) + " dB";
 }
 
+/** In a transition, each sample is the sum of both parts alone, the one getting quieter as evenly as the other gets louder. A seek changes nothing. */
+std::string crossfades() {
+    const auto one = load(CLIPS + "golden/bars.mp4"), two = load(CLIPS + "golden/cam_a.mp4");
+    // 2 s and 3 s with 1 s of both. The pictures do not matter here.
+    const Segment a{one, 0, 49}, b{two, 100, 174};
+    Segment c = b;
+    c.transition = {Transition::Kind::Wipe, SECOND, {}};
+    const SoundTrack t = converted(SoundCodec::Pcm);
+    const auto layout = Layout::of({a, c}, NANO);
+    require(layout.length == 4 * SECOND, "the edit takes " + ms(double(layout.length) / 1e9));
+    SoundStream s1(t, Layout::of({a}, NANO)), s2(t, Layout::of({b}, NANO)), both(t, layout), seeking(t, layout);
+    const Decoded x = readAll(s1), y = readAll(s2), d = readAll(both);
+    double worst = 0, loud = 0;
+    for (int64_t i = 0; i < 4 * 48000; i++) {
+        const double share = std::clamp((double(i) - 48000) / 48000, 0., 1.);
+        const double want = (i < 96000 ? x.ch[0][size_t(i)] * (1 - share) : 0) + (i >= 48000 ? y.ch[0][size_t(i - 48000)] * share : 0);
+        worst = std::max(worst, std::abs(d.ch[0][size_t(i)] - want));
+        if (i > 48000 && i < 96000) loud = std::max(loud, std::abs(want));
+    }
+    require(loud > 0.1, "there is nothing to hear in the transition");
+    require(worst < 1e-4, "a sample is off by " + std::to_string(worst));
+    double jump = 0;
+    for (const int64_t from : {30000, 47999, 60000, 95000, 100000}) {
+        const Decoded part = readAll(seeking, from, 20000);
+        for (size_t i = 0; i < 20000; i++) jump = std::max(jump, double(std::abs(part.ch[0][i] - d.ch[0][size_t(from) + i])));
+    }
+    require(jump < 0.01, "after a seek, a sample is off by " + std::to_string(jump));
+    return "off by up to " + std::to_string(worst) + ", after a seek " + std::to_string(jump);
+}
+
+/** Several tracks as one: the plain sum while that is not too loud, and else turned down to -1 dBFS, evenly and the same after a seek. */
+std::string mixes() {
+    const auto s = load(CLIPS + "h264_nobf.mp4");
+    const auto layout = Layout::of({whole(s)}, NANO);
+    constexpr double PI = M_PI;
+    // Loud only from 2 to 3 s.
+    const auto low = wavOf("mix440", 5, [](double t) { return (t > 2 && t < 3 ? 0.9 : 0.2) * sin(2 * PI * 440 * t); });
+    const auto high = wavOf("mix660", 5, [](double t) { return (t > 2 && t < 3 ? 0.8 : 0.3) * sin(2 * PI * 660 * t); });
+    SoundTrack one = converted(SoundCodec::Pcm), two = one, mix = one;
+    one.file = low, two.file = high;
+    mix.parts = {one, two};
+    SoundStream a(one, layout), b(two, layout), both(mix, layout), seeking(mix, layout);
+    const Decoded x = readAll(a), y = readAll(b), d = readAll(both);
+    double sum = 0;
+    for (size_t i = 0; i < 48000 * 3 / 2; i++) sum = std::max(sum, std::abs(double(d.ch[0][i]) - x.ch[0][i] - y.ch[0][i]));
+    require(sum < 1e-6, "a quiet mix is not the sum, off by " + std::to_string(sum));
+    const double loudest = peak(d.ch[0]), lowest = both.report().lowest;
+    require(loudest <= 0.89126 && loudest > 0.85, "the loudest sample is " + std::to_string(loudest));
+    require(both.report().clipped == 0 && lowest > 0.5 && lowest < 0.56, "turned down to " + std::to_string(lowest));
+    // Turned down evenly, both tones keep their proportion and nothing is added between them, as clipping would.
+    const double l = tone(d, 0, 440, 2.2, 2.8), h = tone(d, 0, 660, 2.2, 2.8), wrong = tone(d, 0, 880, 2.2, 2.8) + tone(d, 0, 220, 2.2, 2.8);
+    require(std::abs(l / h - 9. / 8) < 0.01 && wrong < 0.002, "distorted: " + std::to_string(l) + ", " + std::to_string(h) + ", " + std::to_string(wrong));
+    for (const int64_t from : {90000, 96100, 120000, 145000}) {
+        const Decoded part = readAll(seeking, from, 9000);
+        for (size_t i = 0; i < 9000; i++) require(part.ch[0][i] == d.ch[0][size_t(from) + i], "another sample after a seek");
+    }
+
+    // 20 dB more than there is room for, mono and stereo together, with the video's own sound, in files.
+    one.gain = 10, two.gain = 10, two.channels = 1;
+    mix.parts = {one, two, converted(SoundCodec::Pcm)};
+    std::string notes = "turned down to " + std::to_string(lowest).substr(0, 5);
+    for (const auto codec : {SoundCodec::Pcm, SoundCodec::Flac, SoundCodec::Aac}) {
+        mix.codec = codec;
+        Result r = write({whole(s)}, {mix}, Container::Mkv, false);
+        require(r.clipped == 0, std::to_string(r.clipped) + " samples were cut off");
+        const Decoded e = decode(*r.video, 0);
+        require(r.video->soundTracks() == 1 && e.ch.size() == 2, "not one stereo track");
+        const double p = std::max(peak(e.ch[0]), peak(e.ch[1]));
+        // AAC does not keep each sample.
+        require(p <= (codec == SoundCodec::Aac ? 1 : 0.8914) && p > 0.8, "a peak of " + std::to_string(p));
+        notes += ", " + std::to_string(p).substr(0, 5);
+        done(r);
+    }
+    require(!copyProblem(mix, layout, Container::Mkv, false).empty(), "a mix was copied");
+    return notes;
+}
+
 const std::map<std::string, std::string (*)()> TESTS = {
+    {"crossfades", crossfades}, {"mixes", mixes},
     {"silences", silences}, {"pitches", pitches}, {"tempos", tempos}, {"envelopes", envelopes}, {"pitch_seeks", pitchSeeks},
     {"shapes", shapes}, {"shape_seeks", shapeSeeks},
     {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed}, {"motions", motions}, {"backwards", backwards}, {"motion_seeks", motionSeeks},

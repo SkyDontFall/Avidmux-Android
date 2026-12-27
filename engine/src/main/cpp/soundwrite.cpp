@@ -348,7 +348,7 @@ public:
         send(nullptr);
     }
 
-    int64_t clipped() const override { return sound_->clipped(); }
+    SoundReport report() const override { return sound_->report(); }
 
 private:
     template <class T>
@@ -490,6 +490,10 @@ std::string copyProblem(const SoundTrack& track, const Layout& layout, Container
     const auto pieces = piecesOf(track, layout);
     const AVStream* first = firstStream(pieces);
     if (!first) return "There is no sound to copy.";
+    if (!track.parts.empty()) return "It is mixed from several tracks.";
+    for (size_t i = 1; i < pieces.size(); i++)
+        if (pieces[i].out < pieces[i - 1].out + pieces[i - 1].length) return "A transition mixes the sound of two parts.";
+    if (pieces[0].out < 0) return "It begins in a transition.";
     const Source* own = nullptr;
     for (auto& p : pieces) {
         if (!p.media) return "Some parts have no sound and need silence.";
@@ -538,13 +542,16 @@ void SoundTracks::finish() {
     for (auto& w : writers_) w->finish();
 }
 
-int64_t SoundTracks::clipped() const {
-    int64_t n = 0;
-    for (auto& w : writers_) n += w->clipped();
-    return n;
+SoundReport SoundTracks::report() const {
+    SoundReport all;
+    for (auto& w : writers_) {
+        const SoundReport one = w->report();
+        all.clipped += one.clipped, all.lowest = std::min(all.lowest, one.lowest);
+    }
+    return all;
 }
 
-int64_t saveSound(const SoundTrack& track, const Layout& layout, Container container, int outFd, const Progress& progress) {
+SoundReport saveSound(const SoundTrack& track, const Layout& layout, Container container, int outFd, const Progress& progress) {
     Output out(outFd, container, 0.1, progress);
     SoundTracks sound(out, {track}, layout);
     out.start();
@@ -555,7 +562,7 @@ int64_t saveSound(const SoundTrack& track, const Layout& layout, Container conta
     }
     sound.finish();
     out.finish();
-    return sound.clipped();
+    return sound.report();
 }
 
 std::vector<int64_t> audioPacketHashes(const std::shared_ptr<const Media>& media, int track) {

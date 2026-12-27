@@ -151,8 +151,13 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
         finishing = finish
     }
 
+    /** The other picture of a transition, from a decoder of its own. */
+    internal class Second(val mix: Mix, val decoder: StillDecoder)
+
     /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. With a [finish], as an export has it before it is encoded. */
-    fun render(frame: Int, maxSide: Int = Int.MAX_VALUE, finish: Finish? = null): Bitmap {
+    fun render(frame: Int, maxSide: Int = Int.MAX_VALUE, finish: Finish? = null): Bitmap = render(frame, maxSide, finish, null)
+
+    internal fun render(frame: Int, maxSide: Int, finish: Finish?, second: Second?): Bitmap {
         use(finish)
         val info = source.info
         val stored = if (info.rotation % 180 == 0) info.height else info.width
@@ -164,31 +169,37 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
         val bitmap = Bitmap.createBitmap(
             width.roundToInt().coerceAtLeast(1), height.roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888,
         )
-        Native.renderFrame(handle, frame, bitmap)
+        second?.run { decoder.use(mix.other.finish) }
+        Native.renderFrame(handle, frame, second?.decoder?.handle ?: 0, second?.mix?.other?.frame ?: 0, second?.mix?.transition?.kind?.ordinal ?: 0, second?.mix?.share ?: 0.0, bitmap)
         return bitmap
     }
 
     /** The same into a picture that exists already. */
     fun renderInto(picture: Bitmap, frame: Int, finish: Finish? = null) {
         use(finish)
-        Native.renderFrame(handle, frame, picture)
+        Native.renderFrame(handle, frame, 0, 0, 0, 0.0, picture)
     }
 
     /**
      * Writes this frame to an empty file as PNG at the video's own size, upright: 8 bits per channel
      * for 8-bit video, 16 for deeper video.
      */
-    fun savePng(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) {
+    fun savePng(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) = savePng(frame, output, finish, null)
+
+    internal fun savePng(frame: Int, output: ParcelFileDescriptor, finish: Finish?, second: Second?) {
         use(finish)
-        Native.grabFrame(handle, frame, output.fd)
+        second?.run { decoder.use(mix.other.finish) }
+        Native.grabFrame(handle, frame, second?.decoder?.handle ?: 0, second?.mix?.other?.frame ?: 0, second?.mix?.transition?.kind?.ordinal ?: 0, second?.mix?.share ?: 0.0, output.fd)
     }
 
     /**
      * Writes this frame to an empty file as JPEG, upright and with square pixels. JPEG holds 8 bits per
      * channel and no HDR information; the values of deeper video are rounded. HDR needs a [finish] that converts it, see [withoutHdr].
      */
-    fun saveJpeg(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) {
-        val picture = render(frame, finish = finish)
+    fun saveJpeg(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) = saveJpeg(frame, output, finish, null)
+
+    internal fun saveJpeg(frame: Int, output: ParcelFileDescriptor, finish: Finish?, second: Second?) {
+        val picture = render(frame, Int.MAX_VALUE, finish, second)
         val saved = ParcelFileDescriptor.AutoCloseOutputStream(output.dup()).use {
             picture.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
         }
@@ -203,5 +214,42 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
 
     private companion object {
         const val JPEG_QUALITY = 95
+    }
+}
+
+/**
+ * The pictures of an edit, with both of its frames in a transition. Each decoder keeps many decoded frames, so only those of the [most] videos
+ * used last stay open, or two in a transition. Use from one thread at a time.
+ */
+class EditStills(private val most: Int = 1) : AutoCloseable {
+    /** The second one of a video is for a transition from one part of it to another. */
+    private val decoders = LinkedHashMap<Pair<VideoSource, Boolean>, StillDecoder>(4, 0.75f, true)
+
+    private fun decoder(source: Footage, second: Boolean, most: Int): StillDecoder {
+        val key = source as VideoSource to second
+        while (decoders.size > most || decoders.size == most && key !in decoders) decoders.remove(decoders.keys.first())!!.close()
+        return decoders.getOrPut(key) { StillDecoder(source) }
+    }
+
+    private fun <T> SourceFrame.with(use: StillDecoder.(StillDecoder.Second?) -> T): T {
+        // At its start, a transition shows only the first picture.
+        val mix = mix?.takeIf { it.share > 0 }
+        val most = if (mix == null) most else maxOf(most, 2)
+        val first = decoder(source, false, most)
+        return first.use(mix?.let { StillDecoder.Second(it, decoder(it.other.source, it.other.source == source, most)) })
+    }
+
+    /** At most [maxSide] pixels on its longer side. */
+    fun render(frame: SourceFrame, maxSide: Int): Bitmap = frame.with { render(frame.frame, maxSide, frame.finish, it) }
+    fun savePng(frame: SourceFrame, output: ParcelFileDescriptor) = frame.with { savePng(frame.frame, output, frame.finish, it) }
+    fun saveJpeg(frame: SourceFrame, output: ParcelFileDescriptor) = frame.with { saveJpeg(frame.frame, output, frame.finish, it) }
+
+    /** Lets go of this video. */
+    fun release(source: VideoSource) = listOf(false, true).forEach { decoders.remove(source to it)?.close() }
+
+    /** Lets go of all videos. It can still be used. */
+    override fun close() {
+        decoders.values.forEach { it.close() }
+        decoders.clear()
     }
 }

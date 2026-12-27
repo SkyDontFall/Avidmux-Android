@@ -1068,3 +1068,42 @@ Sections 1 to 6 are the review of 25 December 2026. These decisions came after i
 - **Files:** `Project.kt`, `Layers.kt`
 - **Decision:** Transitions, layers, beats, mixed tracks and ducking need version 5. Other projects are written as before, as version 3 or 4, so that 0.5.0 can open them.
 - **Evidence:** `OldProjectsTest` opens a stored file of each version from 1 to 4. Those of 3 and 4 were written by the code of 0.5.0, and saving them again gives the same text.
+
+### 64. A transition is calculated from two finished pictures, in the samples of the output
+
+- **Files:** `transition.cpp`, `reencode.cpp`, `animation.cpp`, `jni.cpp` in `engine/src/main/cpp`; `EditStills` in `VideoSource.kt`
+- **Decision:** Both segments make their finished picture as they do alone, with all their effects, in the size and colors of the output. `between()` makes one picture of the two: YUV 4:2:0 with 8 or 10 bits, as the encoder
+  gets it. The export, GIF, WebP, PNG, JPEG, contact sheet and still picture all call it.
+- **Crossfade:** the average of each sample, rounded once. **Wipe** and **slide:** the edge is at a whole sample of color, so every sample is an unchanged one. **Zoom:** the first picture grows about its middle to twice
+  its size and fades into the second one.
+- **Reason:** Nothing is converted twice, and there is one place that can be wrong. **Rejected:** FFmpeg's `xfade` filter (it takes two streams with one frame rate, so frames of phone videos would move or repeat, and the still picture would need a second way);
+  mixing in linear light (a crossfade of two normal videos would look different from that of other editors, and each frame would need two more conversions).
+- **Cost:** two decoders are open during a transition, also for two parts of one video. Before and after it, there is one, as before.
+- **Evidence:** `transition_test` calculates each frame again in another way: wipe and slide are equal, a crossfade is at most half a step off.
+
+### 65. Kotlin says which frames a transition has, and the engine is told each one
+
+- **Files:** `Timeline.kt` (`nativeFrames`, `part`), `Speed.kt` (`nativeRanges`), `sound.h`, `transition.cpp` (`eachSeen`)
+- **Decision:** The engine gets, for each segment, which of its frames are seen alone, and for each frame of a transition its time and its number in both segments. It does not find them out itself.
+- **Reason:** The rules for these frames (which video gives the times, what is too close to an edge) must be the same for still picture and export forever, as projects count these frames. One place is better than the same rule in two languages (decision 60).
+- **Marks in a transition:** a part that begins or ends within one keeps both segments with the whole transition, and `skipUs` and `dropUs` say how much time is left out at its ends. So an export shows the same pictures as the marked frames, at the same times.
+  **Rejected:** cutting the transition itself, as its share would then start again at 0.
+- **Evidence:** `TransitionTest.aPartShowsWhatTheEditShows` compares 4,000 random parts of random edits with the edit, frame by frame.
+
+### 66. In a transition, the sound of the two parts is faded evenly
+
+- **Files:** `audio.cpp` (`readPieces`)
+- **Decision:** The first part gets quieter as evenly as the second one gets louder, whatever the picture does. A sound fade of an effect counts only for its own segment there.
+- **Reason:** The two shares always add up to 1, so a transition is never louder than its parts and can never clip. **Known limit:** between two sounds that have nothing in common, the middle is about 3 dB quieter. A curve of equal power would avoid that, but
+  makes two parts of the same music up to 3 dB louder, which then clips.
+
+### 67. Mixed tracks are added up and turned down where they get louder than -1 dBFS
+
+- **Files:** `mixer.cpp`, `Edit.kt`
+- **Decision:** All tracks that are marked for it are added as floating-point numbers, each with its own settings. Where the sum would pass -1 dBFS, the gain goes down before that and comes back after it, within 0.1 s. Below that, the mix is exactly the sum.
+  The note after the export says by how much the loudest part was turned down.
+- **Reason for -1 dBFS:** AAC, MP3 and Opus change samples a little; the rest of the room is for that. The app uses the same limit when it normalizes a track.
+- **The gain depends only on the sound within 0.1 s of a sample,** not on what came before. So a jump gives the same samples as playing up to there, and an export that is made again is the same. **Rejected:** FFmpeg's `alimiter`, which remembers what came
+  before, and turning down the whole mix, which would make a long video quiet because of one loud moment.
+- **Without anything new, nothing changes:** 22 files of edits with cuts, joins, speed, effects, processed sound, animations and copies are byte for byte what the engine made before this milestone.
+- **Evidence:** `sound_test mixes`: two tones that are 4.6 dB too loud stay below the limit without new tones; a mix with 20 dB too much has no cut-off sample in PCM, FLAC and AAC.

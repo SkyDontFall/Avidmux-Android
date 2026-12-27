@@ -205,12 +205,12 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
                 if (from > until) std::swap(from, until);
                 until = std::min(part.length, until);
             }
-            const Shown one{toMilli(part.out + from), toMilli(part.out + until), &cue, text};
+            const Shown one{toMilli(std::max<int64_t>(0, part.out + from)), toMilli(std::min(layout.length, part.out + until)), &cue, text};
             if (until <= from || one.end <= one.start) continue;
-            // Text that goes on across a cut is still one.
+            // Text that goes on across a cut is still one, and in a transition it can be there twice.
             const auto before = latest.find(&cue);
-            if (before != latest.end() && std::abs(all[before->second].end - one.start) <= 1) {
-                all[before->second].end = one.end;
+            if (before != latest.end() && one.start - all[before->second].end <= 1) {
+                all[before->second].end = std::max(all[before->second].end, one.end);
             } else {
                 latest[&cue] = all.size();
                 all.push_back(one);

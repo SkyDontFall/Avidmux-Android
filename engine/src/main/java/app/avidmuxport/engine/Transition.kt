@@ -25,12 +25,18 @@ data class Transition(val kind: TransitionKind, val lengthUs: Long) {
 /** What a frame of a transition shows beside the frame of the segment that ends: [other], and how far the [transition] is, from 0 up to but not including 1. */
 data class Mix(val transition: Transition, val share: Double, val other: SourceFrame)
 
-/** When each of these begins if they are played one after the other, and at last when all of them end. */
+/** When each of these begins if they are played one after the other, and at last when all of them end. What [Timeline.part] leaves out is before 0 and after that end. */
 internal fun List<Segment>.beginsUs(): LongArray {
     val begins = LongArray(size + 1)
+    if (isEmpty()) return begins
+    begins[0] = -first().skipUs
     for (i in indices) begins[i + 1] = begins[i] + this[i].durationUs - (getOrNull(i + 1)?.transition?.lengthUs ?: 0)
+    begins[size] -= last().dropUs
     return begins
 }
+
+/** Whether some of these are seen together, or not from their start to their end. */
+internal val List<Segment>.overlaps: Boolean get() = any { it.transition != null || it.skipUs > 0 || it.dropUs > 0 }
 
 /** How long these take if they are played one after the other. */
 val List<Segment>.lengthUs: Long get() = beginsUs().last()

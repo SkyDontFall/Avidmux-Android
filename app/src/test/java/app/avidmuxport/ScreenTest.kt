@@ -29,6 +29,7 @@ import androidx.test.espresso.IdlingPolicies
 import java.io.File
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -159,6 +160,19 @@ abstract class ScreenTest {
     protected fun numberIn(picture: Bitmap): Int {
         val bar = picture.width / 16
         return (0..<12).sumOf { k -> if (Color.green(picture.getPixel((k + 2) * bar + bar / 2, picture.height - picture.height / 16)) > 128) 1 shl k else 0 }
+    }
+
+    /** How far the colors of these pictures are apart on average. */
+    protected fun difference(a: Bitmap, b: Bitmap): Double {
+        assertEquals("size", a.width to a.height, b.width to b.height)
+        var sum = 0L
+        var count = 0
+        for (y in 1..<a.height step 3) for (x in 1..<a.width step 3) {
+            val (one, two) = a.getPixel(x, y) to b.getPixel(x, y)
+            sum += abs(Color.red(one) - Color.red(two)) + abs(Color.green(one) - Color.green(two)) + abs(Color.blue(one) - Color.blue(two))
+            count += 3
+        }
+        return sum.toDouble() / count
     }
 
     /** The source frames of the edit, as file name and range. */

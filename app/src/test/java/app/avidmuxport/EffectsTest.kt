@@ -41,18 +41,6 @@ class EffectsTest : ScreenTest() {
     }
 
     /** How different two pictures of the same size are, 0 to 255 on average. */
-    private fun difference(a: Bitmap, b: Bitmap): Double {
-        assertEquals("size", a.width to a.height, b.width to b.height)
-        var sum = 0L
-        var count = 0
-        for (y in 1..<a.height step 3) for (x in 1..<a.width step 3) {
-            val (one, two) = a.getPixel(x, y) to b.getPixel(x, y)
-            sum += abs(Color.red(one) - Color.red(two)) + abs(Color.green(one) - Color.green(two)) + abs(Color.blue(one) - Color.blue(two))
-            count += 3
-        }
-        return sum.toDouble() / count
-    }
-
     @Test
     fun theStillPictureIsTurnedAndCropped() {
         open("h264_bf.mp4")

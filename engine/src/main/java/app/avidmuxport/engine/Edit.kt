@@ -41,12 +41,17 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
     }
 }
 
-/** A run of frames, first and last included, what is done to their pictures, how they are played, and how they follow what is before them: with a cut if [transition] is null. */
+/**
+ * A run of frames, first and last included, what is done to their pictures, how they are played, and how they follow what is before them: with a cut if [transition] is null.
+ * Only what [Timeline.part] makes leaves out [skipUs] at the start of its first segment and [dropUs] at the end of its last one.
+ */
 data class Segment(
     val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL, val transition: Transition? = null,
+    val skipUs: Long = 0, val dropUs: Long = 0,
 ) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
+        require(skipUs >= 0 && dropUs >= 0) { "bad times left out: $skipUs, $dropUs" }
         require((motion.holdUs == 0L || frames.first == frames.last) && (motion.still ?: 0) < source.index.count) { "bad $motion for $frames" }
     }
 
@@ -214,14 +219,20 @@ enum class SoundContainer(val label: String, val extension: String, val mimeType
  * How an export makes one audio track of its result. [format] is null if the track is copied. [reason] says why it has
  * to be converted or changed although nobody asked for that.
  */
-data class PlannedTrack(val track: SoundTrack, val source: AudioTrack?, val format: SoundFormat?, val reason: String? = null)
+data class PlannedTrack(
+    val track: SoundTrack, val source: AudioTrack?, val format: SoundFormat?, val reason: String? = null,
+    /** If there are any, they are what is heard, and [track] only says what the mix is called and converted to. */
+    val mixed: List<PlannedTrack> = emptyList(),
+)
 
 /** What the user should know about a finished export. */
 data class ExportReport(
     /** Samples that were cut off because the gain was too high. */
     val clipped: Long,
-    /** Tracks, by number, whose peak had to be measured again, with the gain they got. */
+    /** Tracks of the edit, by number, whose peak had to be measured again, with the gain they got. */
     val measured: Map<Int, Level.Normalized>,
+    /** How much a mix was turned down where it was loudest, so that it never clips. */
+    val turnedDownDb: Double = 0.0,
 )
 
 object Exporter {
@@ -268,7 +279,7 @@ object Exporter {
     /** What [export] will do to the sound. Show it before. Reads a little of the files. */
     fun planSound(edit: Edit, container: Container): List<PlannedTrack> {
         if (container.isRaw) return emptyList()
-        val tracks = edit.soundTracks
+        val tracks = edit.soundTracks.let { all -> all.filterIndexed { i, t -> !t.mixed || i == all.indexOfFirst { it.mixed } } }
         if (container == Container.Flv && tracks.size > 1)
             throw EngineException("FLV files hold only one audio track, and this edit has ${tracks.size}. Remove the others under Audio, or choose another file type.")
         val convertAll = edit.tracks == null && edit.mode == ExportMode.Reencode && edit.sound == Sound.Converted
@@ -279,9 +290,9 @@ object Exporter {
         }
     }
 
-    /** The same for a file with only the audio track number [index], and what kind of file it becomes. */
+    /** The same for a file with only the audio track number [index], or with the mix that it is a part of, and what kind of file it becomes. */
     fun planSoundFile(edit: Edit, index: Int): Pair<PlannedTrack, SoundContainer> {
-        val track = edit.soundTracks[index]
+        val track = edit.soundTracks[index].let { t -> if (t.mixed) edit.soundTracks.first { it.mixed } else t }
         val source = track.sourceTrack(edit.main, edit.segments)
         val copied = SoundContainer.forCopyOf(source?.codec.orEmpty())
         val planned = plan(edit, listOf(track), false, null) { copies ->
@@ -291,7 +302,13 @@ object Exporter {
         return planned to (planned.format?.let { SoundContainer.forCodec(it.codec) } ?: copied)
     }
 
-    /** Without a [container], each track gets a file of its own. */
+    /** What is heard in the mix of an edit that comes out in this [format]. */
+    private fun partsOfMix(edit: Edit, format: SoundFormat): List<PlannedTrack> = edit.soundTracks.filter { it.mixed }.map { t ->
+        val source = t.sourceTrack(edit.main, edit.segments)
+        PlannedTrack(t, source, SoundFormat(SoundCodec.Pcm, format.rate, t.channelsFor(source ?: SILENT), 0, 16))
+    }
+
+    /** Without a [container], each track gets a file of its own. Of the mixed tracks, only the first is among these [tracks]. */
     private fun plan(
         edit: Edit, tracks: List<SoundTrack>, convertAll: Boolean, container: Container?, problems: (List<PlannedTrack>) -> Array<String>,
     ): List<PlannedTrack> {
@@ -313,12 +330,13 @@ object Exporter {
                 container == Container.Mov && wanted?.codec == SoundCodec.Pcm && converted(i, wanted, null).format!!.bits > 16 ->
                     converted(i, wanted.copy(bits = 16), "Android finds only 16-bit PCM in MOV files.")
                 wanted != null || convertAll -> converted(i, wanted ?: fallback, null)
+                t.mixed -> converted(i, fallback, "It is mixed from several tracks.")
                 t.isProcessed -> converted(i, fallback, "Its settings change the sound itself.")
                 t.isProcessedIn(edit.segments) -> converted(i, fallback, if (edit.segments.any { it.fadesSound }) "A fade of the picture fades its sound too." else "A transition mixes the sound of two parts.")
                 problem.isNullOrEmpty() -> PlannedTrack(t, sources[i], null)
                 else -> converted(i, fallback, problem)
             }
-        }
+        }.map { if (it.track.mixed) it.copy(mixed = partsOfMix(edit, it.format!!)) else it }
     }
 
     /** Looks for the highest peak of this track in the edit, before its gain. */
@@ -386,17 +404,19 @@ object Exporter {
         }
     }
 
-    /** Measures what the edit has changed since, then runs [export], which returns the number of clipped samples. */
-    private fun write(edit: Edit, plan: List<PlannedTrack>, progress: Progress?, export: (Flat, Progress?) -> Long): ExportReport {
-        val stale = plan.indices.filter { plan[it].track.needsMeasuring(edit.segments) }
-        val share = MEASURING / plan.size.coerceAtLeast(1)
-        val measured = stale.withIndex().associate { (done, i) ->
-            i to Level.Normalized(measure(edit, plan[i].track, progress?.let { p -> Progress { p.onProgress((done + it) * share) } }))
+    /** Measures what the edit has changed since, then runs [export], which returns the number of clipped samples and the lowest gain of a mix. */
+    private fun write(edit: Edit, plan: List<PlannedTrack>, progress: Progress?, export: (Flat, Progress?) -> DoubleArray): ExportReport {
+        val heard = plan.flatMap { p -> p.mixed.ifEmpty { listOf(p) } }.map { it.track }
+        val stale = heard.filter { it.needsMeasuring(edit.segments) }
+        val share = MEASURING / heard.size.coerceAtLeast(1)
+        val levels = stale.withIndex().associate { (done, track) ->
+            track to Level.Normalized(measure(edit, track, progress?.let { p -> Progress { p.onProgress((done + it) * share) } }))
         }
         val before = stale.size * share
-        val ready = plan.mapIndexed { i, p -> measured[i]?.let { p.copy(track = p.track.copy(level = it)) } ?: p }
-        val clipped = export(edit.flat(ready), progress?.let { p -> Progress { p.onProgress(before + it * (1 - before)) } })
-        return ExportReport(clipped, measured)
+        fun PlannedTrack.ready() = levels[track]?.let { copy(track = track.copy(level = it)) } ?: this
+        val (clipped, lowest) = export(edit.flat(plan.map { p -> p.ready().copy(mixed = p.mixed.map { it.ready() }) }), progress?.let { p -> Progress { p.onProgress(before + it * (1 - before)) } })
+        val numbers = edit.soundTracks.withIndex().filter { it.value in levels && it.value in heard }
+        return ExportReport(clipped.toLong(), numbers.associate { (i, t) -> i to levels.getValue(t) }, -20 * log10(lowest))
     }
 
     /** The kinds of video and sound in the result that Android's own reader does not find there, by FFmpeg's names. */
@@ -439,20 +459,21 @@ internal fun SoundTrack.nativeNumbers(segments: List<Segment>, startUs: Long): L
         add((p.atUs - startUs) / 1e6)
         add(p.db)
     }
-    // Each fade: where it counts, where it is silent and where it is as loud as without it.
+    // Each fade: where it counts, where it is silent, where it is as loud as without it, and which segment alone it belongs to, or -1 for all sound at that time.
     val fades = mutableListOf<List<Double>>()
     val begins = segments.beginsUs()
     val length = begins.last() / 1e6
     val always = 1e9
-    if (fadeInMs > 0) fades += listOf(-always, always, 0.0, fadeInMs / 1000.0)
-    if (fadeOutMs > 0) fades += listOf(-always, always, length, length - fadeOutMs / 1000.0)
+    if (fadeInMs > 0) fades += listOf(-always, always, 0.0, fadeInMs / 1000.0, -1.0)
+    if (fadeOutMs > 0) fades += listOf(-always, always, length, length - fadeOutMs / 1000.0, -1.0)
     if (from is SoundFrom.Videos) {
         for ((i, s) in segments.withIndex()) {
             val begin = begins[i]
+            val alone = if (s.transition == null && segments.getOrNull(i + 1)?.transition == null) -1.0 else i.toDouble()
             for ((fade, isIn) in listOf(s.effects.fadeIn to true, s.effects.fadeOut to false)) {
                 if (fade == null || !fade.sound || s.motion.still != null || s.motion.holdUs > 0) continue
                 val (a, b) = listOf(fade.startUs, fade.endUs).map { begin + s.timeAt(it.toDouble()) }
-                fades += listOf(begin / 1e6, (begin + s.durationUs) / 1e6, (if (isIn) a else b) / 1e6, (if (isIn) b else a) / 1e6)
+                fades += listOf(begin / 1e6, (begin + s.durationUs) / 1e6, (if (isIn) a else b) / 1e6, (if (isIn) b else a) / 1e6, alone)
             }
         }
     }
@@ -469,20 +490,23 @@ internal class Flat(
     val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>, val effects: Array<String>,
 )
 
-internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
+internal fun Edit.flat(outputs: List<PlannedTrack>): Flat = outputs.flatMap { p -> listOf(p to 0) + p.mixed.map { it to 1 } }.let { all -> flat(all.map { it.first }, all.map { it.second }) }
+
+/** [isPart] is 1 for a track that is only a part of the mix before it. */
+private fun Edit.flat(plan: List<PlannedTrack>, isPart: List<Int>) = Flat(
     LongArray(segments.size) { (segments[it].source as VideoSource).handle },
     segments.nativeRanges(),
     startUs * 1000,
     plan.flatMap { (t, _, format) ->
         listOf(((t.from as? SoundFrom.Added)?.file as SoundSource?)?.handle ?: 0, t.shiftMs * 1_000_000L, (format?.kbps ?: 0) * 1000L)
     }.toLongArray(),
-    plan.flatMap { (t, source, format) ->
+    plan.flatMapIndexed { i, (t, source, format) ->
         val map = (t.channels as? Channels.Map)?.inputs.orEmpty().map { it ?: -1 }
         listOf(
             // While nobody has changed the tracks, the file's own language is kept, whatever it is.
             t.from.track, if (tracks == null) 1 else 0, if (t.isDefault) 1 else 0, format?.run { codec.ordinal + 1 } ?: 0,
             format?.rate ?: 0, format?.channels ?: 0, format?.bits ?: 0, source?.channels ?: 0, map.size,
-        ) + List(6) { map.getOrElse(it) { -1 } } + t.shape.run { listOf(compression.ordinal, bassDb, middleDb, trebleDb, pitch) } + t.tempo
+        ) + List(6) { map.getOrElse(it) { -1 } } + t.shape.run { listOf(compression.ordinal, bassDb, middleDb, trebleDb, pitch) } + t.tempo + isPart[i]
     }.toIntArray(),
     plan.flatMap { it.track.nativeNumbers(segments, startUs) }.toDoubleArray(),
     Array(plan.size) { plan[it].track.language },

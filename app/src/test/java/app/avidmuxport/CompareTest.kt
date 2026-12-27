@@ -141,7 +141,8 @@ class CompareTest : ScreenTest() {
         export(side = 240)
         val comparison = compare()
         compared(comparison, 10)
-        val decoders = ReflectionHelpers.getField<Map<*, *>>(ReflectionHelpers.getField(model, "comparedStills"), "decoders")
+        val stills = ReflectionHelpers.getField<Any>(ReflectionHelpers.getField<Any>(model, "comparedStills"), "stills")
+        val decoders = ReflectionHelpers.getField<Map<*, *>>(stills, "decoders")
         assertEquals("the original and the new file", 2, decoders.size)
         model.endComparison()
         waitFor("closed") { decoders.isEmpty() }

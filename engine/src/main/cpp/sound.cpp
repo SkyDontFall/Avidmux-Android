@@ -250,19 +250,36 @@ Extent Source::extent(int track) const {
     return extents_[track] = e;
 }
 
+std::vector<int64_t> beginsOf(const std::vector<Segment>& segments, AVRational base) {
+    if (segments.empty()) return {0};
+    std::vector<int64_t> begins;
+    int64_t at = -av_rescale_q(segments.front().skip, NANO, base);
+    for (size_t i = 0; i < segments.size(); i++) {
+        const int64_t shared = av_rescale_q(segments[i].transition.length, NANO, base), rounding = av_rescale_q(2000000, NANO, base);
+        // Only two at once are ever seen and heard.
+        if (shared && (!i || shared < 0 || shared > segments[i].length(base) + rounding || (i > 1 && begins[i - 2] + segments[i - 2].length(base) > at - shared + rounding)))
+            throw Error("A transition does not fit between its neighbors.");
+        begins.push_back(at -= shared);
+        at += segments[i].length(base);
+    }
+    begins.push_back(at - av_rescale_q(segments.back().drop, NANO, base));
+    if ((segments.front().skip || segments.back().drop) && begins.back() <= 0) throw Error("The range is not valid.");
+    return begins;
+}
+
 Layout Layout::of(const std::vector<Segment>& segments, AVRational base, int64_t start) {
     Layout l;
     l.start = start;
-    int64_t at = 0;
     for (auto& s : segments) {
         s.motion.check();
         if ((s.motion.hold && s.count() != 1) || s.motion.still >= s.source->frameCount()) throw Error("This frame cannot be frozen.");
-        const int64_t length = s.length(base);
-        const int64_t out = av_rescale_q(at, base, NANO);
-        at += length;
-        l.parts.push_back({s, out, av_rescale_q(at, base, NANO) - out});
     }
-    l.length = av_rescale_q(at, base, NANO);
+    const auto begins = beginsOf(segments, base);
+    for (size_t i = 0; i < segments.size(); i++) {
+        const int64_t out = av_rescale_q(begins[i], base, NANO);
+        l.parts.push_back({segments[i], out, av_rescale_q(begins[i] + segments[i].length(base), base, NANO) - out});
+    }
+    l.length = av_rescale_q(begins.back(), base, NANO);
     return l;
 }
 

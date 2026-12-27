@@ -9,6 +9,7 @@
 #include "fd_io.h"
 #include "output.h"
 #include "render.h"
+#include "transition.h"
 
 extern "C" {
 #include <libavfilter/avfilter.h>
@@ -25,39 +26,31 @@ constexpr AVRational CENTI{1, 100};
 constexpr int64_t SHORTEST = 2;
 
 struct Shown {
-    const Segment* segment;
-    int frame;
+    SeenFrame frame;
     int64_t start, length;  // hundredths of a second
 };
 
 /** Which frame is seen when. A frame that stays for several steps is there once and stays longer. */
 std::vector<Shown> framesOf(const std::vector<Segment>& segments, double rate) {
-    struct At {
-        double time;
-        const Segment* segment;
-        int frame;
-    };
-    std::vector<At> all;
-    double length = 0;
-    for (auto& s : segments) {
+    std::vector<SeenFrame> all;
+    for (auto& s : segments)
         if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount()) throw Error("The range is not valid.");
-        for (int k = 0; k < s.count(); k++) all.push_back({length + double(s.begin(k, NANO)) / 1e9, &s, s.shownAt(k)});
-        length += s.seconds();
-    }
-    if (all.empty()) throw Error("There is nothing to export.");
+    eachSeen(segments, NANO, [&](const SeenFrame& f) { all.push_back(f); });
+    const auto timeOf = [](const SeenFrame& f) { return double(f.start) / 1e9; };
+    const double length = double(all.back().end) / 1e9;
     std::vector<Shown> shown;
-    const auto add = [&](const At& at, double time) {
+    const auto add = [&](const SeenFrame& at, double time) {
         const int64_t start = std::llround(time * CENTI.den);
-        if (shown.empty() || start - shown.back().start >= SHORTEST) shown.push_back({at.segment, at.frame, start, 0});
+        if (shown.empty() || start - shown.back().start >= SHORTEST) shown.push_back({at, start, 0});
     };
     if (rate <= 0) {
-        for (auto& at : all) add(at, at.time);
+        for (auto& at : all) add(at, timeOf(at));
     } else {
         size_t now = 0;
         for (int64_t k = 0; !k || double(k) / rate < length - 0.0005; k++) {
             const double time = double(k) / rate;
             const size_t before = now;
-            while (now + 1 < all.size() && all[now + 1].time <= time + 0.0005) now++;
+            while (now + 1 < all.size() && timeOf(all[now + 1]) <= time + 0.0005) now++;
             if (!k || now != before) add(all[now], time);
         }
     }
@@ -86,21 +79,25 @@ FramePtr blank(int w, int h) {
 /** Draws frames as they are seen, in the size of the animation. */
 class Painter {
 public:
-    explicit Painter(const Animation& a) : width_(a.width), height_(a.height), picture_(a.picture), colors_(a.colors) {}
+    Painter(const Animation& a, const std::vector<Segment>& segments) : segments_(segments), width_(a.width), height_(a.height), picture_(a.picture), colors_(a.colors) {
+        if (!picture_.width && std::any_of(segments.begin(), segments.end(), [](const Segment& s) { return s.transition.length > 0; })) throw Error("Transitions need a size of the picture.");
+    }
 
     FramePtr paint(const Shown& shown) {
-        const Source& s = *shown.segment->source;
-        if (&s != source_) {
-            stage_.reset();
-            decoder_ = std::make_unique<FrameDecoder>(s, shown.segment->motion.reversed ? BACKWARD_CACHE : 1);
-            source_ = &s;
+        const SeenFrame& at = shown.frame;
+        const Segment& segment = segments_[at.segment];
+        const Source& s = *segment.source;
+        if (next_.segment == &segment) std::swap(now_, next_);
+        prepare(now_, segment);
+        FramePtr finished = now_.stage ? now_.stage->get(segment.shownAt(at.k)) : nullptr;
+        if (finished && at.share > 0) {
+            const Segment& other = segments_[at.segment + 1];
+            prepare(next_, other);
+            finished = between(std::move(finished), next_.stage->get(other.shownAt(at.other)).get(), other.transition.kind, at.share, pool_);
+        } else {
+            next_ = {};
         }
-        if (picture_.width && (!stage_ || shown.segment != segment_)) {
-            stage_ = std::make_unique<Stage>(s, *decoder_, shown.segment->effects, picture_, colors_);
-            segment_ = shown.segment;
-        }
-        const FramePtr finished = stage_ ? stage_->get(shown.frame) : nullptr;
-        const AVFrame* f = finished ? finished.get() : decoder_->get(shown.frame);
+        const AVFrame* f = finished ? finished.get() : now_.decoder->get(segment.shownAt(at.k));
         const int rotation = finished ? 0 : s.rotation();
         double w = f->width * (finished ? 1 : av_q2d(pixelAspect(s))), h = f->height;
         if (rotation % 180) std::swap(w, h);
@@ -122,13 +119,26 @@ public:
     }
 
 private:
+    struct Maker {
+        const Segment* segment = nullptr;  // the one that this is for
+        std::unique_ptr<FrameDecoder> decoder;
+        std::unique_ptr<Stage> stage;  // goes before the decoder that it uses
+    };
+
+    void prepare(Maker& m, const Segment& segment) {
+        if (m.segment == &segment) return;
+        m.stage.reset();
+        if (!m.segment || m.segment->source != segment.source) m.decoder = std::make_unique<FrameDecoder>(*segment.source, segment.motion.reversed ? BACKWARD_CACHE : 1);
+        if (picture_.width) m.stage = std::make_unique<Stage>(*segment.source, *m.decoder, segment.effects, picture_, colors_);
+        m.segment = &segment;
+    }
+
+    const std::vector<Segment>& segments_;
     const int width_, height_;
     const Size picture_;
     const Colors colors_;
-    const Source* source_ = nullptr;
-    const Segment* segment_ = nullptr;  // the one that stage_ is for
-    std::unique_ptr<FrameDecoder> decoder_;
-    std::unique_ptr<Stage> stage_;
+    Maker now_, next_;  // the segment that is seen, and in a transition the one after it
+    FramePool pool_;
 };
 
 /** One of FFmpeg's filters between pictures of these sizes and one that leaves. */
@@ -176,12 +186,12 @@ private:
 };
 
 /** The 256 colors that suit these frames best. */
-FramePtr paletteFor(const std::vector<Shown>& frames, const Animation& a, const Progress& progress) {
+FramePtr paletteFor(const std::vector<Shown>& frames, const Animation& a, const std::vector<Segment>& segments, const Progress& progress) {
     // More of them hardly change it.
     constexpr size_t MOST = 60;
     const size_t count = std::min(frames.size(), MOST);
     Filter filter("palettegen", "stats_mode=full", {{a.width, a.height}});
-    Painter painter(a);
+    Painter painter(a, segments);
     for (size_t i = 0; i < count; i++) {
         report(progress, double(i) / double(count));
         FramePtr f = painter.paint(frames[i * frames.size() / count]);
@@ -227,7 +237,7 @@ void setLength(AVPacket* pkt, int64_t milliseconds) {
 }
 
 /** Encodes the frames into a file. The palette is for GIF only. */
-void encode(const std::vector<Shown>& frames, const Animation& a, const AVFrame* palette, Io& to, const Progress& progress) {
+void encode(const std::vector<Shown>& frames, const Animation& a, const std::vector<Segment>& segments, const AVFrame* palette, Io& to, const Progress& progress) {
     AVFormatContext* raw = nullptr;
     check(avformat_alloc_output_context2(&raw, nullptr, a.webp ? "webp" : "gif", nullptr), "Output file");
     const std::unique_ptr<AVFormatContext, Free> mux(raw);
@@ -290,7 +300,7 @@ void encode(const std::vector<Shown>& frames, const Animation& a, const AVFrame*
     const auto encodeReady = [&] {
         while (FramePtr f = colors->receive()) send(f.get());
     };
-    Painter painter(a);
+    Painter painter(a, segments);
     for (size_t i = 0; i < frames.size(); i++) {
         report(progress, double(i) / double(frames.size()));
         FramePtr f = painter.paint(frames[i]);
@@ -329,9 +339,9 @@ void requireSize(const Animation& a) {
 void writeAnimation(const std::vector<Segment>& segments, const Animation& a, int fd, const Progress& progress) {
     requireSize(a);
     const auto frames = framesOf(segments, a.rate);
-    const FramePtr palette = a.webp ? nullptr : paletteFor(frames, a, within(progress, 0, 0.3));
+    const FramePtr palette = a.webp ? nullptr : paletteFor(frames, a, segments, within(progress, 0, 0.3));
     FdIo io(fd, true);
-    encode(frames, a, palette.get(), io, within(progress, a.webp ? 0 : 0.3, 1));
+    encode(frames, a, segments, palette.get(), io, within(progress, a.webp ? 0 : 0.3, 1));
     report(progress, 1);
 }
 
@@ -339,10 +349,10 @@ int64_t animationSize(const std::vector<Segment>& segments, const Animation& a, 
     requireSize(a);
     const auto frames = framesOf(segments, a.rate);
     constexpr size_t PARTS = 4, LENGTH = 8;
-    const FramePtr palette = a.webp ? nullptr : paletteFor(frames, a, within(progress, 0, 0.4));
+    const FramePtr palette = a.webp ? nullptr : paletteFor(frames, a, segments, within(progress, 0, 0.4));
     const auto sizeOf = [&](size_t first, size_t count, double from, double to) {
         Scale scale;
-        encode({frames.begin() + long(first), frames.begin() + long(first + count)}, a, palette.get(), scale, within(progress, from, to));
+        encode({frames.begin() + long(first), frames.begin() + long(first + count)}, a, segments, palette.get(), scale, within(progress, from, to));
         return scale.size();
     };
     const double begin = a.webp ? 0 : 0.4;

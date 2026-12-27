@@ -54,7 +54,8 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
          * that no chosen frame is lost. Null when some segment has no clean place to start and end, or is a frozen frame.
          */
         fun of(segments: List<Segment>): CopyPlan? {
-            val chosen = Timeline.of(segments).segments
+            // A copy cannot leave out a part of the time of a frame.
+            val chosen = Timeline.of(segments.map { it.copy(skipUs = 0, dropUs = 0) }).segments
             if (chosen.any { it.motion.holdUs > 0 }) return null
             val possible = chosen.mapIndexed { i, s ->
                 val index = s.source.index

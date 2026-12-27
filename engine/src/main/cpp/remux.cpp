@@ -41,6 +41,7 @@ static bool keeps(const PacketEntry& p, int first) {
 }
 
 static void checkCut(const Segment& s, bool follows) {
+    if (s.transition.length || s.skip || s.drop) throw Error("Transitions need re-encoding.");
     if (!s.motion.isUsual() || s.motion.still >= 0) throw Error("Another speed or direction needs re-encoding.");
     const auto &starts = follows ? s.source->joinStarts() : s.source->copyStarts(), &ends = s.source->copyEnds();
     if (!std::binary_search(starts.begin(), starts.end(), s.first))
@@ -76,8 +77,8 @@ static AVStream* addVideo(Output& out, const Source& like, AVRational timeBase, 
     return to;
 }
 
-int64_t copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-                     Container container, int outFd, const Progress& progress, const Look& look, const Extras& extras) {
+SoundReport copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
+                         Container container, int outFd, const Progress& progress, const Look& look, const Extras& extras) {
     if (segments.empty()) throw Error("There is nothing to export.");
     const Source& first = *segments[0].source;
     bool setsInStream = false;
@@ -164,7 +165,7 @@ int64_t copySegments(const std::vector<Segment>& segments, const std::vector<Sou
     sound.finish();
     texts.finish();
     out.finish();
-    return sound.clipped();
+    return sound.report();
 }
 
 /** How much of an MPEG-4 packet comes before its first group or frame. Containers may keep that elsewhere. */

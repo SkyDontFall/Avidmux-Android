@@ -15,11 +15,11 @@ import android.provider.MediaStore
 import app.avidmuxport.engine.Animation
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Edit
+import app.avidmuxport.engine.EditStills
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
-import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.PhoneDecoderException
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Progress
@@ -27,9 +27,7 @@ import app.avidmuxport.engine.SIZE_TRIES
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SourceFrame
-import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.Timeline
-import app.avidmuxport.engine.VideoSource
 import app.avidmuxport.engine.phoneDecoder
 import app.avidmuxport.engine.phoneDecoderDifference
 import java.io.File
@@ -260,30 +258,22 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             "Track ${i + 1} had changed and was measured again: " +
                 (level.measured?.db?.let { "its peak was ${decibels(it)}, so it got ${decibels(level.gainDb)}." } ?: "it is silent and was left alone."),
         )
+        // Less than this, nobody hears.
+        if (turnedDownDb >= 0.1) add("The mixed sound was turned down by up to ${decibels(turnedDownDb)}, so that it does not clip.")
         if (clipped > 0) add("$clipped audio samples were too loud and were cut off (clipping). Lower the volume to avoid distortion.")
     }.joinToString("\n").ifEmpty { null }
 
     private fun savePictures(work: ExportJob.Pictures, created: MutableList<Uri>, progress: Progress): ExportState.Saved {
         val count = work.frames.size
-        var decoder: StillDecoder? = null
-        var source: Footage? = null
-        try {
+        EditStills().use { stills ->
             for ((done, frame) in work.frames.withIndex()) {
-                if (frame.source != source) {
-                    decoder?.close()
-                    decoder = null
-                    source = frame.source
-                    decoder = StillDecoder(frame.source as VideoSource)
-                }
                 if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
                 val uri = create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, pictureName(work, done), work.format.mimeType)
                 created += uri
                 context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
-                    if (work.format == PictureFormat.Png) decoder!!.savePng(frame.frame, it, frame.finish) else decoder!!.saveJpeg(frame.frame, it, frame.finish)
+                    if (work.format == PictureFormat.Png) stills.savePng(frame, it) else stills.saveJpeg(frame, it)
                 }
             }
-        } finally {
-            decoder?.close()
         }
         val names = created.mapIndexed { i, uri -> publish(uri, pictureName(work, i)) }
         val note = "HDR picture: it may look flat in apps that ignore its color information."

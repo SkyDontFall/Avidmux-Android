@@ -31,6 +31,7 @@
 #include "looks.h"
 #include "text.h"
 #include "stage.h"
+#include "transition.h"
 
 extern "C" {
 #include <libavcodec/jni.h>
@@ -178,6 +179,7 @@ struct DecoderHandle {
     std::unique_ptr<FrameDecoder> decoder;
     /** Makes finished pictures of the frames, if there are effects. */
     std::unique_ptr<Stage> stage;
+    FramePool pool;
     DecoderHandle(const SourceRef& s, bool rough, bool phones)
         : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source, 160 << 20, phones)) {}
 };
@@ -207,19 +209,28 @@ std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
     return v;
 }
 
-/** ranges has what nativeRanges() in Kotlin says for each segment. effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
+/** What nativeRanges() in Kotlin says for each segment: 18 numbers, and then three for each frame of its transition. effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
 std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ranges, jobjectArray effects = nullptr) {
     const jsize n = env->GetArrayLength(sources);
     std::vector<jlong> handles(n);
-    constexpr int EACH = 11;
-    std::vector<jlong> r(EACH * n);
+    constexpr size_t EACH = 18;
+    std::vector<jlong> r(size_t(env->GetArrayLength(ranges)));
     env->GetLongArrayRegion(sources, 0, n, handles.data());
-    env->GetLongArrayRegion(ranges, 0, EACH * n, r.data());
+    env->GetLongArrayRegion(ranges, 0, jsize(r.size()), r.data());
     if (env->ExceptionCheck()) throw JavaException{};
     std::vector<Segment> v;
+    size_t at = 0;
     for (jsize i = 0; i < n; i++) {
-        const jlong* a = r.data() + EACH * i;
-        v.push_back({sourceAt(handles[i]), int(a[0]), int(a[1]), {}, {int(a[2]), a[3] != 0, a[4], a[5], int(a[6]), a[7] != 0, a[8] != 0, int(a[9]), a[10]}});
+        const jlong* a = r.data() + at;
+        if (at + EACH > r.size() || a[15] < 0 || a[15] > jlong(Transition::Kind::Zoom) || a[17] < 0 || size_t(a[17]) > (r.size() - at - EACH) / 3) throw Error("The segments are not valid.");
+        Transition t{static_cast<Transition::Kind>(a[15]), a[16], {}};
+        for (jlong k = 0; k < a[17]; k++) {
+            const jlong* f = a + EACH + 3 * k;
+            t.frames.push_back({f[0], int(f[1]), int(f[2])});
+        }
+        at += EACH + 3 * size_t(a[17]);
+        v.push_back({sourceAt(handles[i]), int(a[0]), int(a[1]), {}, {int(a[2]), a[3] != 0, a[4], a[5], int(a[6]), a[7] != 0, a[8] != 0, int(a[9]), a[10]},
+                     std::move(t), int(a[11]), int(a[12]), a[13], a[14]});
     }
     if (effects) {
         const auto texts = textsOf(env, effects);
@@ -229,7 +240,7 @@ std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ra
 }
 
 /** What NativeTracks in Kotlin holds. */
-constexpr int LONGS = 3, INTS = 21;
+constexpr int LONGS = 3, INTS = 22;
 
 std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages) {
     const jsize n = env->GetArrayLength(languages);
@@ -240,7 +251,7 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
     env->GetIntArrayRegion(ints, 0, n * INTS, i.data());
     env->GetDoubleArrayRegion(gains, 0, jsize(g.size()), g.data());
     if (env->ExceptionCheck()) throw JavaException{};
-    // For each track: the gain, the number of points of the volume curve and each as time and dB, the number of fades and each as four times.
+    // For each track: the gain, the number of points of the volume curve and each as time and dB, the number of fades and each as four times and a segment.
     size_t at = 0;
     const auto next = [&] {
         if (at >= g.size()) throw Error("The sound settings are incomplete.");
@@ -278,7 +289,7 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         }
         for (size_t c = count(); c > 0; c--) {
             SoundTrack::Ramp r{};
-            r.zoneStart = next(), r.zoneEnd = next(), r.zero = next(), r.full = next();
+            r.zoneStart = next(), r.zoneEnd = next(), r.zero = next(), r.full = next(), r.segment = int(next());
             t.ramps.push_back(r);
         }
         t.shape = {b[15], b[16], b[17], b[18]};
@@ -288,7 +299,9 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         auto text = static_cast<jstring>(env->GetObjectArrayElement(languages, k));
         t.language = textOf(env, text);
         env->DeleteLocalRef(text);
-        v.push_back(std::move(t));
+        if (!b[21]) v.push_back(std::move(t));
+        else if (v.empty()) throw Error("The sound settings do not fit.");
+        else v.back().parts.push_back(std::move(t));
     }
     if (at != g.size()) throw Error("The sound settings do not fit.");
     return v;
@@ -321,6 +334,30 @@ Extras extrasFrom(JNIEnv* env, jobjectArray tags, bool trackNames, jlongArray ch
         e.subtitles.push_back(std::move(s));
     }
     return e;
+}
+
+/** As ExportReport in Kotlin reads it. */
+jdoubleArray toReport(JNIEnv* env, const SoundReport& report) {
+    const jdouble v[] = {jdouble(report.clipped), report.lowest};
+    jdoubleArray a = env->NewDoubleArray(2);
+    if (a) env->SetDoubleArrayRegion(a, 0, 2, v);
+    return a;
+}
+
+/** What a transition shows beside a frame: number otherFrame of this decoder, or nothing if that is 0. kind and share are as for between(). */
+#define BESIDE jlong other, jint otherFrame, jint kind, jdouble share
+
+/** The finished picture, or null if this decoder gives the frames as they are. */
+FramePtr finishedFrame(DecoderHandle* d, jint frame, BESIDE) {
+    if (!d->stage) {
+        if (other) throw Error("Transitions need a size of the picture.");
+        return nullptr;
+    }
+    FramePtr f = d->stage->get(frame);
+    if (!other) return f;
+    auto* o = reinterpret_cast<DecoderHandle*>(other);
+    if (!o->stage) throw Error("Transitions need a size of the picture.");
+    return between(std::move(f), o->stage->get(otherFrame).get(), static_cast<Transition::Kind>(kind), share, d->pool);
 }
 
 /** The finished sound of one track, for playing. */
@@ -493,10 +530,10 @@ JNI(void, useFont)(JNIEnv* env, jobject, jbyteArray data) {
         useFont(std::move(bytes));
     });
 }
-JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {
+JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, BESIDE, jobject bitmap) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const FramePtr finished = d->stage ? d->stage->get(frame) : nullptr;
+        const FramePtr finished = finishedFrame(d, frame, other, otherFrame, kind, share);
         const AVFrame* f = finished ? finished.get() : d->decoder->get(frame);
         AndroidBitmapInfo info;
         void* pixels;
@@ -540,10 +577,10 @@ JNI(jintArray, findBorders)(JNIEnv* env, jobject, jlong source, jint first, jint
 }
 
 /** Writes one frame as PNG to an empty file. */
-JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jint fd) {
+JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, BESIDE, jint fd) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const FramePtr finished = d->stage ? d->stage->get(frame) : nullptr;
+        const FramePtr finished = finishedFrame(d, frame, other, otherFrame, kind, share);
         const AVFrame* f = finished ? finished.get() : d->decoder->get(frame);
         AVRational aspect = f->sample_aspect_ratio;
         if (aspect.num <= 0 || aspect.den <= 0) aspect = {1, 1};
@@ -616,11 +653,11 @@ JNI(jlong, soundBytes)(JNIEnv* env, jobject, SEGMENTS, TRACKS) {
     });
 }
 
-/** Writes a file with the first track only. Returns the number of clipped samples, as the other exports do. */
-JNI(jlong, saveSound)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jint container, jint fd, jobject progress) {
+/** Writes a file with the first track only. Returns what became of loud sound, as the other exports do. */
+JNI(jdoubleArray, saveSound)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jint container, jint fd, jobject progress) {
     return guard(env, [&] {
-        return jlong(saveSound(tracksFrom(env, longs, ints, gains, languages).at(0), Layout::of(segmentsFrom(env, sources, ranges), NANO, start),
-                               static_cast<Container>(container), fd, progressFrom(env, progress)));
+        return toReport(env, saveSound(tracksFrom(env, longs, ints, gains, languages).at(0), Layout::of(segmentsFrom(env, sources, ranges), NANO, start),
+                                       static_cast<Container>(container), fd, progressFrom(env, progress)));
     });
 }
 
@@ -719,10 +756,10 @@ JNI(jboolean, needsSetsInStream)(JNIEnv* env, jobject, jlong first, jlong other)
                jlongArray subtitleVideos, jintArray subtitleInts, jobjectArray subtitleTexts
 #define ALL_EXTRAS extrasFrom(env, tags, trackNames, chapterStarts, chapterNames, subtitleVideos, subtitleInts, subtitleTexts)
 
-JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jint fd, jobject progress) {
+JNI(jdoubleArray, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jint fd, jobject progress) {
     return guard(env, [&] {
-        return jlong(copySegments(segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages), start,
-                                  static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS));
+        return toReport(env, copySegments(segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages), start,
+                                          static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS));
     });
 }
 
@@ -787,13 +824,13 @@ JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, j
 /** For tests. */
 JNI(void, breakPhoneDecoder)(JNIEnv*, jobject, jint failAt, jint changeAt) { breakPhoneDecoder(failAt, changeAt); }
 
-JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jobjectArray effects, jstring notes,
+JNI(jdoubleArray, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jobjectArray effects, jstring notes,
                            jint fd, jobject progress) {
     return guard(env, [&] {
         VideoEncoding how = encodingFrom(env, encoding);
         how.folder = textOf(env, notes);
-        return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges, effects), tracksFrom(env, longs, ints, gains, languages),
-                                      start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS, how));
+        return toReport(env, reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges, effects), tracksFrom(env, longs, ints, gains, languages),
+                                              start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS, how));
     });
 }
 

@@ -130,7 +130,7 @@ val EditorState.wantedPicture: SourceFrame?
             Adjust.Draw -> now.copy(fadeIn = null, fadeOut = null)
             else -> now.copy(zoom = null, fadeIn = null, fadeOut = null)
         }
-        return draft.timeline.sourceFrame(draft.frame).copy(finish = Finish(shown, OutputPicture(main!!.source, wholeOf(how.what))))
+        return draft.timeline.sourceFrame(draft.frame).copy(finish = Finish(shown, OutputPicture(main!!.source, wholeOf(how.what))), mix = null)
     }
 
 /** With the part that the user has set on the picture. */

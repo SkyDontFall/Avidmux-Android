@@ -114,5 +114,8 @@ private:
     } picture_, small_, large_;
 };
 
+/** Where the color samples lie among those of brightness, across and down: 0 at the first of a pair, 1 at the second. */
+std::pair<double, double> storedColorPlace(const AVFrame* f);
+
 /** Puts planes of YUV 4:2:0 into the layout that an encoder takes. */
 FramePtr packed(FramePtr planes, AVPixelFormat format, FramePool& pool);

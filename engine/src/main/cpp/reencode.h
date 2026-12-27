@@ -26,6 +26,6 @@ std::pair<int, int> outputSize(const Source& main, Container container, const Vi
  * sources are fitted into it with black borders. Where the container cannot say that the picture is turned, it is turned
  * itself. The sound, the look and the extras are as for copySegments().
  */
-int64_t reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
-                         int64_t start, Container container, int outFd, const Progress& progress, const Look& look = {},
-                         const Extras& extras = {}, const VideoEncoding& encoding = {});
+SoundReport reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
+                             int64_t start, Container container, int outFd, const Progress& progress, const Look& look = {},
+                             const Extras& extras = {}, const VideoEncoding& encoding = {});

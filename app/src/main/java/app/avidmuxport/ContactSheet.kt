@@ -6,11 +6,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import app.avidmuxport.engine.EditStills
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Progress
-import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.Timeline
-import app.avidmuxport.engine.VideoSource
 import java.util.concurrent.CancellationException
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -73,21 +72,13 @@ data class ContactSheet(val columns: Int = 4, val rows: Int = 4, val width: Int 
             val widest = measureText(formatTime(timeline.durationUs))
             if (widest > layout.cellWidth) textSize *= layout.cellWidth / widest
         }
-        var decoder: StillDecoder? = null
-        var source: VideoSource? = null
-        try {
+        EditStills().use { stills ->
             for ((i, frame) in frames.withIndex()) {
                 if (!progress.onProgress(i.toDouble() / frames.size)) throw CancellationException()
                 val place = timeline.sourceFrame(frame, output)
-                if (place.source != source) {
-                    decoder?.close()
-                    decoder = null
-                    source = place.source as VideoSource
-                    decoder = StillDecoder(source)
-                }
                 val own = place.aspect
                 val wide = minOf(layout.cellWidth.toDouble(), layout.cellHeight * own)
-                val picture = decoder!!.render(place.frame, maxOf(wide, wide / own).roundToInt(), place.finish)
+                val picture = stills.render(place, maxOf(wide, wide / own).roundToInt())
                 val x = layout.left(i).toFloat()
                 val y = layout.top(i).toFloat()
                 canvas.drawRect(x, y, x + layout.cellWidth, y + layout.cellHeight, black)
@@ -95,8 +86,6 @@ data class ContactSheet(val columns: Int = 4, val rows: Int = 4, val width: Int 
                 picture.recycle()
                 if (times) canvas.drawText(formatTime(timeline.startUs(frame)), x + layout.cellWidth / 2f, y + layout.cellHeight + layout.strip * 0.8f, text)
             }
-        } finally {
-            decoder?.close()
         }
         return sheet
     }

@@ -166,7 +166,7 @@ data class EditorState(
     fun outputFor(format: PictureFormat): OutputPicture? = if (format == PictureFormat.Jpeg) output.withoutHdr(main!!.source) else output
 
     /** The current frame as an export has it before it is encoded. */
-    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output).let { if (showsBefore) it.copy(finish = it.finish?.copy(effects = Effects())) else it } }
+    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output).let { if (showsBefore) it.withoutEffects() else it } }
 
     /** Whether the current frame has effects of its own that the user can compare with the frame before them. */
     val canCompare: Boolean get() = draft?.run { timeline.segments[timeline.segmentAt(frame)].effects != Effects() } == true && output != null
@@ -1152,7 +1152,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun showFrame(frame: SourceFrame) {
         // The video may have been closed since this frame was asked for.
-        if (frame.source !in state.value.videos || frame.finish?.let { it.output.main in state.value.videos } == false) return
+        if (frame.source !in state.value.videos || frame.mix?.let { it.other.source in state.value.videos } == false || frame.finish?.let { it.output.main in state.value.videos } == false) return
         try {
             val picture = stills.render(frame, detail)
             _state.update { it.copy(picture = picture, pictureFrame = frame, pictureProblem = null) }
@@ -1243,7 +1243,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             log.error("Opening an export", e)
             return@whileOpening say(explain(e))
         }
-        val original = Timeline.of(edit.segments)
+        val original = Timeline.ofExport(edit.segments)
         if (state.value.canCompare(saved) && result.index.count == original.frameCount) {
             _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result, edit.output)) }
         } else {

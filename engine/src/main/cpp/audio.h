@@ -79,13 +79,17 @@ private:
     int left_ = 0;  // of the block, read from its end
 };
 
+class Mixer;
+
 /**
  * The finished sound of an output track before encoding: cut, moved, mixed, resampled and with its gain. The
  * preview, the search for the peak and every export read this.
  */
 class SoundStream {
 public:
-    SoundStream(const SoundTrack& track, const Layout& layout, const AVChannelLayout* channels = nullptr);
+    /** clips says whether what gets too loud is cut off. */
+    SoundStream(const SoundTrack& track, const Layout& layout, const AVChannelLayout* channels = nullptr, bool clips = true);
+    ~SoundStream();
 
     const AudioFormat& format() const { return format_; }
     /** In samples per channel. */
@@ -94,11 +98,11 @@ public:
     void seek(int64_t sample) { pos_ = sample; }
     /** Fills count samples per channel, starting at offset in each plane. After the end there is silence. */
     void read(float** planes, int offset, int count);
-    /** Samples so far that the gain, the volume curve or the fades pushed past the highest value there is. */
-    int64_t clipped() const { return clipped_; }
+    /** Of what was read so far. */
+    SoundReport report() const;
 
 private:
-    /** The pieces one after the other, from at_ on. */
+    /** The pieces one after the other, from at_ on. In a transition, the one becomes the other evenly, so that no sample gets louder than those of both. */
     void seekPieces(int64_t sample);
     void readPieces(float** planes, int offset, int count);
     /** The same with another pitch, from this sample on. */
@@ -108,6 +112,8 @@ private:
     /** What the volume curve and the fades multiply this sample with. */
     double envelope(int64_t sample) const;
 
+    std::unique_ptr<Mixer> mixer_;  // instead of all that follows, for a track that has parts
+    const bool clips_;
     SoundTrack track_;  // only pitch, curve and ramps count here
     int64_t pos_ = 0;   // of the output
     std::unique_ptr<Glide> pitchGlide_;
@@ -124,18 +130,28 @@ private:
     int64_t shaperAt_ = 0;  // the sample the shaper goes on with
     int64_t length_, at_ = 0, clipped_ = 0;
     size_t piece_ = 0;
-    /** Gets ready to read a piece from the current place on. */
-    void start(const Piece& p);
-    void take(float** planes, int offset, int count);
 
-    std::unique_ptr<AudioReader> reader_;
-    std::unique_ptr<BackwardReader> backward_;  // instead of the reader for a piece that is reversed
-    // What makes another speed of what they read, if the reader cannot do it alone.
-    std::unique_ptr<Tempo> tempo_;
-    std::unique_ptr<Glide> glide_;
-    int readerSpeed_ = 100;
-    bool reversing_ = false;
-    bool ready_ = false;  // the reader is at at_
+    /** Reads one piece. */
+    struct Voice {
+        size_t piece = SIZE_MAX;
+        int64_t at = 0;  // the sample it goes on with
+        std::unique_ptr<AudioReader> reader;
+        std::unique_ptr<BackwardReader> backward;  // instead of the reader for a piece that is reversed
+        // What makes another speed of what they read, if the reader cannot do it alone.
+        std::unique_ptr<Tempo> tempo;
+        std::unique_ptr<Glide> glide;
+        int readerSpeed = 100;
+        bool reversing = false;
+    };
+    Voice now_, next_;  // the current piece, and in a transition the one after it
+    std::vector<std::vector<float>> mixed_;  // what next_ has read
+
+    int64_t endOf(size_t piece) const { return sampleAt(pieces_[piece].out + pieces_[piece].length); }
+    /** Gets ready to read a piece from the current place on. */
+    void start(Voice& v, size_t piece);
+    static void take(Voice& v, float** planes, int offset, int count);
+    /** Fills count samples from the current place on, with the fades of this piece alone. */
+    void readPiece(Voice& v, size_t piece, float** planes, int offset, int count);
 };
 
 /**

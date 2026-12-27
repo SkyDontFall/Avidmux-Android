@@ -12,8 +12,8 @@ std::string pictureProblem(const Source& source, Container container);
  * All sources must pass joinProblem(). Segments must start on one of Source::copyStarts(), or joinStarts() after
  * another segment, and end on one of Source::copyEnds(). The container must store the look, unless that is plain.
  */
-int64_t copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-                     Container container, int outFd, const Progress& progress, const Look& look = {},
+SoundReport copySegments(const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
+                         Container container, int outFd, const Progress& progress, const Look& look = {},
                      const Extras& extras = {});
 
 /**

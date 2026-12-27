@@ -100,12 +100,19 @@ data class Motion(val speed: Speed = Speed.NORMAL, val reversed: Boolean = false
 }
 
 /** What the native side takes for each segment: see segmentsFrom() there. */
-internal fun List<Segment>.nativeRanges(): LongArray = flatMap { s ->
-    s.motion.run {
-        listOf(
-            s.frames.first.toLong(), s.frames.last.toLong(), speed.percent.toLong(), if (speed.keepsPitch) 1L else 0L,
-            (speed.ramp?.startUs ?: 0) * 1000, (speed.ramp?.endUs ?: 0) * 1000, (speed.ramp?.toPercent ?: 100).toLong(),
-            if (reversed) 1L else 0L, if (silent) 1L else 0L, (still ?: -1).toLong(), holdUs * 1000,
-        )
-    }
-}.toLongArray()
+internal fun List<Segment>.nativeRanges(): LongArray {
+    val timeline = if (overlaps) Timeline.ofExport(this) else null
+    return flatMapIndexed { i, s ->
+        val (alone, mixed) = timeline?.nativeFrames(i) ?: (0..<s.count to emptyList())
+        s.motion.numbers(s) + listOf(
+            alone.first.toLong(), alone.last.toLong(), s.skipUs * 1000, s.dropUs * 1000,
+            (s.transition?.kind?.ordinal ?: 0).toLong(), (s.transition?.lengthUs ?: 0) * 1000, mixed.size / 3L,
+        ) + mixed
+    }.toLongArray()
+}
+
+private fun Motion.numbers(s: Segment): List<Long> = listOf(
+    s.frames.first.toLong(), s.frames.last.toLong(), speed.percent.toLong(), if (speed.keepsPitch) 1L else 0L,
+    (speed.ramp?.startUs ?: 0) * 1000, (speed.ramp?.endUs ?: 0) * 1000, (speed.ramp?.toPercent ?: 100).toLong(),
+    if (reversed) 1L else 0L, if (silent) 1L else 0L, (still ?: -1).toLong(), holdUs * 1000,
+)

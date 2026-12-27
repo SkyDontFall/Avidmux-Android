@@ -198,6 +198,10 @@ available, and the first one belongs to Phase 4. A phone that is less than half 
 passed. Engine: 70 of 70 (the 5 `SmartCutTest` experiments are left out, as always). App: 27 of 27. Checks by hand of Parts A to E
 are still open.
 
+(P) `testclips/phone_tests.py`, 28 December 2026, on the third test phone (Android 16), on `d04c9a7` with nothing uncommitted: all
+passed. Engine: 72 of 72 (the 5 `SmartCutTest` experiments are left out). App: 27 of 27. 481 clips, 0 problems. This includes Parts F
+and G and the silent FLAC clip.
+
 ## Bug 35, repaired
 
 (P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,

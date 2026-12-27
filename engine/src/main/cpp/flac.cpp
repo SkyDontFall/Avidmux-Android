@@ -58,7 +58,7 @@ FlacCopy::FlacCopy(const AVCodecParameters* from) {
 
 void FlacCopy::renumber(AVPacket* pkt) {
     const uint8_t* d = pkt->data;
-    if (pkt->size < 16 || d[0] != 0xFF || (d[1] & 0xFC) != 0xF8) throw Error("The FLAC sound is damaged.");
+    if (pkt->size < 5 || d[0] != 0xFF || (d[1] & 0xFC) != 0xF8) throw Error("The FLAC sound is damaged.");
     const bool countsSamples = d[1] & 1;
     const int oldSize = codedSize(d[4]);
     const int block = d[2] >> 4, rate = d[2] & 15;

@@ -20,7 +20,7 @@ class Stills {
     suspend fun render(frame: SourceFrame, detail: Boolean): Bitmap = withContext(thread) {
         val source = frame.source as VideoSource
         if (source !in decoders && decoders.size >= MAX_DECODERS) decoders.remove(decoders.keys.first())!!.close()
-        decoders.getOrPut(source) { StillDecoder(source) }.render(frame.frame, if (detail) DETAIL_SIDE else PREVIEW_SIDE)
+        decoders.getOrPut(source) { StillDecoder(source) }.render(frame.frame, if (detail) DETAIL_SIDE else PREVIEW_SIDE, frame.finish)
     }
 
     /** Runs [then] once this video is no longer in use here. */

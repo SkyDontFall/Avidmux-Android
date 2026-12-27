@@ -15,6 +15,8 @@
 
 #include "animation.h"
 #include "black.h"
+#include "borders.h"
+#include "scenes.h"
 #include "decoder.h"
 #include "describe.h"
 #include "grab.h"
@@ -23,6 +25,12 @@
 #include "reencode.h"
 #include "remux.h"
 #include "render.h"
+#include "images.h"
+#include "follow.h"
+#include "steady.h"
+#include "looks.h"
+#include "text.h"
+#include "stage.h"
 
 extern "C" {
 #include <libavcodec/jni.h>
@@ -168,8 +176,10 @@ jlong keep(MediaRef file) {
 struct DecoderHandle {
     SourceRef source;
     std::unique_ptr<FrameDecoder> decoder;
-    DecoderHandle(const SourceRef& s, bool rough)
-        : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source)) {}
+    /** Makes finished pictures of the frames, if there are effects. */
+    std::unique_ptr<Stage> stage;
+    DecoderHandle(const SourceRef& s, bool rough, bool phones)
+        : source(s), decoder(rough ? FrameDecoder::rough(*source) : std::make_unique<FrameDecoder>(*source, 160 << 20, phones)) {}
 };
 
 template <class T>
@@ -186,30 +196,61 @@ jlongArray toLongs(JNIEnv* env, const std::vector<int64_t>& v) {
     return a;
 }
 
-std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jintArray ranges) {
+std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
+    std::vector<std::string> v;
+    for (jsize i = 0, n = env->GetArrayLength(array); i < n; i++) {
+        auto text = static_cast<jstring>(env->GetObjectArrayElement(array, i));
+        if (env->ExceptionCheck()) throw JavaException{};
+        v.push_back(textOf(env, text));
+        env->DeleteLocalRef(text);
+    }
+    return v;
+}
+
+/** ranges has what nativeRanges() in Kotlin says for each segment. effects has what Effects.toNative() makes for each segment, or is null where they do not matter. */
+std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ranges, jobjectArray effects = nullptr) {
     const jsize n = env->GetArrayLength(sources);
     std::vector<jlong> handles(n);
-    std::vector<jint> r(2 * n);
+    constexpr int EACH = 11;
+    std::vector<jlong> r(EACH * n);
     env->GetLongArrayRegion(sources, 0, n, handles.data());
-    env->GetIntArrayRegion(ranges, 0, 2 * n, r.data());
+    env->GetLongArrayRegion(ranges, 0, EACH * n, r.data());
     if (env->ExceptionCheck()) throw JavaException{};
     std::vector<Segment> v;
-    for (jsize i = 0; i < n; i++) v.push_back({sourceAt(handles[i]), r[2 * i], r[2 * i + 1]});
+    for (jsize i = 0; i < n; i++) {
+        const jlong* a = r.data() + EACH * i;
+        v.push_back({sourceAt(handles[i]), int(a[0]), int(a[1]), {}, {int(a[2]), a[3] != 0, a[4], a[5], int(a[6]), a[7] != 0, a[8] != 0, int(a[9]), a[10]}});
+    }
+    if (effects) {
+        const auto texts = textsOf(env, effects);
+        for (jsize i = 0; i < n; i++) v[i].effects = Effects::parse(texts.at(i));
+    }
     return v;
 }
 
 /** What NativeTracks in Kotlin holds. */
-constexpr int LONGS = 3, INTS = 15;
+constexpr int LONGS = 3, INTS = 21;
 
 std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages) {
-    const jsize n = env->GetArrayLength(gains);
+    const jsize n = env->GetArrayLength(languages);
     std::vector<jlong> l(n * LONGS);
     std::vector<jint> i(n * INTS);
-    std::vector<jdouble> g(n);
+    std::vector<jdouble> g(size_t(env->GetArrayLength(gains)));
     env->GetLongArrayRegion(longs, 0, n * LONGS, l.data());
     env->GetIntArrayRegion(ints, 0, n * INTS, i.data());
-    env->GetDoubleArrayRegion(gains, 0, n, g.data());
+    env->GetDoubleArrayRegion(gains, 0, jsize(g.size()), g.data());
     if (env->ExceptionCheck()) throw JavaException{};
+    // For each track: the gain, the number of points of the volume curve and each as time and dB, the number of fades and each as four times.
+    size_t at = 0;
+    const auto next = [&] {
+        if (at >= g.size()) throw Error("The sound settings are incomplete.");
+        return g[at++];
+    };
+    const auto count = [&] {
+        const double c = next();
+        if (!(c >= 0 && c <= 100000)) throw Error("The sound settings are not valid.");
+        return size_t(c);
+    };
     std::vector<SoundTrack> v;
     for (jsize k = 0; k < n; k++) {
         const jlong* a = &l[k * LONGS];
@@ -230,23 +271,26 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         t.bits = b[6];
         t.inputs = b[7];
         t.map.assign(b + 9, b + 9 + b[8]);
-        t.gain = g[k];
+        t.gain = next();
+        for (size_t c = count(); c > 0; c--) {
+            const double time = next();
+            t.curve.emplace_back(time, next());
+        }
+        for (size_t c = count(); c > 0; c--) {
+            SoundTrack::Ramp r{};
+            r.zoneStart = next(), r.zoneEnd = next(), r.zero = next(), r.full = next();
+            t.ramps.push_back(r);
+        }
+        t.shape = {b[15], b[16], b[17], b[18]};
+        t.pitch = b[19];
+        t.tempo = b[20];
+        if (t.tempo != 100 && !t.file) throw Error("Only an added file can have another tempo.");
         auto text = static_cast<jstring>(env->GetObjectArrayElement(languages, k));
         t.language = textOf(env, text);
         env->DeleteLocalRef(text);
         v.push_back(std::move(t));
     }
-    return v;
-}
-
-std::vector<std::string> textsOf(JNIEnv* env, jobjectArray array) {
-    std::vector<std::string> v;
-    for (jsize i = 0, n = env->GetArrayLength(array); i < n; i++) {
-        auto text = static_cast<jstring>(env->GetObjectArrayElement(array, i));
-        if (env->ExceptionCheck()) throw JavaException{};
-        v.push_back(textOf(env, text));
-        env->DeleteLocalRef(text);
-    }
+    if (at != g.size()) throw Error("The sound settings do not fit.");
     return v;
 }
 
@@ -385,17 +429,75 @@ JNI(jintArray, copyEnds)(JNIEnv* env, jobject, jlong source) {
     return guard(env, [&] { return toInts(env, sourceAt(source)->copyEnds()); });
 }
 
-JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough) {
+JNI(jlong, openDecoder)(JNIEnv* env, jobject, jlong source, jboolean rough, jboolean phones) {
     return guard(env,
-                 [&] { return reinterpret_cast<jlong>(new DecoderHandle(sourceAt(source), rough)); });
+                 [&] { return reinterpret_cast<jlong>(new DecoderHandle(sourceAt(source), rough, phones)); });
 }
 JNI(void, closeDecoder)(JNIEnv*, jobject, jlong decoder) {
     delete reinterpret_cast<DecoderHandle*>(decoder);
 }
+JNI(void, finishFrames)(JNIEnv* env, jobject, jlong decoder, jlong main, jstring effects, jint width, jint height, jint colors) {
+    guard(env, [&] {
+        auto* d = reinterpret_cast<DecoderHandle*>(decoder);
+        d->stage.reset();
+        if (width) d->stage = std::make_unique<Stage>(*d->source, *d->decoder, Effects::parse(textOf(env, effects)), Size{width, height},
+                                                      Colors::of(*sourceAt(main)).converted(static_cast<Colors::Convert>(colors)));
+    });
+}
+JNI(jstring, lutProblem)(JNIEnv* env, jobject, jstring path) {
+    return guard(env, [&] {
+        std::string problem;
+        try {
+            Cube::read(textOf(env, path));
+        } catch (const Error& e) {
+            problem = e.what();
+        }
+        return env->NewStringUTF(problem.c_str());
+    });
+}
+JNI(jintArray, pictureSize)(JNIEnv* env, jobject, jstring path) {
+    return guard(env, [&] {
+        const FramePtr f = readPicture(textOf(env, path));
+        return toInts(env, std::vector<int>{f->width, f->height});
+    });
+}
+/** Where the area goes from frame first on: the time where the object was lost or -1, then the time and middle of each frame. */
+JNI(jdoubleArray, followArea)(JNIEnv* env, jobject, jlong source, jint first, jint last, jdouble left, jdouble top, jdouble width, jdouble height, jobject progress) {
+    return guard(env, [&] {
+        const Source& s = *sourceAt(source);
+        const auto timeOf = [&](int n) { return double(av_rescale_q(s.frame(n).pts - s.frame(0).pts, s.video()->time_base, {1, 1000000})); };
+        Effects::Area area;
+        area.left = left, area.top = top, area.width = width, area.height = height;
+        const Followed f = follow(s, first, last, area, progressFrom(env, progress));
+        std::vector<double> out{f.lost < 0 ? -1. : timeOf(f.lost)};
+        for (size_t i = 0; i < f.middles.size(); i++) out.insert(out.end(), {timeOf(first + int(i)), f.middles[i].first, f.middles[i].second});
+        jdoubleArray array = env->NewDoubleArray(jsize(out.size()));
+        env->SetDoubleArrayRegion(array, 0, jsize(out.size()), out.data());
+        return array;
+    });
+}
+JNI(jdoubleArray, examineShake)(JNIEnv* env, jobject, jlong source, jint first, jint last, jobject progress) {
+    return guard(env, [&] {
+        const std::vector<Steady> found = examineShake(*sourceAt(source), first, last, progressFrom(env, progress));
+        std::vector<double> out;
+        for (const Steady& s : found) out.insert(out.end(), {double(s.time), s.x, s.y, s.angle, s.zoom});
+        jdoubleArray array = env->NewDoubleArray(jsize(out.size()));
+        env->SetDoubleArrayRegion(array, 0, jsize(out.size()), out.data());
+        return array;
+    });
+}
+JNI(void, useFont)(JNIEnv* env, jobject, jbyteArray data) {
+    guard(env, [&] {
+        std::string bytes(size_t(env->GetArrayLength(data)), '\0');
+        env->GetByteArrayRegion(data, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+        useFont(std::move(bytes));
+    });
+}
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject bitmap) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const AVFrame* f = d->decoder->get(frame);
+        const FramePtr finished = d->stage ? d->stage->get(frame) : nullptr;
+        const AVFrame* f = finished ? finished.get() : d->decoder->get(frame);
         AndroidBitmapInfo info;
         void* pixels;
         if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
@@ -403,7 +505,7 @@ JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jobject 
             AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0)
             throw Error("The preview image could not be written.");
         try {
-            renderRgba(f, d->source->rotation(), static_cast<uint8_t*>(pixels),
+            renderRgba(f, finished ? 0 : d->source->rotation(), static_cast<uint8_t*>(pixels),
                        static_cast<int>(info.stride), static_cast<int>(info.width),
                        static_cast<int>(info.height));
         } catch (...) {
@@ -419,14 +521,33 @@ JNI(jint, findBlack)(JNIEnv* env, jobject, jlong source, jint first, jint last, 
     return guard(env, [&] { return jint(findBlack(*sourceAt(source), first, last, backward, progressFrom(env, progress))); });
 }
 
+/** For each frame, how much it looks like the start of a new scene. */
+JNI(jfloatArray, sceneScores)(JNIEnv* env, jobject, jlong source, jint first, jint last, jobject progress) {
+    return guard(env, [&] {
+        const auto scores = sceneScores(*sourceAt(source), first, last, progressFrom(env, progress));
+        jfloatArray out = env->NewFloatArray(jsize(scores.size()));
+        if (out) env->SetFloatArrayRegion(out, 0, jsize(scores.size()), scores.data());
+        return out;
+    });
+}
+
+/** Left, top, width and height of the picture inside of its black borders, or null. */
+JNI(jintArray, findBorders)(JNIEnv* env, jobject, jlong source, jint first, jint last, jstring effects, jobject progress) {
+    return guard(env, [&]() -> jintArray {
+        const auto c = findBorders(*sourceAt(source), first, last, Effects::parse(textOf(env, effects)), progressFrom(env, progress));
+        return c.width ? toInts(env, std::vector<int>{c.left, c.top, c.width, c.height}) : nullptr;
+    });
+}
+
 /** Writes one frame as PNG to an empty file. */
 JNI(void, grabFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, jint fd) {
     guard(env, [&] {
         auto* d = reinterpret_cast<DecoderHandle*>(decoder);
-        const AVFrame* f = d->decoder->get(frame);
+        const FramePtr finished = d->stage ? d->stage->get(frame) : nullptr;
+        const AVFrame* f = finished ? finished.get() : d->decoder->get(frame);
         AVRational aspect = f->sample_aspect_ratio;
         if (aspect.num <= 0 || aspect.den <= 0) aspect = {1, 1};
-        PacketPtr png = encodePng(f, d->source->rotation(), aspect);
+        PacketPtr png = encodePng(f, finished ? 0 : d->source->rotation(), aspect);
         for (int done = 0; done < png->size;) {
             const ssize_t n = write(fd, png->data + done, png->size - done);
             if (n < 0 && errno == EINTR) continue;
@@ -444,7 +565,7 @@ JNI(jstring, pictureProblem)(JNIEnv* env, jobject, jlong source, jint container)
 
 // Segments are given as one source each and, in ranges, their first and last frame in turn. start is when in the
 // edited video the first one begins, in nanoseconds. longs, ints, gains and languages describe the audio tracks.
-#define SEGMENTS jlongArray sources, jintArray ranges, jlong start
+#define SEGMENTS jlongArray sources, jlongArray ranges, jlong start
 #define TRACKS jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages
 
 /** Why each track cannot be copied, or empty where it can. Reads a little of the files. */
@@ -467,6 +588,22 @@ JNI(jdouble, peak)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jobject progress) {
     return guard(env, [&] {
         return jdouble(peakOf(tracksFrom(env, longs, ints, gains, languages).at(0), Layout::of(segmentsFrom(env, sources, ranges), NANO, start),
                               progressFrom(env, progress)));
+    });
+}
+
+/** The silent parts of the first track as it is heard, in microseconds of the result: start and end of each, one after the other. */
+JNI(jlongArray, silences)(JNIEnv* env, jobject, SEGMENTS, TRACKS, jdouble limit, jlong shortestUs, jlong keepUs, jobject progress) {
+    return guard(env, [&]() -> jlongArray {
+        const auto track = tracksFrom(env, longs, ints, gains, languages).at(0);
+        const auto layout = Layout::of(segmentsFrom(env, sources, ranges), NANO, start);
+        std::vector<jlong> times;
+        for (const auto& [from, to] : silencesOf(track, layout, limit, shortestUs, keepUs, progressFrom(env, progress))) {
+            times.push_back(from);
+            times.push_back(to);
+        }
+        jlongArray out = env->NewLongArray(static_cast<jsize>(times.size()));
+        if (out) env->SetLongArrayRegion(out, 0, static_cast<jsize>(times.size()), times.data());
+        return out;
     });
 }
 
@@ -589,24 +726,28 @@ JNI(jlong, exportCopy)(JNIEnv* env, jobject, SEGMENTS, TRACKS, LOOK, EXTRAS, jin
     });
 }
 
-#define ANIMATION jlongArray sources, jintArray ranges, jboolean webp, jint width, jint height, jint rate, jint plays, jint quality
+#define ANIMATION jlongArray sources, jlongArray ranges, jobjectArray effects, jlong main, jint pictureWidth, jint pictureHeight, jboolean sdr, jboolean webp, jint width, jint height, \
+    jint rate, jint plays, jint quality
+
+/** main decides about the colors of finished pictures. It is 0 where there are none. */
+#define ANIMATION_FROM {webp != 0, width, height, double(rate), plays, quality, {pictureWidth, pictureHeight}, pictureWidth ? Colors::of(*sourceAt(main)).converted(sdr ? Colors::Convert::Picture : Colors::Convert::No) : Colors{}}
 
 JNI(void, writeAnimation)(JNIEnv* env, jobject, ANIMATION, jint fd, jobject progress) {
-    guard(env, [&] { writeAnimation(segmentsFrom(env, sources, ranges), {webp != 0, width, height, double(rate), plays, quality}, fd, progressFrom(env, progress)); });
+    guard(env, [&] { writeAnimation(segmentsFrom(env, sources, ranges, effects), ANIMATION_FROM, fd, progressFrom(env, progress)); });
 }
 
 JNI(jlong, animationSize)(JNIEnv* env, jobject, ANIMATION, jobject progress) {
     return guard(env, [&] {
-        return jlong(animationSize(segmentsFrom(env, sources, ranges), {webp != 0, width, height, double(rate), plays, quality}, progressFrom(env, progress)));
+        return jlong(animationSize(segmentsFrom(env, sources, ranges, effects), ANIMATION_FROM, progressFrom(env, progress)));
     });
 }
 
 /** What VideoSettings.toNative() makes. */
 static VideoEncoding encodingFrom(JNIEnv* env, jlongArray encoding) {
-    jlong v[8];
-    env->GetLongArrayRegion(encoding, 0, 8, v);
+    jlong v[13];
+    env->GetLongArrayRegion(encoding, 0, 13, v);
     if (env->ExceptionCheck()) throw JavaException{};
-    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}};
+    return {static_cast<Encoder>(v[0]), v[1], int(v[2]), int(v[3]), v[4] != 0, double(v[5]), int(v[6]), v[7] != 0, {}, {int(v[8]), int(v[9])}, {int(v[10]), int(v[11])}, v[12] != 0, {}};
 }
 
 /** Empty if video can be encoded for this container, else why not. */
@@ -629,7 +770,7 @@ JNI(jstring, newPicture)(JNIEnv* env, jobject, jlong main, jint container, jlong
 }
 
 /** One warning per line. */
-JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jintArray ranges, jint container, jlongArray encoding) {
+JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sources, jlongArray ranges, jint container, jlongArray encoding) {
     return guard(env, [&] {
         std::string all;
         for (auto& w : reencodeWarnings(*sourceAt(main), segmentsFrom(env, sources, ranges), static_cast<Container>(container), encodingFrom(env, encoding)))
@@ -639,19 +780,19 @@ JNI(jstring, reencodeWarnings)(JNIEnv* env, jobject, jlong main, jlongArray sour
 }
 
 /** Empty if the phone's decoder gives the same pictures as FFmpeg's, else what is different. */
-JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, jintArray ranges, jobject progress) {
+JNI(jstring, phoneDecoderDifference)(JNIEnv* env, jobject, jlongArray sources, jlongArray ranges, jobject progress) {
     return guard(env, [&] { return env->NewStringUTF(phoneDecoderDifference(segmentsFrom(env, sources, ranges), progressFrom(env, progress)).c_str()); });
 }
 
 /** For tests. */
 JNI(void, breakPhoneDecoder)(JNIEnv*, jobject, jint failAt, jint changeAt) { breakPhoneDecoder(failAt, changeAt); }
 
-JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jstring notes,
+JNI(jlong, exportReencode)(JNIEnv* env, jobject, jlong main, SEGMENTS, TRACKS, LOOK, EXTRAS, jint container, jlongArray encoding, jobjectArray effects, jstring notes,
                            jint fd, jobject progress) {
     return guard(env, [&] {
         VideoEncoding how = encodingFrom(env, encoding);
         how.folder = textOf(env, notes);
-        return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges), tracksFrom(env, longs, ints, gains, languages),
+        return jlong(reencodeSegments(*sourceAt(main), segmentsFrom(env, sources, ranges, effects), tracksFrom(env, longs, ints, gains, languages),
                                       start, static_cast<Container>(container), fd, progressFrom(env, progress), {turn, {wide, high}}, ALL_EXTRAS, how));
     });
 }

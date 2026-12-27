@@ -61,34 +61,58 @@ fun slots(timeline: Timeline, fromUs: Double, toUs: Double, usPerHeight: Double)
         val segment = timeline.segments[i]
         val frames = segment.frames
         val index = segment.source.index
+        val begin = timeline.startUsOf(i)
         val wide = segment.source.info.displayAspect.coerceIn(0.5, 2.4) * usPerHeight
-        val step = SMALLEST_SLOT_US shl log2(wide / SMALLEST_SLOT_US).roundToInt().coerceIn(0, 40)
-        val start = index.startUs(frames.first)
-        val end = index.endUs(frames.last)
-        // From the source's clock to that of the edited video.
-        val shift = timeline.startUsOf(i) - start
-        val seen = maxOf(start, fromUs.toLong() - shift)..minOf(end - 1, toUs.toLong() - shift)
-        if (seen.isEmpty()) continue
-        val frameUs = (end - start).toDouble() / frames.count()
-        if (step >= FEW_FRAMES * frameUs && index.hasKeyframeIn(frames)) {
-            for (n in seen.first / step..seen.last / step) {
-                val from = maxOf(start, n * step)
-                val to = minOf(end, (n + 1) * step)
-                add(Slot(from + shift, to + shift, SourceFrame(segment.source, index.keyframeNear((from + to) / 2, frames))))
+        fun stepFor(us: Double) = SMALLEST_SLOT_US shl log2(us / SMALLEST_SLOT_US).roundToInt().coerceIn(0, 40)
+        fun steps(from: Long, until: Long, step: Long) = (from / step..(until - 1) / step).map { maxOf(from, it * step) to minOf(until, (it + 1) * step) }
+        val fromHere = (fromUs.toLong() - begin).coerceIn(0, segment.durationUs - 1)
+        val toHere = (toUs.toLong() - begin).coerceIn(fromHere, segment.durationUs - 1)
+        if (segment.motion.still != null || segment.motion.holdUs > 0) {
+            val same = SourceFrame(segment.source, segment.shownAt(0))
+            val step = stepFor(wide)
+            for ((a, b) in steps(fromHere / step * step, minOf(segment.durationUs, (toHere / step + 1) * step), step)) add(Slot(begin + a, begin + b, same))
+            continue
+        }
+        if (segment.motion.isForward && segment.motion.speed.isNormal) {
+            val step = SMALLEST_SLOT_US shl log2(wide / SMALLEST_SLOT_US).roundToInt().coerceIn(0, 40)
+            val start = index.startUs(frames.first)
+            val end = index.endUs(frames.last)
+            // From the source's clock to that of the edited video.
+            val shift = begin - start
+            val seen = maxOf(start, fromUs.toLong() - shift)..minOf(end - 1, toUs.toLong() - shift)
+            if (seen.isEmpty()) continue
+            val frameUs = (end - start).toDouble() / frames.count()
+            if (step >= FEW_FRAMES * frameUs && index.hasKeyframeIn(frames)) {
+                for (n in seen.first / step..seen.last / step) {
+                    val from = maxOf(start, n * step)
+                    val to = minOf(end, (n + 1) * step)
+                    add(Slot(from + shift, to + shift, SourceFrame(segment.source, index.keyframeNear((from + to) / 2, frames))))
+                }
+                continue
+            }
+            val few = 1 shl log2(wide / frameUs).roundToInt().coerceIn(0, 30)
+            for (n in index.frameAt(seen.first) / few..index.frameAt(seen.last) / few) {
+                val first = maxOf(frames.first, n * few)
+                val to = minOf(frames.last, n * few + few - 1)
+                val picture = SourceFrame(segment.source, (first + to) / 2)
+                val from = index.startUs(first)
+                val length = index.endUs(to) - from
+                // A frame that is shown for long has its picture several times.
+                val times = (length / wide).roundToLong().coerceAtLeast(1)
+                for (k in (seen.first - from).coerceAtLeast(0) * times / length..(seen.last - from).coerceAtMost(length - 1) * times / length)
+                    add(Slot(from + length * k / times + shift, from + length * (k + 1) / times + shift, picture))
             }
             continue
         }
-        val few = 1 shl log2(wide / frameUs).roundToInt().coerceIn(0, 30)
-        for (n in index.frameAt(seen.first) / few..index.frameAt(seen.last) / few) {
-            val first = maxOf(frames.first, n * few)
-            val to = minOf(frames.last, n * few + few - 1)
-            val picture = SourceFrame(segment.source, (first + to) / 2)
-            val from = index.startUs(first)
-            val length = index.endUs(to) - from
-            // A frame that is shown for long has its picture several times.
-            val times = (length / wide).roundToLong().coerceAtLeast(1)
-            for (k in (seen.first - from).coerceAtLeast(0) * times / length..(seen.last - from).coerceAtMost(length - 1) * times / length)
-                add(Slot(from + length * k / times + shift, from + length * (k + 1) / times + shift, picture))
+        val start = index.startUs(segment.frames.first)
+        val end = index.endUs(segment.frames.last)
+        // As much of the source as is that wide.
+        val step = stepFor(wide * (end - start) / segment.durationUs)
+        val places = listOf(fromHere, toHere).map { segment.placeAt(it.toDouble()).toLong().coerceIn(start, end - 1) }.sorted()
+        val shown = steps(places[0] / step * step, places[1] / step * step + step, step).map { (a, b) -> maxOf(start, a) to minOf(end, b) }
+        for ((a, b) in if (segment.motion.reversed) shown.asReversed() else shown) {
+            val (x, y) = listOf(a, b).map { begin + segment.timeAt(it.toDouble()).roundToLong() }.sorted()
+            add(Slot(x, y, SourceFrame(segment.source, index.keyframeNear((a + b) / 2, frames))))
         }
     }
 }
@@ -302,7 +326,9 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         fun partOf(piece: SoundPiece): LongRange? {
             val start = maxOf(from, piece.out)
             val end = minOf(until, piece.out + piece.length)
-            return if (start >= end) null else start - piece.out + piece.from..<end - piece.out + piece.from
+            if (start >= end) return null
+            val (a, b) = piece.inFile(start) to piece.inFile(end)
+            return minOf(a, b)..<maxOf(a, b)
         }
 
         fun addSilence(piece: SoundPiece) = raise(maxOf(from, piece.out), minOf(until, piece.out + piece.length), 0f)
@@ -310,7 +336,6 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         /** Block number [block] of the file, as far as it belongs to [piece]. */
         fun add(piece: SoundPiece, block: Long, loudness: ShortArray) {
             val part = partOf(piece) ?: return
-            val shift = piece.out - piece.from
             fun loud(i: Int) = loudness[i.coerceIn(0, BLOCK - 1)].toInt() and 0xffff
             for (i in 0..<BLOCK) {
                 val stretch = (block * BLOCK + i) * LoudnessReader.STRETCH
@@ -320,11 +345,13 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
                 // At a cut, what is loud may be in the part of this stretch that was cut away. The next one inside tells.
                 val inside = if (start > stretch) loud(i + 1) else if (end < stretch + LoudnessReader.STRETCH) loud(i - 1) else loud(i)
                 // Louder than full scale is cut off, as in exports.
-                raise(start + shift, end + shift, minOf(1f, minOf(loud(i), inside) * gain))
+                val (a, b) = piece.inEdit(start) to piece.inEdit(end)
+                raise(maxOf(from, minOf(a, b)), minOf(until, maxOf(a, b)), minOf(1f, minOf(loud(i), inside) * gain))
             }
         }
 
         private fun raise(start: Long, end: Long, peak: Float) {
+            if (start >= end) return
             for (c in ((start - from) / width).toInt()..((end - 1 - from) / width).toInt()) if (!(peaks[c] >= peak)) peaks[c] = peak
         }
 

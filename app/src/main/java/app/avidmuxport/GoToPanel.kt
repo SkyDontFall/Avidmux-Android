@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,16 +28,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.Scenes
+import app.avidmuxport.engine.Sensitivity
 import kotlin.math.abs
 
 /** Every place one can jump to. It stays open, so that the user can jump several times in a row. */
 @Composable
-fun GoToPanel(draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
+fun GoToPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
+    val scenes = state.scenes
     val timeline = draft.timeline
     val frame = draft.frame
     var typing by rememberSaveable { mutableStateOf(false) }
     /** The frame that is getting a name. */
     var naming by rememberSaveable { mutableStateOf<Int?>(null) }
+    var silent by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Go to", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -61,6 +66,10 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
             Place("Next black frame", frame < timeline.lastFrame, Modifier.weight(1f)) { model.findBlack(backward = false) }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Place("Find scene changes…", timeline.frameCount > 1, Modifier.weight(1f)) { model.findScenes() }
+            Place("Find silent parts…", state.heardTrack != null, Modifier.weight(1f)) { model.pause(); silent = true }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Place("Time…", true, Modifier.weight(1f)) { typing = true }
             Place("Name this frame…", draft.named.none { it.frame == frame }, Modifier.weight(1f)) { model.pause(); naming = frame }
         }
@@ -72,6 +81,13 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
             IconAction(R.drawable.ic_edit, "Rename ${marker.name}") { naming = marker.frame }
             IconAction(R.drawable.ic_delete, "Remove ${marker.name}") { model.removeName(marker) }
         }
+    }
+    scenes?.let { ScenesFound(it, model) }
+    if (silent) FindSilencesDialog(state, draft, { silent = false }) { limit, shortest ->
+        silent = false
+        // The timeline shows what is found, and this panel can lie over it.
+        onClose()
+        model.findSilences(limit, shortest)
     }
     if (typing) TypingDialog({ typing = false }) { tight ->
         TimeEntry(timeline.durationUs, tight, { typing = false }) { typing = false; model.goToTime(it) }
@@ -85,6 +101,26 @@ fun GoToPanel(draft: Draft, model: EditorViewModel, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** Nothing changes until the user has seen how many there are. */
+@Composable
+private fun ScenesFound(scenes: Scenes, model: EditorViewModel) {
+    var sensitivity by rememberSaveable { mutableStateOf(Sensitivity.Normal) }
+    val starts = scenes.starts(sensitivity)
+    AlertDialog(
+        onDismissRequest = { model.useScenes(emptyList()) },
+        title = { Text(when (starts.size) { 0 -> "No scene changes"; 1 -> "1 scene change"; else -> "${starts.size} scene changes" }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Sensitivity")
+                Chips(Sensitivity.entries, sensitivity, { it.label }) { sensitivity = it }
+                Text("Each one gets a named marker. Nothing is cut. Slow fades from one scene to the next are not found.")
+            }
+        },
+        confirmButton = { TextButton({ model.useScenes(starts) }, enabled = starts.isNotEmpty()) { Text("Set markers") } },
+        dismissButton = { TextButton({ model.useScenes(emptyList()) }) { Text("Cancel") } },
+    )
 }
 
 @Composable

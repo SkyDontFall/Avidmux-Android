@@ -2,8 +2,12 @@
 package app.avidmuxport
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -247,6 +251,37 @@ class EditingTest : ScreenTest() {
         // A text field in a dialog never becomes idle in Robolectric, so this leaves out the dialog.
         model.goToTime(parseTime("0:02.4")!!)
         assertEquals(60, draft.frame)
+    }
+
+    @Test
+    fun sceneChanges() {
+        open("h264_bf.mp4")
+        findScenes()
+        screen.onNodeWithText("No scene changes").assertIsDisplayed()
+        screen.onNodeWithText("Set markers").assertIsNotEnabled()
+        screen.onNodeWithText("Cancel").performClick()
+        screen.waitForIdle()
+        assertEquals(null, state.scenes)
+        assertEquals("nothing changed", false, state.hasUnsavedEdits)
+        // Frames 40 to 49 and 100 are black.
+        open("black/h264.mp4")
+        findScenes()
+        screen.onNodeWithText("3 scene changes").assertIsDisplayed()
+        screen.onNodeWithText("Set markers").performClick()
+        screen.waitForIdle()
+        assertEquals(listOf(40 to "Scene 1", 50 to "Scene 2", 100 to "Scene 3"), draft.named.map { it.frame to it.name })
+        assertEquals("nothing is cut", 1, draft.timeline.segments.size)
+        press("Close")
+        press("Undo")
+        assertEquals(0, draft.named.size)
+    }
+
+    private fun findScenes() {
+        closePlayProblem()
+        // The panel stays open for the next video.
+        if (screen.onAllNodesWithText("Find scene changes…").fetchSemanticsNodes().isEmpty()) choose("Go to…")
+        screen.onNodeWithText("Find scene changes…").performScrollTo().performClick()
+        waitFor("searched") { state.scenes != null }
     }
 
     @Test

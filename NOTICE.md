@@ -16,11 +16,19 @@ in `app/src/main/assets/licenses`, under the information button.
 | libvpx, linked into libavcodec | 1.17.0 | BSD-3-Clause, with a patent grant | https://github.com/webmproject/libvpx |
 | LAME, linked into libavcodec | 4.1 | LGPL-2.0-or-later | https://sourceforge.net/projects/lame/files/lame/ |
 | LLVM libc++, linked into the engine | NDK r30 | Apache-2.0 with LLVM exception | https://llvm.org |
+| libass, linked into the engine | 0.17.5 | ISC | https://github.com/libass/libass |
+| FreeType, linked into the engine | 2.15.0 | FreeType License (FTL), chosen of FTL and GPL-2.0-or-later | https://download.savannah.gnu.org/releases/freetype/ |
+| FriBidi, linked into the engine | 1.0.18 | LGPL-2.1-or-later | https://github.com/fribidi/fribidi |
+| HarfBuzz, linked into the engine | 15.2.0 | MIT ("Old MIT"; `src/ms-use` MIT) | https://github.com/harfbuzz/harfbuzz |
+| vid.stab, linked into the engine | 1.1.2 | GPL-2.0-or-later | https://github.com/georgmartius/vid.stab |
+| Noto Sans Regular, unhinted, in `engine/src/main/assets/fonts` | 2.015 | OFL-1.1 | https://github.com/notofonts/latin-greek-cyrillic |
 | AndroidX, including Jetpack Compose and Media3 | see `gradle/libs.versions.toml` | Apache-2.0 | https://developer.android.com/jetpack/androidx |
 | Kotlin standard library and kotlinx.coroutines | see `gradle/libs.versions.toml` | Apache-2.0 | https://github.com/JetBrains/kotlin, https://github.com/Kotlin/kotlinx.coroutines |
 | Guava, used by Media3 | chosen by Media3 | Apache-2.0 | https://github.com/google/guava |
 | JSpecify annotations | chosen by AndroidX | Apache-2.0 | https://jspecify.dev |
 
 FFmpeg contains work of the Independent JPEG Group. LAME's home page is https://lame.sourceforge.io. All these libraries except FFmpeg are used unchanged, but for one line in x265's CMake file, which `engine/ffmpeg/build.sh` changes.
+
+Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.
 
 No Avidemux source code is used. The idea of choosing between copying and re-encoding comes from it.

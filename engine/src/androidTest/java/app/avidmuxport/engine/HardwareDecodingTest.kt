@@ -67,8 +67,8 @@ class HardwareDecodingTest {
                 val settings = VideoSettings(VideoEncoder.PhoneHevc, 6_000, side = side)
                 val software = packets(video, false, settings)
                 // Not every phone's encoder needs to make the same file twice.
-                assumeTrue(software.contentEquals(packets(video, false, settings)))
-                assertTrue("$name, $side", software.contentEquals(packets(video, true, settings)))
+                assumeTrue(software.contentEquals(settled(software) { packets(video, false, settings) }))
+                assertTrue("$name, $side", software.contentEquals(settled(software) { packets(video, true, settings) }))
             }
         }
     }
@@ -85,8 +85,26 @@ class HardwareDecodingTest {
     }
 
     /**
-     * The same where the test above cannot finish. Encoders take blocks of 16 by 16. Below a picture whose height is not a multiple of that,
-     * FFmpeg leaves in the encoder's buffer what was there before, so that two exports can differ (bug 35 in BUGS.md). These sizes have no such rows.
+     * The same export makes the same file with the phone's H.264 and HEVC encoders. Encoders take blocks of 16 by 16, and FFmpeg gives them a
+     * picture of that size. Below and right of a picture whose size is not a multiple of 16, the encoder once got what was in its buffer before
+     * (bug 35 in BUGS_FIXED.md). Now the last row and column are repeated. 200 lines also give a width of 356.
+     */
+    @Test
+    fun theSameExportMakesTheSameFile() = Clips.open("size_1920x1080.mp4").use { video ->
+        for (encoder in listOf(VideoEncoder.PhoneH264, VideoEncoder.PhoneHevc)) for (side in listOf(0, 180, 200)) {
+            val settings = VideoSettings(encoder, 6_000, side = side)
+            val made = List(4) { packets(video, false, settings) }
+            // The rare other file of the encoder (see settled) may be one of them.
+            val usual = made.groupBy { it.toList() }.maxBy { it.value.size }.value.first()
+            fun isOtherRun(p: LongArray) = p.size == usual.size && p[0] == usual[0] && (1..<p.size).all { p[it] != usual[it] }
+            val wrong = made.count { !it.contentEquals(usual) && !isOtherRun(it) }
+            assertEquals("$encoder, $side: exports unlike the others", 0, wrong)
+            assertTrue("$encoder, $side: fewer than three alike", made.count { it.contentEquals(usual) } >= 3)
+        }
+    }
+
+    /**
+     * The same as thePhonesEncoderMakesTheSameFile, but with sizes that are multiples of 16, which bug 35 never touched.
      * The encoder can drop the change of a single sample. That each one is right is what everyKindGivesTheSamePictures shows.
      */
     @Test

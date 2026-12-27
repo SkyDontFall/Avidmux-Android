@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Progress
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.Timeline
@@ -55,8 +56,8 @@ data class ContactSheet(val columns: Int = 4, val rows: Int = 4, val width: Int 
         return List(cells) { timeline.frameAt(start + length * (2 * it + 1) / (2 * cells)) }.distinct()
     }
 
-    /** Draws it in the shape of [aspect]. Other frames are fitted without cropping. */
-    fun draw(timeline: Timeline, range: IntRange, aspect: Double, progress: Progress): Bitmap {
+    /** Draws it in the shape of [aspect]. Other frames are fitted without cropping. With an [output], they have the effects of the edit. */
+    fun draw(timeline: Timeline, range: IntRange, aspect: Double, progress: Progress, output: OutputPicture? = null): Bitmap {
         val frames = frames(timeline, range)
         val layout = Layout(aspect, frames.size)
         val sheet = Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
@@ -77,16 +78,16 @@ data class ContactSheet(val columns: Int = 4, val rows: Int = 4, val width: Int 
         try {
             for ((i, frame) in frames.withIndex()) {
                 if (!progress.onProgress(i.toDouble() / frames.size)) throw CancellationException()
-                val place = timeline.sourceFrame(frame)
+                val place = timeline.sourceFrame(frame, output)
                 if (place.source != source) {
                     decoder?.close()
                     decoder = null
                     source = place.source as VideoSource
                     decoder = StillDecoder(source)
                 }
-                val own = place.source.info.displayAspect
+                val own = place.aspect
                 val wide = minOf(layout.cellWidth.toDouble(), layout.cellHeight * own)
-                val picture = decoder!!.render(place.frame, maxOf(wide, wide / own).roundToInt())
+                val picture = decoder!!.render(place.frame, maxOf(wide, wide / own).roundToInt(), place.finish)
                 val x = layout.left(i).toFloat()
                 val y = layout.top(i).toFloat()
                 canvas.drawRect(x, y, x + layout.cellWidth, y + layout.cellHeight, black)

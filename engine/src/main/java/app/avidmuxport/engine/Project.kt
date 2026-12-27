@@ -9,13 +9,20 @@ import org.json.JSONObject
 data class ProjectSource(val uri: String, val name: String, val size: Long, val frames: Int)
 
 /** Frames [first] to [last] of the project's source number [source]. */
-data class ProjectSegment(val source: Int, val first: Int, val last: Int)
+data class ProjectSegment(val source: Int, val first: Int, val last: Int, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL)
 
 /** An audio file a project refers to. The size and exact length tell whether it is still the same one. */
 data class ProjectSound(val uri: String, val name: String, val size: Long, val durationUs: Long)
 
-/** An audio track of the result. [sound] is the number of an added file, or null for the videos' own sound. */
-data class ProjectTrack(val sound: Int?, val settings: SoundTrack)
+/**
+ * An audio track of the result. [sound] is the number of an added file, or null for the videos' own sound. [tempo] belongs to
+ * [settings], which here always name the videos, as only an added file can have another one.
+ */
+data class ProjectTrack(val sound: Int?, val settings: SoundTrack, val tempo: Int = 100) {
+    init {
+        require(tempo in SoundTrack.TEMPO && (tempo == 100 || sound != null)) { "bad tempo $tempo" }
+    }
+}
 
 /** A subtitle track of the result: number [track] of the videos, or a [file] that belongs to the project's source number [video]. */
 data class ProjectSubtitles(val track: Int, val file: SubtitleFile?, val video: Int, val language: String, val name: String, val isDefault: Boolean)
@@ -43,43 +50,57 @@ data class Project(
     val named: List<NamedMarker> = emptyList(),
     /** Null while the result has all subtitles of the videos. */
     val subtitles: List<ProjectSubtitles>? = null,
+    /** Null while the size of the result follows the main video. */
+    val canvas: PictureSize? = null,
+    /** Null while all frames keep their times. */
+    val rate: FrameRate? = null,
+    /** Whether a main video with HDR gets normal colors. */
+    val sdr: Boolean = false,
 ) {
     init {
         require(segments.isNotEmpty()) { "no segments" }
         for (s in segments) {
             require(s.source in sources.indices) { "no source ${s.source}" }
             require(s.first in 0..s.last && s.last < sources[s.source].frames) { "bad segment $s" }
+            require((s.motion.holdUs == 0L || s.first == s.last) && (s.motion.still ?: 0) < sources[s.source].frames) { "bad motion of $s" }
         }
         val frames = segments.sumOf { it.last - it.first + 1L }
         require(markStart in 0..markEnd && markEnd <= frames && position in 0..<frames) { "bad markers or position" }
         require(named.fit(frames)) { "bad named markers" }
         for (t in tracks.orEmpty()) require(t.sound == null || t.sound in sounds.indices) { "no sound ${t.sound}" }
         for (t in subtitles.orEmpty()) require(t.track >= 0 && (t.file == null || t.video in sources.indices)) { "bad subtitles" }
+        require(canvas == null || PictureSize.isPossible(canvas.width, canvas.height)) { "bad size $canvas" }
     }
 
     /** The edit, given the opened videos and audio files in the order of [sources] and [sounds]. */
     fun toDraft(videos: List<Footage>, files: List<AddedSound> = emptyList()): Draft {
         require(videos.size == sources.size && videos.indices.all { videos[it].index.count == sources[it].frames })
         require(files.size == sounds.size)
-        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last) }), Markers(markStart, markEnd), position, named = named,
+        val draft = Draft(Timeline.of(segments.map { Segment(videos[it.source], it.first..it.last, it.effects, it.motion) }), Markers(markStart, markEnd), position, named = named,
             subtitles = subtitles?.map { s ->
                 SubtitleTrack(s.file?.let { SubtitlesFrom.Added(it, videos[s.video]) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
-            })
+            }, canvas = canvas, rate = rate, sdr = sdr)
         val part = draft.exportSegments
         return draft.copy(sound = tracks?.map { t ->
             val s = t.settings
             val from = if (t.sound == null) s.from else SoundFrom.Added(files[t.sound], s.from.track)
             // Projects only hold peaks that were right when they were saved.
             val level = (s.level as? Level.Normalized)?.measured?.let { Level.Normalized(it.copy(part = part)) } ?: s.level
-            s.copy(from = from, level = level)
+            s.copy(from = from, level = level, tempo = t.tempo)
         })
     }
 
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
-        .put("version", VERSION)
+        // Older versions of the app can open what they know.
+        .put("version", if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else VERSION)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
-        .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last) })
+        .put("segments", segments.toArray { put("source", it.source).put("first", it.first).put("last", it.last).put("effects", it.effects.takeUnless { e -> e.isNone }?.toJson())
+            if (!it.motion.isUsual) put("motion", it.motion.toJson())
+        })
+        .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
+        .put("rate", rate?.toString())
+        .put("sdr", if (sdr) true else null)
         .put("markers", JSONObject().put("start", markStart).put("end", markEnd))
         .put("named", named.toArray { put("frame", it.frame).put("name", it.name) })
         .put("position", position)
@@ -94,7 +115,8 @@ data class Project(
 
     companion object {
         private const val FORMAT = "avidmuxport-project"
-        private const val VERSION = 3
+        private const val VERSION = 4
+        private const val BEFORE_EFFECTS = 3
 
         /** [describe] and [describeSound] give the file of each video and added sound; [main] comes first if the edit uses it. */
         fun of(
@@ -108,14 +130,14 @@ data class Project(
             val videos = (listOf(main) + segments.map { it.source }).distinct().filter { v -> segments.any { it.source == v } }
             return Project(
                 videos.map(describe),
-                segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last) },
+                segments.map { ProjectSegment(videos.indexOf(it.source), it.frames.first, it.frames.last, it.effects, it.motion) },
                 draft.markers.start, draft.markers.end, draft.frame, export,
                 files.map(describeSound),
                 draft.sound?.map { t ->
                     val level = if (t.needsMeasuring(part)) Level.Normalized() else (t.level as? Level.Normalized)?.run { Level.Normalized(Peak(measured?.db, emptyList())) } ?: t.level
                     val file = (t.from as? SoundFrom.Added)?.file
                     // Without the file itself, so that equal projects are equal.
-                    ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level))
+                    ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level, tempo = 100), t.tempo)
                 },
                 draft.named,
                 draft.subtitles?.mapNotNull { s ->
@@ -125,6 +147,9 @@ data class Project(
                         is SubtitlesFrom.Added -> videos.indexOf(from.video).takeIf { it >= 0 }?.let { ProjectSubtitles(0, from.file, it, s.language, s.name, s.isDefault) }
                     }
                 },
+                draft.canvas,
+                draft.rate,
+                draft.sdr,
             )
         }
 
@@ -144,7 +169,8 @@ data class Project(
                 val export = json.optJSONObject("export") ?: JSONObject()
                 return Project(
                     json.getJSONArray("sources").map { ProjectSource(getString("uri"), getString("name"), getLong("size"), getInt("frames")) },
-                    json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last")) },
+                    json.getJSONArray("segments").map { ProjectSegment(getInt("source"), getInt("first"), getInt("last"), optJSONObject("effects")?.let(Effects::fromJson) ?: Effects.NONE,
+                        optJSONObject("motion")?.readMotion() ?: Motion.USUAL) },
                     markers.start, markers.end, json.getInt("position"),
                     ExportChoices(
                         Container.entries.find { it.extension == export.optString("container") },
@@ -162,6 +188,9 @@ data class Project(
                         val file = if (has("text")) SubtitleFile(getString("file"), getString("text")) else null
                         ProjectSubtitles(optInt("track"), file, optInt("video"), getString("language"), getString("name"), getBoolean("default"))
                     },
+                    json.optJSONObject("canvas")?.run { PictureSize(getInt("width"), getInt("height")) },
+                    if (json.has("rate")) FrameRate.read(json.getString("rate")) ?: throw JSONException("unknown rate") else null,
+                    json.has("sdr") && json.getBoolean("sdr"),
                 )
             } catch (_: JSONException) {
                 throw EngineException("This project file is damaged.")
@@ -186,6 +215,11 @@ data class Project(
                 is Channels.Mix -> put("mix", c.count)
                 is Channels.Map -> put("map", JSONArray(c.inputs.map { it ?: -1 }))
             }
+            if (!s.shape.isNone) put("shape", JSONObject().put("compression", s.shape.compression.name.lowercase()).put("bass", s.shape.bassDb).put("middle", s.shape.middleDb).put("treble", s.shape.trebleDb).apply { if (s.shape.pitch != 0) put("pitch", s.shape.pitch) })
+            if (track.tempo != 100) put("tempo", track.tempo)
+            if (s.fadeInMs > 0) put("fadeInMs", s.fadeInMs)
+            if (s.fadeOutMs > 0) put("fadeOutMs", s.fadeOutMs)
+            if (s.curve.isNotEmpty()) put("curve", JSONArray(s.curve.map { JSONObject().put("atUs", it.atUs).put("db", it.db) }))
             s.encoding?.let { put("convert", JSONObject().put("codec", it.codec.name.lowercase()).put("kbps", it.kbps).put("bits", it.bits)) }
         }
 
@@ -205,14 +239,29 @@ data class Project(
                 val codec = SoundCodec.entries.find { it.name.lowercase() == getString("codec") } ?: throw JSONException("unknown codec")
                 Encoding(codec, number("kbps"), number("bits"))
             }
+            val shape = optJSONObject("shape")?.run {
+                val compression = Compression.entries.find { it.name.lowercase() == getString("compression") } ?: throw JSONException("unknown compression")
+                SoundShape(compression, getInt("bass"), getInt("middle"), getInt("treble"), optInt("pitch"))
+            } ?: SoundShape.NONE
             return ProjectTrack(
                 number("sound"),
                 SoundTrack(
                     SoundFrom.Videos(getInt("track")), getString("language"), getBoolean("default"), getInt("shiftMs"), level,
-                    number("rate"), channels, encoding,
+                    number("rate"), channels, encoding, shape, fadeInMs = optInt("fadeInMs"), fadeOutMs = optInt("fadeOutMs"),
+                    curve = optJSONArray("curve")?.let { c -> List(c.length()) { c.getJSONObject(it).run { CurvePoint(getLong("atUs"), getDouble("db")) } } }.orEmpty(),
                 ),
+                optInt("tempo", 100),
             )
         }
+
+        private fun Motion.toJson() = JSONObject().put("speed", speed.percent).put("keepsPitch", speed.keepsPitch)
+            .put("ramp", speed.ramp?.let { JSONObject().put("to", it.toPercent).put("start", it.startUs).put("end", it.endUs) })
+            .put("reversed", reversed).put("silent", silent).put("still", still).put("hold", holdUs)
+
+        private fun JSONObject.readMotion() = Motion(
+            Speed(getInt("speed"), getBoolean("keepsPitch"), optJSONObject("ramp")?.run { Ramp(getInt("to"), getLong("start"), getLong("end")) }),
+            getBoolean("reversed"), getBoolean("silent"), if (has("still")) getInt("still") else null, getLong("hold"),
+        )
 
         private fun ExportChoices.toJson() = JSONObject().put("container", container?.extension).put("sound", sound.id).put("name", name)
             .put("look", look.takeUnless { it.isPlain }?.toJson()).put("leaveOut", JSONArray(leaveOut.sorted().map { it.id })).put("chapters", chapters)

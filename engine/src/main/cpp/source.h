@@ -124,6 +124,8 @@ public:
     bool byteSeek() const { return byteSeek_; }
     /** Which of packets() starts at this place in the file and has this size, or -1 if that is not certain. */
     int packetAt(int64_t pos, int size) const;
+    /** What the first frame says about its size and colors, without the picture. It is decoded when this is asked for the first time. */
+    const AVFrame* firstFrame() const;
 
 private:
     void lookAtFirst(Images& images);
@@ -134,6 +136,8 @@ private:
     /** Finds out how long the sound packets are where neither the file nor the codec says so, as in FLV. */
     void measureSound();
 
+    mutable std::once_flag firstOnce_;
+    mutable FramePtr first_;
     mutable std::mutex extentsLock_;
     mutable std::unordered_map<int, Extent> extents_;
     std::shared_ptr<const Images> images_;

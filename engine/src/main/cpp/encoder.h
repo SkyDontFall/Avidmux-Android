@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <functional>
+
 #include "common.h"
+#include "effects.h"
 
 /** What makes the video. The app has the same order. Auto is one of the phone's, chosen by codecOf's caller. */
 enum class Encoder { Auto, PhoneH264, PhoneHevc, PhoneAv1, PhoneVp9, X264, X265, SvtAv1, Vpx };
@@ -25,6 +28,20 @@ struct VideoEncoding {
     bool phoneDecoder = false;
     /** An empty folder for what two passes write down. */
     std::string folder;
+    /**
+     * The size of the edited picture, upright and with square pixels, or zeros for an edit without effects: then the main
+     * video decides about size, turn and shape. side can still make it smaller.
+     */
+    Size size = {};
+    /**
+     * Pictures per second of the result, or 0/1 to keep all frames with their times. Frame k then shows what the edit shows at
+     * the middle of its time, so frames are repeated or left out, but never mixed. That is what FFmpeg's fps filter does.
+     */
+    AVRational rate = {0, 1};
+    /** Makes a normal video of an HDR one, with 8 bits. Needs a size. */
+    bool sdr = false;
+    /** For tests: sees each finished frame before it is encoded. */
+    std::function<void(const AVFrame*)> watch = {};
 };
 
 /** A video as an encoder has to know it. */

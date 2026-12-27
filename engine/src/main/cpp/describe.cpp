@@ -189,6 +189,8 @@ std::string describe(const Source& s) {
     all.put("container", s.images() ? "images" : ctx->iformat->name).put("codec", avcodec_get_name(par->codec_id));
     all.put("width", par->width).put("height", par->height).put("rotation", s.rotation()).put("pixelAspect", av_q2d(pixelAspect(s)));
     all.put("bitDepth", s.bitDepth()).put("transfer", transfer ? transfer : "unknown").put("profile", par->profile);
+    // What the file says, without looking at a picture.
+    all.put("interlaced", par->field_order > AV_FIELD_PROGRESSIVE);
     all.put("pixels", av_get_pix_fmt_name(static_cast<AVPixelFormat>(par->format)));
     all.put("videoBitrate", int64_t(seconds > 0 ? bytes * 8 / seconds : 0)).put("playerOffsetUs", offset);
     all.raw("audio", describeTracks(s)).raw("others", describeOthers(s)).raw("tags", describeTags(ctx)).raw("chapters", describeChapters(s));

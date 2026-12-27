@@ -213,6 +213,20 @@ class ProjectsTest : ScreenTest() {
     }
 
     @Test
+    fun theLastSessionStaysIfTheNewFileDoesNotOpen() {
+        makeEdit()
+        sessionKept()
+        val next = startAgain()
+        next.begin(returning = false)
+        File(host.documents, "bad.mp4").writeText("not a video")
+        next.open(listOf(host.document("bad.mp4")))
+        next.answerReceived(EditorViewModel.Received.Replace)
+        waitFor("failed") { next.state.value.run { message != null && opening == null } }
+        assertTrue(next.state.value.lastSession != null)
+        assertTrue(app.getFileStreamPath("session.json").exists())
+    }
+
+    @Test
     fun turningThePhoneDoesNotAnswerForTheUser() {
         makeEdit()
         sessionKept()

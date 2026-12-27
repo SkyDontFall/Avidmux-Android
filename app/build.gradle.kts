@@ -18,8 +18,8 @@ android {
         applicationId = "app.reelseam"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.4.0"
+        versionCode = 7
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -89,6 +89,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.core.ktx)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.effect)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -51,3 +51,6 @@ private:
     int64_t length_ = 0;
     FramePtr look_;
 };
+
+/** A picture file, such as PNG, JPEG or WebP, as RGBA with 8 bits: upright as its Exif data says, with what is transparent. */
+FramePtr readPicture(const std::string& path);

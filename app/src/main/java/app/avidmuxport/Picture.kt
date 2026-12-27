@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
+import app.avidmuxport.engine.Crop
+import app.avidmuxport.engine.Drawing
 import java.util.Locale
 
 /**
@@ -48,15 +50,17 @@ import java.util.Locale
  * just a value, as several touches can come before the screen is drawn again.
  */
 @Composable
-fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?) {
-    val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame) } else state.pictureFrame
-    val aspect = shown?.source?.info?.displayAspect?.toFloat()
+fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?, onPart: (Crop) -> Unit, onDrawn: (Drawing) -> Unit, onCompare: () -> Unit = {}) {
+    // Playing shows the effects too, so the picture has the shape of the output.
+    val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame, state.output) } else state.pictureFrame
+    val aspect = shown?.aspect?.toFloat()
     Box(
         modifier.background(Color.Black).clipToBounds()
             .then(if (state.playing) Modifier.keepScreenOn() else Modifier).zoomable(aspect, zoomed, onTap),
         Alignment.Center,
     ) {
-        if (aspect != null) Box(Modifier.aspectRatio(aspect).enlarged(zoomed)) {
+        // For a moment, the player's view can still have the shape of another picture.
+        if (aspect != null) Box(Modifier.aspectRatio(aspect).enlarged(zoomed).clipToBounds()) {
             AndroidView(
                 factory = { TextureView(it).also(player::setVideoTextureView) },
                 onRelease = player::clearVideoTextureView,
@@ -66,7 +70,12 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             if (!state.playing && picture != null) Image(
                 picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
             )
+            if (!state.playing && picture != null) AdjustFrame(state, onPart, onDrawn)
         }
+        if (state.playing) state.playingNote?.let { note -> Text(
+            note, Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),
+            Color.White, style = MaterialTheme.typography.bodySmall,
+        ) }
         // Black, as the player's view may still hold the last frame it played.
         if (!state.playing) state.pictureProblem?.let {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -74,7 +83,10 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             }
         }
         ZoomEnd(zoomed)
-        if (onFullScreen != null) IconButton(onFullScreen, Modifier.align(Alignment.BottomEnd)) {
+        if (!state.playing && state.adjusting == null && (state.canCompare || state.showsBefore)) FilledTonalButton(onCompare, Modifier.align(Alignment.TopStart).padding(4.dp)) {
+            Text(if (state.showsBefore) "Before: show after" else "Show before")
+        }
+        if (onFullScreen != null && state.adjusting == null) IconButton(onFullScreen, Modifier.align(Alignment.BottomEnd)) {
             Icon(
                 painterResource(R.drawable.ic_full_screen), "Full screen",
                 Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(6.dp), Color.White,

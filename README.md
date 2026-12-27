@@ -13,6 +13,9 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Subtitles and chapters.** Text subtitles of the video, and SRT and ASS files that you add, follow the cuts and become tracks that viewers can turn off. Chapters are named markers in the edit and can be saved as chapters again.
 - **What the video tells about you.** The export shows the place, date, title and other facts that the original file has, and you choose what the new file keeps. The place is left out unless you turn it on. "About this video" shows everything that the app knows about a file.
 - **Turn or reshape the picture** without re-encoding, where the file type can store that (MP4, MOV and MKV).
+- **Change the picture.** Turn, flip, straighten, crop by hand, remove black borders, resize, add borders, zoom, fade, change the frame rate and deinterlace. Change the colors or load a `.cube` LUT, sharpen, remove noise, stabilize, and turn HDR into normal video. Effects belong to a part of the edit, can have a time range, and can be copied to other parts. One tap shows the picture without them. They need a re-encoding export.
+- **Draw and write on the picture.** Text, subtitles burned into the picture, pictures on top, arrows, boxes and freehand lines, and areas that are blurred, pixelated or filled, which can follow something that moves.
+- **Change time and sound.** Speed from 0.25 to 4, speed ramps, reverse, freeze frames and a search for scene changes. Compression, bass, middle and treble, pitch, fades, a volume curve and the removal of silent parts.
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
 - **GIF, animated WebP and contact sheets.** Save a short part as an image that plays by itself, with the size, frame rate and number of repeats that you want; the app says how large the file will be. A contact sheet shows up to 200 exact frames in one picture, with their times.
@@ -23,7 +26,7 @@ It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.26
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.4.0 (Phases 1 to 4) is done and tested on one phone with Android 16, with [one known bug](BUGS.md) open. [docs/phase-4-checks.md](docs/phase-4-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.5.0 (Phases 1 to 5) is built and tested on one phone with Android 16. The last check of Phase 5 is still open. [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -47,7 +50,6 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - A project holds references to videos, not the videos themselves. If one was moved or changed, the app asks you to locate the original.
 - Exact cuts that re-encode only a few frames ("smart cut") are not included; see [docs/smart-cut.md](docs/smart-cut.md).
 - 10-bit and HDR video stays 10-bit with x265, SVT-AV1 and libvpx, and with those of the phone's encoders that support it. If the chosen one does not, the app says so and asks first. The automatic choice makes 8-bit video from 10-bit H.264. 12-bit becomes 10-bit, and 4:2:2 or 4:4:4 color becomes 4:2:0. The app warns about each of these.
-- If you re-encode with the phone's encoder and the width or height is not a multiple of 16, as with 1080p, the file can hold old bytes from the phone's memory in lines that players cut off. Where they come from is not known. The picture that you see is right. x264, x265, SVT-AV1, libvpx and lossless copies do not have this ([bug 35](BUGS.md)).
 - Mixing HDR and normal video in an exact export gives wrong colors in the parts that differ from the main video. The app warns about it.
 - Dolby Vision and HDR10+ data is lost when re-encoding. Only the plain HDR10 or HLG picture remains.
 - The phone's encoders accept typically up to 4K, and the automatic bitrate is at most 100 Mbit/s. The encoders in the app take any size, but need much time and memory for 4K.
@@ -65,7 +67,7 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - Many phones cannot decode AC3. The app warns if this one cannot.
 - One track is heard at a time while playing. Tracks cannot be mixed together.
 - Subtitles that are pictures (DVD, Blu-ray, DVB), data tracks, attached files and extra video tracks are not exported. The export names them.
-- Subtitles and chapters need MP4, MOV or MKV files. Only MKV keeps the places, fonts and effects of ASS subtitles. The app does not show subtitles over the picture.
+- Subtitles and chapters need MP4, MOV or MKV files. Only MKV keeps the places, fonts and effects of ASS subtitles. The app does not show subtitle tracks over the picture; subtitles burned into the picture are seen in the still picture.
 - Long videos need more memory, because the app keeps a list of all frames: about 20 MB more for each hour at 25 frames a second. A video of 10 hours needed about 200 MB more than one of 6 seconds.
 - Android removes the place from MP4 videos before this app can read them, both from its own list and with "From files" (seen with Android 16). The app then does not show a place, and exports have none. The original file still has it. The place in MKV files is shown.
 - A lossless copy keeps the compressed picture as it is. If a camera hides facts such as the place in the picture itself, they stay there; only re-encoding removes them.
@@ -75,6 +77,11 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - Image sequences can be stepped through and edited, but played only after the export.
 - HDR previews and pictures may look flat in apps that ignore color information.
 - Android 15 and newer stop background exports after 6 hours a day.
+- Playing an edit does not show every effect: not text, drawings, pictures on top, hidden areas, burned-in subtitles, LUTs, sharpening, denoising, deinterlacing, the stabilizer, colored or blurred borders, or the HDR conversion. The app names them under the picture, and the still picture is exact. A reversed part keeps its first picture while playing.
+- An area that follows something can lose it, for example behind another object. The app then stops the path there and says where.
+- Burned-in text uses one font (Noto Sans). Letters that it does not have, such as Chinese, are not shown correctly.
+- The stabilizer first examines the part, and makes the picture a little larger. On the test phone it took 21 ms for each 1080p frame to examine and 53 ms more for each frame to export.
+- HDR video of Dolby Vision profile 5 cannot be turned into normal video.
 
 ## Build
 
@@ -90,9 +97,12 @@ Needs JDK 21, the Android SDK with NDK 30.0.16248370 and CMake 4.1.2.
 
 ## Test
 
+The desktop tests need g++, pkg-config and the development files of FFmpeg, libass and vid.stab (in the UCRT64 shell of MSYS2:
+`pacman -S mingw-w64-ucrt-x86_64-{gcc,pkgconf,ffmpeg,libass,vid.stab}`).
+
     python testclips/make.py --ffmpeg /path/to/ffmpeg     # makes the clips; --check only looks for missing and old ones
     ./gradlew :engine:testDebugUnitTest --rerun           # edits, undo, snapping, project files
-    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test, decoder_test
+    engine/src/hostTest/run.sh copy_test                  # desktop; also index_test, grab_test, reencode_test, join_test, pair_test, black_test, sound_test, sample_test, images_test, output_test, extras_test, animation_test, encoder_test, decoder_test, effects_test, follow_test, steady_test, hdr_test, scene_test
     engine/src/hostTest/run.sh library                    # the engine for the next line, which runs the whole app on the desktop
     ./gradlew :app:testDebugUnitTest --rerun -PrequireHostTests
     ./gradlew :engine:installDebugAndroidTest :app:installDebug :app:installDebugAndroidTest -PcheckId
@@ -116,7 +126,7 @@ Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips o
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.reelseam`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-4-checks.md](docs/phase-4-checks.md), [docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
+[docs/phase-5-checks.md](docs/phase-5-checks.md), [docs/phase-4-checks.md](docs/phase-4-checks.md), [docs/phase-3-checks.md](docs/phase-3-checks.md) and [docs/phase-2-checks.md](docs/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

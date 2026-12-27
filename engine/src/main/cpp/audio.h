@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "glide.h"
 #include "sound.h"
 
 extern "C" {
@@ -17,6 +18,7 @@ struct AudioFormat {
     AVChannelLayout layout = AV_CHANNEL_LAYOUT_STEREO;
     int inputs = 0;           // see SoundTrack
     std::vector<int> map{};
+    int speed = 100;  // in percent. Faster sound gets higher, as from a tape.
 };
 
 /**
@@ -41,7 +43,8 @@ private:
     bool decodeMore();
     void openResampler(const AVFrame* f);
     void feed(const uint8_t** data, int samples);
-    void feedSilence(int64_t samples);
+    void feedSilence(int samples);
+    void feedFrame(const AVFrame* f, int skip);
 
     std::shared_ptr<const Media> media_;
     int track_;
@@ -53,9 +56,27 @@ private:
     size_t bufferStart_ = 0;
     const AVStream* stream_ = nullptr;
     int64_t from_ = 0;      // nanoseconds
+    int64_t silence_ = 0;   // input samples of a gap that are still to come
+    FramePtr waiting_;      // what follows that gap
     int64_t consumed_ = 0;  // input samples handed to the resampler so far
     int inRate_ = 0, inFormat_ = -1, inChannels_ = 0;
     bool inputDone_ = false, finished_ = false;
+};
+
+/** Reads a track from a place back to the start. */
+class BackwardReader {
+public:
+    /** Begins with what is heard before this time of the file, in nanoseconds. */
+    BackwardReader(std::shared_ptr<const Media> media, int track, int64_t from, const AudioFormat& format);
+    void read(float** planes, int offset, int count);
+
+private:
+    AudioReader reader_;
+    const int64_t from_;
+    const int rate_;
+    int64_t blocks_ = 0;  // seconds read so far
+    std::vector<std::vector<float>> block_;
+    int left_ = 0;  // of the block, read from its end
 };
 
 /**
@@ -70,13 +91,28 @@ public:
     /** In samples per channel. */
     int64_t length() const { return length_; }
     /** Goes to a sample of the output. */
-    void seek(int64_t sample);
+    void seek(int64_t sample) { pos_ = sample; }
     /** Fills count samples per channel, starting at offset in each plane. After the end there is silence. */
     void read(float** planes, int offset, int count);
-    /** Samples so far that the gain pushed past the highest value there is. */
+    /** Samples so far that the gain, the volume curve or the fades pushed past the highest value there is. */
     int64_t clipped() const { return clipped_; }
 
 private:
+    /** The pieces one after the other, from at_ on. */
+    void seekPieces(int64_t sample);
+    void readPieces(float** planes, int offset, int count);
+    /** The same with another pitch, from this sample on. */
+    void pitched(float** planes, int offset, int count, int64_t at);
+    /** The same with the shape. */
+    void shaped(float** planes, int offset, int count, int64_t at);
+    /** What the volume curve and the fades multiply this sample with. */
+    double envelope(int64_t sample) const;
+
+    SoundTrack track_;  // only pitch, curve and ramps count here
+    int64_t pos_ = 0;   // of the output
+    std::unique_ptr<Glide> pitchGlide_;
+    std::unique_ptr<Tempo> pitchTempo_;
+    int64_t pitchAt_ = -1;  // the sample the pitch goes on with
     /** How many samples before a place in the middle of a piece to start reading. */
     int64_t warmUp(const Piece& p) const;
     int64_t sampleAt(int64_t time) const { return av_rescale(time, format_.rate, NANO.den); }
@@ -84,9 +120,21 @@ private:
     std::vector<Piece> pieces_;
     AudioFormat format_;
     float gain_;
+    std::unique_ptr<Shaper> shaper_;
+    int64_t shaperAt_ = 0;  // the sample the shaper goes on with
     int64_t length_, at_ = 0, clipped_ = 0;
     size_t piece_ = 0;
+    /** Gets ready to read a piece from the current place on. */
+    void start(const Piece& p);
+    void take(float** planes, int offset, int count);
+
     std::unique_ptr<AudioReader> reader_;
+    std::unique_ptr<BackwardReader> backward_;  // instead of the reader for a piece that is reversed
+    // What makes another speed of what they read, if the reader cannot do it alone.
+    std::unique_ptr<Tempo> tempo_;
+    std::unique_ptr<Glide> glide_;
+    int readerSpeed_ = 100;
+    bool reversing_ = false;
     bool ready_ = false;  // the reader is at at_
 };
 
@@ -115,3 +163,10 @@ private:
 
 /** The highest absolute sample value of the track before its gain, 1 being full scale. */
 double peakOf(const SoundTrack& track, const Layout& layout, const Progress& progress);
+
+/**
+ * The silent parts of the track as it is heard, in microseconds of the result: where no sample of any channel reaches [limit] (1 being
+ * full scale) for at least [shortestUs]. [keepUs] stays at each end of each part. In order, start inclusive, end exclusive.
+ */
+std::vector<std::pair<int64_t, int64_t>> silencesOf(const SoundTrack& track, const Layout& layout, double limit, int64_t shortestUs,
+                                                     int64_t keepUs, const Progress& progress);

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the engine core for the desktop and checks it against the test clips.
-# Needs g++, pkg-config and FFmpeg development files. MediaCodec parts cannot run here.
+# Needs g++, pkg-config and the development files of FFmpeg and libass. MediaCodec parts cannot run here.
 # Usage: run.sh <test> [clip-name-filter]     e.g. run.sh index_test ts
 #        run.sh library     builds the engine for the app's desktop tests (app/src/test); needs a JDK
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 CPP=../main/cpp; OUT="${OUT:-/tmp/avidmux-host}"; mkdir -p "$OUT"
 FLAGS="-std=c++20 -O2 -Wall -Wextra -Wno-deprecated-declarations -I$CPP -Icpp $(pkg-config --cflags libavformat libavcodec libavfilter libswscale libswresample libavutil)"
-LIBS="$(pkg-config --libs libavformat libavcodec libavfilter libswscale libswresample libavutil)"
+LIBS="$(pkg-config --libs libavformat libavcodec libavfilter libswscale libswresample libavutil) -lass -lvidstab"  # the headers of libass and vid.stab are in the usual folder
 if [[ "$1" == library ]]; then
   LIBRARY=../../../app/src/test/jniLibs; mkdir -p $LIBRARY
   JDK="$(cygpath -u "$JAVA_HOME" 2>/dev/null || echo "$JAVA_HOME")"
@@ -42,14 +42,14 @@ OLD="$(find $CLIPS -type f ! -newer $CLIPS/../make.py | wc -l)"
 [[ "$1" == pair_test ]] && CLIPS+=/pairs
 [[ "$1" == sample_test ]] && CLIPS+=/samples
 [[ "$1" == images_test ]] && CLIPS+=/images
-if [[ "$1" == sound_test || "$1" == encoder_test ]]; then
+if [[ "$1" == sound_test || "$1" == encoder_test || "$1" == hdr_test || "$1" == follow_test || "$1" == steady_test ]]; then
   "$OUT/$1"
 elif [[ "$1" == images_test ]]; then
   ls -d $CLIPS/*
 else
   ls $CLIPS/*.*
 fi | tr -d '\r' | grep -- "${2:-}" > "$OUT/$1.expected" || { echo "Nothing to test."; exit 1; }
-[[ "$1" == sound_test || "$1" == encoder_test ]] && AT_ONCE=1 || AT_ONCE=4
+[[ "$1" == sound_test || "$1" == encoder_test || "$1" == hdr_test || "$1" == follow_test || "$1" == steady_test ]] && AT_ONCE=1 || AT_ONCE=4
 STATUS=0
 xargs -P 6 -n $AT_ONCE "$OUT/$1" < "$OUT/$1.expected" | sort | tee "$OUT/$1.results" || STATUS=1
 # Each clip or test must have said ok or n/a (nothing to test in it) exactly once, or FAIL. One that crashed may have said nothing.

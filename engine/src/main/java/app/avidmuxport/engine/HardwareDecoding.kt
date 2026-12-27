@@ -78,7 +78,7 @@ fun phoneDecoder(video: VideoInfo): PhoneDecoder {
  */
 fun phoneDecoderDifference(segments: List<Segment>, progress: Progress? = null): String? = Native.phoneDecoderDifference(
     LongArray(segments.size) { (segments[it].source as VideoSource).handle },
-    segments.flatMap { listOf(it.frames.first, it.frames.last) }.toIntArray(), progress,
+    segments.nativeRanges(), progress,
 ).ifEmpty { null }
 
 /** For tests: from now on, the phone's decoder fails at one frame and shows another one wrong. */

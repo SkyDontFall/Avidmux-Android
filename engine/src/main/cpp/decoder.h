@@ -10,6 +10,9 @@ struct PhoneDecoderError : Error {
     using Error::Error;
 };
 
+/** What playing backwards keeps of a group of pictures. A longer group is decoded in several passes. */
+constexpr int64_t BACKWARD_CACHE = 256 << 20;
+
 /** Decodes frames of a Source by frame number, in software or with the phone's decoder. Not thread-safe. */
 class FrameDecoder {
 public:

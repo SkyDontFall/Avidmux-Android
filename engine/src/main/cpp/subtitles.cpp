@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <set>
+#include <unordered_map>
 
 #include "fd_io.h"
 #include "output.h"
@@ -177,9 +178,11 @@ int64_t toMilli(int64_t nanoseconds) { return av_rescale_q(nanoseconds, NANO, MI
 /** What is left of the cues after the cuts. */
 std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
     std::vector<Shown> all;
+    std::unordered_map<const Cue*, size_t> latest;  // where each cue was last put in `all`
     for (auto& part : layout.parts) {
         const Source& s = *part.segment.source;
         const TextTrack* text = nullptr;
+        const int64_t whole = av_rescale_q(s.frameEnd(part.segment.last) - s.frame(part.segment.first).pts, s.video()->time_base, NANO);
         int64_t zero = av_rescale_q(s.frame(part.segment.first).pts, s.video()->time_base, NANO);
         if (track.added) {
             if (track.of.get() != &s) continue;
@@ -190,13 +193,28 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
             text = s.texts()[size_t(track.number)].get();
         }
         for (auto& cue : text->cues()) {
-            const int64_t from = std::max<int64_t>(0, cue.start - zero), until = std::min(part.length, cue.end - zero);
+            // Without an end, it stays to the end of the segment.
+            const int64_t begins = std::clamp<int64_t>(cue.start - zero, 0, whole), ends = std::clamp<int64_t>(cue.end == INT64_MAX ? whole : cue.end - zero, 0, whole);
+            if (ends <= begins) continue;
+            int64_t from = 0, until = part.length;
+            if (part.segment.motion.hold) {
+                // Only what is seen with the frozen frame.
+                if (begins > 0) continue;
+            } else {
+                from = part.segment.timeAt(begins), until = part.segment.timeAt(ends);
+                if (from > until) std::swap(from, until);
+                until = std::min(part.length, until);
+            }
             const Shown one{toMilli(part.out + from), toMilli(part.out + until), &cue, text};
             if (until <= from || one.end <= one.start) continue;
             // Text that goes on across a cut is still one.
-            const auto before = std::find_if(all.begin(), all.end(), [&](const Shown& a) { return a.cue == &cue && std::abs(a.end - one.start) <= 1; });
-            if (before != all.end()) before->end = one.end;
-            else all.push_back(one);
+            const auto before = latest.find(&cue);
+            if (before != latest.end() && std::abs(all[before->second].end - one.start) <= 1) {
+                all[before->second].end = one.end;
+            } else {
+                latest[&cue] = all.size();
+                all.push_back(one);
+            }
         }
     }
     std::stable_sort(all.begin(), all.end(), [](const Shown& a, const Shown& b) { return a.start < b.start; });

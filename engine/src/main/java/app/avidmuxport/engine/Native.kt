@@ -27,10 +27,25 @@ internal object Native {
     external fun copyEnds(source: Long): IntArray
     external fun joinStarts(source: Long): IntArray
 
-    external fun openDecoder(source: Long, rough: Boolean): Long
+    external fun openDecoder(source: Long, rough: Boolean, phones: Boolean): Long
     external fun closeDecoder(decoder: Long)
+    /** From now on, this decoder gives finished pictures: with these effects, in this size and with the colors of [main] after this [Conversion]. With no size, the frames as they are. */
+    external fun finishFrames(decoder: Long, main: Long, effects: String, width: Int, height: Int, conversion: Int)
     external fun renderFrame(decoder: Long, frame: Int, bitmap: Bitmap)
+    /** Why this file cannot be used as a LUT, or empty. */
+    external fun lutProblem(path: String): String
+    /** Width and height of a picture file, upright; throws if it cannot be used. */
+    external fun pictureSize(path: String): IntArray
+    /** The font that all text is drawn with: the bytes of a TrueType or OpenType file. */
+    external fun useFont(data: ByteArray)
 
+    external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
+    /** The time where the object was lost or -1, then the time and middle of the area in each frame from [first] on. */
+    external fun followArea(source: Long, first: Int, last: Int, left: Double, top: Double, width: Double, height: Double, progress: Progress?): DoubleArray
+
+    /** For each frame of [first]..[last]: time, x, y, angle and zoom, how it moves so that the picture stays steady (G2). */
+    external fun examineShake(source: Long, first: Int, last: Int, progress: Progress?): DoubleArray
+    external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
 
     external fun grabFrame(decoder: Long, frame: Int, fd: Int)
@@ -44,53 +59,59 @@ internal object Native {
     external fun encodeProblem(main: Long, container: Int, encoding: LongArray): String
     /** Codec, width and height, with spaces between them. */
     external fun newPicture(main: Long, container: Int, encoding: LongArray): String
-    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: IntArray, container: Int, encoding: LongArray): String
+    external fun reencodeWarnings(main: Long, sources: LongArray, ranges: LongArray, container: Int, encoding: LongArray): String
     /** Empty if the phone's decoder shows the same as software. */
-    external fun phoneDecoderDifference(sources: LongArray, ranges: IntArray, progress: Progress?): String
+    external fun phoneDecoderDifference(sources: LongArray, ranges: LongArray, progress: Progress?): String
     external fun breakPhoneDecoder(failAt: Int, changeAt: Int)
 
     // Audio tracks are described by the arrays of NativeTracks; start is in nanoseconds.
     external fun copyProblems(
-        sources: LongArray, ranges: IntArray, start: Long,
+        sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, exact: Boolean,
     ): Array<String>
     external fun peak(
-        sources: LongArray, ranges: IntArray, start: Long,
+        sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, progress: Progress?,
     ): Double
+    /** The silent parts of the first track as it is heard, in microseconds of the result: the start and the end of each. */
+    external fun silences(
+        sources: LongArray, ranges: LongArray, start: Long,
+        longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, limit: Double, shortestUs: Long, keepUs: Long, progress: Progress?,
+    ): LongArray
     /** What all these tracks have in packets if they are copied. */
-    external fun soundBytes(sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>): Long
+    external fun soundBytes(sources: LongArray, ranges: LongArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>): Long
     external fun exportCopy(
-        sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+        sources: LongArray, ranges: LongArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
         subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
     /** [notes] is an empty folder that two passes may write to. */
     external fun exportReencode(
-        main: Long, sources: LongArray, ranges: IntArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
+        main: Long, sources: LongArray, ranges: LongArray, start: Long, longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
         turn: Int, wide: Int, high: Int, tags: Array<String>, trackNames: Boolean, chapterStarts: LongArray, chapterNames: Array<String>,
-        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, notes: String, fd: Int, progress: Progress?,
+        subtitleVideos: LongArray, subtitleInts: IntArray, subtitleTexts: Array<String>, container: Int, encoding: LongArray, effects: Array<String>, notes: String,
+        fd: Int, progress: Progress?,
     ): Long
     external fun saveSound(
-        sources: LongArray, ranges: IntArray, start: Long,
+        sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>, container: Int, fd: Int, progress: Progress?,
     ): Long
-    /** [ranges] has the first and last frame of each segment in turn. */
+    /** For [ranges], see [nativeRanges]. The size of the finished pictures is 0 without effects. With [sdr], an HDR main video gets normal colors. */
     external fun writeAnimation(
-        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
+        sources: LongArray, ranges: LongArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, sdr: Boolean, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, fd: Int, progress: Progress?,
     )
     external fun animationSize(
-        sources: LongArray, ranges: IntArray, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
+        sources: LongArray, ranges: LongArray, effects: Array<String>, main: Long, pictureWidth: Int, pictureHeight: Int, sdr: Boolean, webp: Boolean, width: Int, height: Int, rate: Int, plays: Int, quality: Int, progress: Progress?,
     ): Long
     external fun openStream(
-        sources: LongArray, ranges: IntArray, start: Long,
+        sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
     ): Long
     external fun closeStream(stream: Long)
     external fun readStream(stream: Long, first: Long, out: ShortArray, count: Int)
 
     external fun soundPieces(
-        sources: LongArray, ranges: IntArray, start: Long,
+        sources: LongArray, ranges: LongArray, start: Long,
         longs: LongArray, ints: IntArray, gains: DoubleArray, languages: Array<String>,
     ): LongArray
     external fun openLoudness(file: Long, track: Int, channels: Int, inputs: Int, map: IntArray): Long

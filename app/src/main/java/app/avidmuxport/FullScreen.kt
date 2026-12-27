@@ -53,7 +53,7 @@ fun FullScreen(
     picture: @Composable (Modifier, onTap: () -> Unit) -> Unit,
 ) {
     BackHandler { onEnd() }
-    Turned(state.main!!.source.info.displayAspect)
+    Turned(state.output?.size?.aspect ?: state.main!!.source.info.displayAspect)
     var controls by remember { mutableStateOf(true) }
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = MaterialTheme.colorScheme.onSurface) {
         picture(Modifier.fillMaxSize()) { controls = !controls }

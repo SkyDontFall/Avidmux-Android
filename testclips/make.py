@@ -207,6 +207,8 @@ for name, opts in {
     "beep.eac3": ["-c:a", "eac3"], "beep.mka": ["-c:a", "aac"], "vorbis.ogg": ["-c:a", "libvorbis"],
 }.items():
     clips[f"sounds/{name}"] = SOUND + opts
+# Digital silence, which makes the smallest FLAC frames there are.
+clips["sounds/silence.flac"] = lavfi("aevalsrc=0:s=48000:c=mono:d=8") + ["-c:a", "flac", "-sample_fmt", "s16"]
 # Never as loud as a beep, but it changes how many bits a second needs.
 NOISE = "0.04*(random(0)-0.5)*lt(mod(t,20),10)"
 clips["sounds/vbr.mp3"] = lavfi(f"aevalsrc='0.5*sin(2*PI*3000*t)*lt(mod(t,1),0.1)+{NOISE}':s=44100:c=stereo:d=660") + ["-c:a", "libmp3lame", "-q:a", "6"]

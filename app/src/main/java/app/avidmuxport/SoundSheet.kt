@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.avidmuxport.engine.AudioTrack
 import app.avidmuxport.engine.Channels
+import app.avidmuxport.engine.Compression
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
@@ -63,6 +64,7 @@ import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.PlannedTrack
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.SoundCodec
+import app.avidmuxport.engine.SoundShape
 import app.avidmuxport.engine.SoundContainer
 import app.avidmuxport.engine.SoundFrom
 import app.avidmuxport.engine.SoundTrack
@@ -76,6 +78,7 @@ import app.avidmuxport.engine.soundModel
 import app.avidmuxport.engine.sourceTrack
 import app.avidmuxport.engine.trackFor
 import app.avidmuxport.engine.withDefault
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -169,7 +172,7 @@ private fun TrackCard(
                 FilterChip(track.isDefault, { model.changeSound { it.withDefault(i) } }, { Text("Default") })
                 FilterChip(open, { open = !open }, { Text(if (open) "Fewer settings" else "Settings") })
             }
-            if (open) TrackSettings(draft, track, source, { model.normalize(i) }, ::change)
+            if (open) TrackSettings(draft, track, source, { model.normalize(i) }, { model.editCurve(i); onExport() }, ::change)
         }
     }
     if (saving) SaveSoundSheet(state, draft, i, { edit, file ->
@@ -217,7 +220,9 @@ private fun resultText(track: SoundTrack, source: AudioTrack?): String = when {
 }
 
 @Composable
-private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, onNormalize: () -> Unit, change: ((SoundTrack) -> SoundTrack) -> Unit) {
+private fun TrackSettings(
+    draft: Draft, track: SoundTrack, source: AudioTrack?, onNormalize: () -> Unit, onCurve: () -> Unit, change: ((SoundTrack) -> SoundTrack) -> Unit,
+) {
     var choosingLanguage by remember { mutableStateOf(false) }
     var mapping by remember { mutableStateOf(false) }
     Setting("Language") { TextButton({ choosingLanguage = true }) { Text(Languages.nameOf(track.language)) } }
@@ -242,6 +247,36 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
         }
     }
     if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.exportSegments)))
+
+    val shape = track.shape
+    fun shaped(edit: (SoundShape) -> SoundShape) = change { it.copy(shape = edit(it.shape)) }
+    Setting("Compression") { Picker(shape.compression.label, Compression.entries, Compression::label) { c -> shaped { it.copy(compression = c) } } }
+    Small("Brings loud and quiet parts closer together, for speech or a noisy place. It comes before the volume and normalizing. The waveform shows the sound without it and the bands.")
+    @Composable
+    fun band(name: String, db: Int, set: (SoundShape, Int) -> SoundShape) = Setting(name) {
+        Picker(dbName(db), SoundShape.BAND.reversed().toList(), ::dbName) { v -> shaped { set(it, v) } }
+    }
+    band("Bass", shape.bassDb) { it, v -> it.copy(bassDb = v) }
+    band("Middle", shape.middleDb) { it, v -> it.copy(middleDb = v) }
+    band("Treble", shape.trebleDb) { it, v -> it.copy(trebleDb = v) }
+    Setting("Pitch") { Picker(semitones(shape.pitch), SoundShape.PITCH.reversed().toList(), ::semitones) { v -> shaped { it.copy(pitch = v) } } }
+    if (track.from is SoundFrom.Added) {
+        Setting("Tempo") { Picker(tempoName(track.tempo), TEMPOS, ::tempoName) { v -> change { it.copy(tempo = v) } } }
+        Small("The pitch stays when the tempo changes, and the length when the pitch changes. The file starts where it is moved to, and its tempo counts from there.")
+    } else Small("The length stays when the pitch changes. The sound of the videos follows the speed of their parts.")
+
+    Setting("Fade in") { Picker(fadeName(track.fadeInMs), TRACK_FADES, ::fadeName) { ms -> change { it.copy(fadeInMs = ms) } } }
+    Setting("Fade out") { Picker(fadeName(track.fadeOutMs), TRACK_FADES, ::fadeName) { ms -> change { it.copy(fadeOutMs = ms) } } }
+    Small("At the start and the end of what is exported. Fades of the picture fade the sound of their part too, unless that is turned off there.")
+    Setting("Volume curve") {
+        TextButton(onCurve) { Text("Change on the timeline") }
+        if (track.curve.isNotEmpty()) TextButton({ change { it.copy(curve = emptyList()) } }) { Text("Remove") }
+    }
+    Small(
+        if (track.curve.isEmpty()) "Points on the waveform that make the sound louder or quieter, from −40 to +12 dB, after the volume."
+        else "${track.curve.size} point${if (track.curve.size > 1) "s" else ""}, from ${decibels(track.curve.minOf { it.db })} to ${decibels(track.curve.maxOf { it.db })}. " +
+            "They stay at their time when parts are cut or moved.",
+    )
 
     val codec = track.encoding?.codec
     val many = source != null && source.channels > 6
@@ -305,6 +340,20 @@ private fun TrackSettings(draft: Draft, track: SoundTrack, source: AudioTrack?, 
     }
 }
 
+private fun dbName(db: Int) = if (db == 0) "As it is" else if (db > 0) "+$db dB" else "−${-db} dB"
+
+private fun semitones(n: Int) = when {
+    n == 0 -> "As it is"
+    abs(n) == 1 -> (if (n > 0) "+1" else "−1") + " semitone"
+    else -> (if (n > 0) "+$n" else "−${-n}") + " semitones"
+}
+
+private val TEMPOS = listOf(25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400)
+private fun tempoName(percent: Int) = if (percent == 100) "As it is" else "$percent %"
+
+private val TRACK_FADES = listOf(0, 500, 1000, 2000, 3000, 5000, 10_000)
+private fun fadeName(ms: Int) = if (ms == 0) "None" else "${plain(ms / 1000.0)} s"
+
 private fun normalText(level: Level.Normalized, stale: Boolean): String {
     val peak = level.measured ?: return "The peak is measured when exporting."
     val db = peak.db ?: return "There is only silence, which is left alone."
@@ -331,8 +380,9 @@ fun Small(text: String) =
 
 @Composable
 fun Setting(name: String, content: @Composable () -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        // With large text the controls go to the next line, so that the name keeps its words whole.
+        Text(name, Modifier.weight(1f).align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
         content()
     }
 

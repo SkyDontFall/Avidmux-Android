@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.VideoInfo
 
 /** Room for a row of seven icons. */
@@ -137,7 +138,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model, onAbout) } }
     val picture = remember(model) {
         movableContentOf<EditorState, Modifier, (() -> Unit)?, (() -> Unit)?> { s, modifier, onTap, onFullScreen ->
-            Picture(s, model.player, zoom, modifier, onTap, onFullScreen)
+            Picture(s, model.player, zoom, modifier, onTap, onFullScreen, model::setPart, model::addDrawing, model::toggleBefore)
         }
     }
     val side = remember(model) {
@@ -192,7 +193,7 @@ private fun Side(
     val export by model.exportState.collectAsStateWithLifecycle()
     val settings by model.settings.collectAsStateWithLifecycle()
     val draft = state.draft
-    var goingTo by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var problemSeen by rememberSaveable { mutableStateOf<String?>(null) }
     val problem = when {
         state.playbackProblem?.source?.info?.isImages == true ->
@@ -212,18 +213,20 @@ private fun Side(
         max = with(LocalDensity.current) { needed.intValue.toDp() }.coerceAtMost(LocalConfiguration.current.screenHeightDp.dp * MAX_CONTROLS),
     )
     AskForNotifications(export is ExportState.Running)
-    BackHandler(goingTo && draft != null) { goingTo = false }
+    BackHandler(panel != null && draft != null) { panel = null }
     Box(Modifier.fillMaxWidth().then(height)) {
-        val covered = goingTo && draft != null
+        val covered = panel != null && draft != null
         Column(
             (if (covered) Modifier.clearAndSetSemantics {} else Modifier)
                 .verticalScroll(rememberScrollState()).then(underMessages).onSizeChanged { needed.intValue = it.height },
         ) {
             top()
-            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { goingTo = true }
+            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { panel = it }
         }
         if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) { GoToPanel(draft!!, model) { goingTo = false } }
+            Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) {
+                if (panel == Panel.GoTo) GoToPanel(state, draft!!, model) { panel = null } else EffectsPanel(state, draft!!, model) { panel = null }
+            }
         }
         Messages(
             state, export, problem.takeIf { it != problemSeen }, { problemSeen = problem }, model,
@@ -233,7 +236,7 @@ private fun Side(
     state.searching?.let { progress ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Looking for a black frame…") },
+            title = { Text(state.searchingFor) },
             text = { LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()) },
             confirmButton = { TextButton(model::cancelSearch) { Text("Cancel") } },
         )
@@ -289,10 +292,14 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
     }
 }
 
+/** What can cover the controls, so that the picture stays visible. */
+private enum class Panel { GoTo, Effects }
+
 /** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
 @Composable
 private fun Controls(
-    state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit, onGoTo: () -> Unit,
+    state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit,
+    onPanel: (Panel) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = inset).padding(bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         val draft = state.draft
@@ -301,18 +308,25 @@ private fun Controls(
         var audio by remember { mutableStateOf(false) }
         if (audio && draft != null && main != null) SoundSheet(state, draft, model) { audio = false }
         val onAudio = { model.pause(); audio = true }
+        val onEffects = { model.pause(); onPanel(Panel.Effects) }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             draft == null || main == null || zoom == null -> Welcome(state, model)
             else -> {
-                Editing(state, draft, settings, zoom, model, onPlayProblem, onGoTo, onAudio)
+                Editing(state, draft, settings, zoom, model, onPlayProblem, { onPanel(Panel.GoTo) }, onAudio, onEffects)
                 EditButtons(state, draft, settings, zoom, model)
-                if (settings.showAll) OutlinedButton(onAudio, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text(state.soundText) }
+                if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onAudio, Modifier.weight(1f), contentPadding = Narrow) { Text(state.soundText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    OutlinedButton(onEffects, Modifier.weight(1f), contentPadding = Narrow) { Text(state.effectsText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
                 FileButtons(state, draft, settings, export, model)
             }
         }
     }
 }
+
+private val EditorState.effectsText: String
+    get() = "Effects: " + draft!!.timeline.segments.flatMap { it.effects.names }.distinct().ifEmpty { listOf("none") }.joinToString()
 
 private val EditorState.soundText: String
     get() = "Audio: " + when (val count = soundTracks.size) { 0 -> "none"; 1 -> "1 track"; else -> "$count tracks, you hear track ${heardNumber + 1}" }
@@ -398,7 +412,7 @@ private fun Opening(progress: Float, onCancel: () -> Unit) {
 @Composable
 private fun Editing(
     state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel,
-    onPlayProblem: () -> Unit, onGoTo: () -> Unit, onAudio: () -> Unit,
+    onPlayProblem: () -> Unit, onGoTo: () -> Unit, onAudio: () -> Unit, onEffects: () -> Unit,
 ) {
     val timeline = draft.timeline
     val frame = draft.frame
@@ -452,7 +466,10 @@ private fun Editing(
         OutlinedButton(model::setStart, Modifier.weight(1f), contentPadding = Narrow) { Text("Set start") }
         OutlinedButton(model::setEnd, Modifier.weight(1f), contentPadding = Narrow) { Text("Set end") }
         OutlinedButton(onGoTo, Modifier.weight(1f), contentPadding = Narrow) { Text("Go to…") }
-        if (!settings.showAll) IconAction(R.drawable.ic_audio, state.soundText) { onAudio() }
+        if (!settings.showAll) {
+            IconAction(R.drawable.ic_effects, state.effectsText) { onEffects() }
+            IconAction(R.drawable.ic_audio, state.soundText) { onAudio() }
+        }
     }
 }
 
@@ -469,11 +486,11 @@ fun NameEntry(name: String, isNew: Boolean, tight: Boolean, onDismiss: () -> Uni
     if (isNew) "Name this frame" else "Rename", "Name", if (isNew) "Add" else "Rename", tight, onDismiss, onName, initial = name,
 ) { text -> text.trim().ifEmpty { null } }
 
-/** One line to type into. [read] makes something of the text, or returns null while that is not possible. */
+/** One line to type into, with [more] to choose below it. [read] makes something of the text, or returns null while that is not possible. */
 @Composable
 fun <T : Any> TextEntry(
     title: String, label: String, action: String, tight: Boolean, onDismiss: () -> Unit, onDone: (T) -> Unit,
-    initial: String = "", help: String? = null, read: (String) -> T?,
+    initial: String = "", help: String? = null, more: @Composable () -> Unit = {}, read: (String) -> T?,
 ) {
     // All of it is selected, so that typing replaces it.
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
@@ -498,6 +515,7 @@ fun <T : Any> TextEntry(
             )
             if (tight) buttons()
         }
+        more()
         if (!tight) Row(Modifier.align(Alignment.End).padding(top = 16.dp)) { buttons() }
     }
 }
@@ -569,7 +587,7 @@ private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, ex
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info
-        SaveFrameButton(info, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
+        SaveFrameButton(info, state.output, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
         Button({ model.pause(); sheet = true }, Modifier.weight(1f), idle, contentPadding = Narrow) { Text("Export…") }
     }
     if (sheet) ExportSheet(
@@ -621,10 +639,10 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
 }
 
 @Composable
-private fun SaveFrameButton(info: VideoInfo, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
+private fun SaveFrameButton(info: VideoInfo, output: OutputPicture?, enabled: Boolean, modifier: Modifier, onSave: (PictureFormat) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    val loss = info.jpegLoss
+    val loss = jpegLoss(info, output)
     Box(modifier) {
         FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), enabled, contentPadding = Narrow) { Text("Save frame") }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {

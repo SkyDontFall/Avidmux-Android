@@ -29,6 +29,8 @@ data class VideoInfo(
     /** FFmpeg's number for the profile, and its name for how the pictures are laid out. */
     val profile: Int = UNKNOWN_PROFILE,
     val pixels: String = "yuv420p",
+    /** Whether the file says that its pictures consist of two half ones from two times. */
+    val interlaced: Boolean = false,
 ) {
     val isHdr: Boolean get() = transfer == "smpte2084" || transfer == "arib-std-b67"
     val isMp4Family: Boolean get() = "mp4" in container
@@ -57,7 +59,7 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
             audioTracks(getJSONArray("audio")), otherTracks(getJSONArray("others")),
             getJSONArray("tags").map { Tag(getString("key"), getString("value"), getInt("track").takeIf { it >= 0 }) },
             getJSONArray("chapters").map { Chapter(getLong("startUs"), getString("name")) }.sortedBy { it.startUs },
-            getInt("profile"), getString("pixels"),
+            getInt("profile"), getString("pixels"), getBoolean("interlaced"),
         )
     }
 
@@ -132,18 +134,30 @@ class SoundSource private constructor(@Volatile private var pointer: Long) : Add
 
 /**
  * Decodes exact single frames in software. Use from one thread at a time. With [rough], it is meant for small pictures
- * of keyframes: it takes one processor core and as little time as possible, and the values are not exact.
+ * of keyframes: it takes one processor core and as little time as possible, and the values are not exact. With [phones], the
+ * phone's decoder is used, which can only give finished pictures.
  */
-class StillDecoder(private val source: VideoSource, rough: Boolean = false) : AutoCloseable {
-    private var handle = Native.openDecoder(source.handle, rough)
+class StillDecoder(private val source: VideoSource, rough: Boolean = false, phones: Boolean = false) : AutoCloseable {
+    private var handle = Native.openDecoder(source.handle, rough, phones)
+    private var finishing: Finish? = null
 
-    /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. */
-    fun render(frame: Int, maxSide: Int = Int.MAX_VALUE): Bitmap {
+    /** Makes [frame]s as this says, or leaves them as they are. */
+    private fun use(finish: Finish?) {
+        if (finish == finishing) return
+        // Should this fail, the next call has to try again.
+        finishing = null
+        if (finish == null) Native.finishFrames(handle, 0, "", 0, 0, 0)
+        else finish.output.run { Native.finishFrames(handle, (main as VideoSource).handle, finish.effects.also(TextFont::giveFor).toNative(), size.width, size.height, conversion.ordinal) }
+        finishing = finish
+    }
+
+    /** Exactly this frame, upright, at most [maxSide] pixels on its longer side. With a [finish], as an export has it before it is encoded. */
+    fun render(frame: Int, maxSide: Int = Int.MAX_VALUE, finish: Finish? = null): Bitmap {
+        use(finish)
         val info = source.info
-        val aspect = info.displayAspect
         val stored = if (info.rotation % 180 == 0) info.height else info.width
-        var height = stored.toDouble()
-        var width = height * aspect
+        var height = finish?.output?.size?.height?.toDouble() ?: stored.toDouble()
+        var width = finish?.output?.size?.width?.toDouble() ?: (height * info.displayAspect)
         val scale = minOf(1.0, maxSide / maxOf(width, height))
         width *= scale
         height *= scale
@@ -154,18 +168,27 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false) : Au
         return bitmap
     }
 
+    /** The same into a picture that exists already. */
+    fun renderInto(picture: Bitmap, frame: Int, finish: Finish? = null) {
+        use(finish)
+        Native.renderFrame(handle, frame, picture)
+    }
+
     /**
      * Writes this frame to an empty file as PNG at the video's own size, upright: 8 bits per channel
      * for 8-bit video, 16 for deeper video.
      */
-    fun savePng(frame: Int, output: ParcelFileDescriptor) = Native.grabFrame(handle, frame, output.fd)
+    fun savePng(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) {
+        use(finish)
+        Native.grabFrame(handle, frame, output.fd)
+    }
 
     /**
      * Writes this frame to an empty file as JPEG, upright and with square pixels. JPEG holds 8 bits per
-     * channel and no HDR information; the values of deeper video are rounded, not converted.
+     * channel and no HDR information; the values of deeper video are rounded. HDR needs a [finish] that converts it, see [withoutHdr].
      */
-    fun saveJpeg(frame: Int, output: ParcelFileDescriptor) {
-        val picture = render(frame)
+    fun saveJpeg(frame: Int, output: ParcelFileDescriptor, finish: Finish? = null) {
+        val picture = render(frame, finish = finish)
         val saved = ParcelFileDescriptor.AutoCloseOutputStream(output.dup()).use {
             picture.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
         }

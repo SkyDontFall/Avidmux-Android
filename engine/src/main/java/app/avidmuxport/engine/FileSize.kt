@@ -55,7 +55,7 @@ val USUAL_SIDES = listOf(2160, 1440, 1080, 720, 540, 480, 360, 240)
 /** For the picture alone, in bits per second. */
 private fun roomFor(edit: Edit, container: Container, soundBytes: Long): Double {
     val seconds = edit.segments.sumOf { it.durationUs } / 1e6
-    val frames = edit.segments.sumOf { it.frames.count() }
+    val frames = edit.rate?.let { (seconds * it.pictures / it.seconds).toInt() } ?: edit.segments.sumOf { it.frames.count() }
     val around = container.around
     val bytes = edit.video.fileSize!! / around.factor - soundBytes - ONCE - frames.toDouble() * around.perFrame - seconds * around.perSecond
     return bytes * 8 / seconds
@@ -93,7 +93,7 @@ fun Exporter.planSize(edit: Edit, container: Container): SizePlan? {
     if (edit.video.fileSize == null) return null
     val sound = aboutBytes(edit, planSound(edit, container))
     val picture = newPicture(edit, container)
-    val fps = edit.segments.sumOf { it.frames.count() } * 1e6 / edit.segments.sumOf { it.durationUs }
+    val fps = edit.rate?.run { pictures.toDouble() / seconds } ?: (edit.segments.sumOf { it.frames.count() } * 1e6 / edit.segments.sumOf { it.durationUs })
     val perPixel = if (picture.codec == "h264") 0.04 else 0.025
     fun good(scale: Double) = (perPixel * picture.width * picture.height * scale.pow(2) * fps / 1000).roundToInt()
     val kbps = (roomFor(edit, container, sound) / 1000 * edit.video.encoder.firstTry).coerceIn(-1.0, VideoSettings.MAX_KBPS.toDouble()).toInt()

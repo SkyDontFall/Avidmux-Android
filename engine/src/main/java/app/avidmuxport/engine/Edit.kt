@@ -3,8 +3,10 @@ package app.avidmuxport.engine
 
 import android.os.ParcelFileDescriptor
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToLong
 
 enum class ExportMode { Copy, Reencode }
 
@@ -39,13 +41,88 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
     }
 }
 
-/** A run of frames, first and last included. */
-data class Segment(val source: Footage, val frames: IntRange) {
+/** A run of frames, first and last included, what is done to their pictures, and how they are played. */
+data class Segment(val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
+        require((motion.holdUs == 0L || frames.first == frames.last) && (motion.still ?: 0) < source.index.count) { "bad $motion for $frames" }
     }
 
-    val durationUs: Long get() = source.index.endUs(frames.last) - source.index.startUs(frames.first)
+    val speed: Speed get() = motion.speed
+    val count: Int get() = frames.last - frames.first + 1
+
+    /** The number in the source of the frame that is seen as number [k]. */
+    fun shownAt(k: Int): Int = motion.still ?: if (motion.reversed) frames.last - k else frames.first + k
+
+    /** When that one begins, counted from the start of the segment. For the [count], how long the segment takes. */
+    fun beginUs(k: Int): Long = when {
+        k == 0 -> 0
+        motion.holdUs > 0 -> motion.holdUs
+        else -> timeAt((if (motion.reversed) source.index.startUs(frames.last - k + 1) else source.index.endUs(frames.first + k - 1)).toDouble()).roundToLong()
+    }
+
+    /** Which frame is seen at this time. */
+    fun indexAt(timeUs: Long): Int {
+        if (motion.holdUs > 0) return 0
+        val found = source.index.frameAt(placeAt(timeUs.toDouble()).toLong().coerceIn(source.index.startUs(frames.first), source.index.endUs(frames.last) - 1)).coerceIn(frames)
+        val k = if (motion.reversed) frames.last - found else found - frames.first
+        // Both times are rounded, so the next one may have begun already, or this one not yet.
+        return if (k + 1 < count && beginUs(k + 1) <= timeUs) k + 1 else if (beginUs(k) > timeUs) k - 1 else k
+    }
+
+    /** When this place of the source is seen or heard, counted from the start of the segment, and the other way round. In microseconds. */
+    fun timeAt(placeUs: Double): Double = abs(speed.timeOf(placeUs) - speed.timeOf(startPlace))
+    fun placeAt(timeUs: Double): Double = speed.timeOf(startPlace).let { speed.placeOf(if (motion.reversed) it - timeUs else it + timeUs) }
+
+    /** Where playing begins in the source: at the end if it is reversed. */
+    private val startPlace: Double get() = (if (motion.reversed) source.index.endUs(frames.last) else source.index.startUs(frames.first)).toDouble()
+
+    /** How long it takes in the edited video. */
+    val durationUs: Long get() = beginUs(count)
+}
+
+/**
+ * The effects of this segment, with those of these [kinds] (as [Effects.names] calls them) from [from] (G1). Fades keep their length
+ * at the start or end; a zoom is stretched over the same share of this segment; pictures, drawings and texts keep their times from the
+ * segment's start. What belongs to one video comes along only to a segment of the same video: the crop, the path of a hidden area,
+ * the stabilizer and the video's own subtitles.
+ */
+fun Segment.withEffectsOf(from: Segment, kinds: Set<String>): Effects {
+    val same = from.source == source
+    val f = from.effects
+    var e = effects
+    val fromStart = from.source.index.startUs(from.frames.first)
+    val fromEnd = from.source.index.endUs(from.frames.last)
+    val start = source.index.startUs(frames.first)
+    val end = source.index.endUs(frames.last)
+    fun moved(t: Long) = (t - fromStart + start).coerceAtLeast(0)
+    fun stretched(t: Long) = start + ((t - fromStart).toDouble() * (end - start) / (fromEnd - fromStart).coerceAtLeast(1)).toLong()
+    fun Span.moved() = Span(startUs?.let(::moved), endUs?.let(::moved))
+    for (kind in kinds) e = when (kind) {
+        "turn" -> e.copy(turn = f.turn)
+        "mirror" -> e.copy(mirrored = f.mirrored, flipped = f.flipped)
+        "straighten" -> e.copy(tilt = f.tilt)
+        "crop" -> if (same) e.copy(crop = f.crop) else e
+        "zoom" -> e.copy(zoom = f.zoom?.run { copy(startUs = stretched(startUs), endUs = stretched(endUs)) })
+        "deinterlace" -> e.copy(deinterlaced = f.deinterlaced)
+        "fit" -> e.copy(fill = f.fill, border = f.border, blurred = f.blurred)
+        "fade" -> e.copy(
+            fadeIn = f.fadeIn?.run { copy(startUs = start, endUs = (start + endUs - startUs).coerceAtMost(end)) },
+            fadeOut = f.fadeOut?.run { copy(startUs = (end - (endUs - startUs)).coerceAtLeast(start), endUs = end) },
+        )
+        "denoise" -> e.copy(denoise = f.denoise)
+        "stabilize" -> if (same) e.copy(steady = f.steady) else e
+        "hidden areas" -> e.copy(hidden = f.hidden.map { (if (same) it else it.at(fromStart)).copy(span = it.span.moved()) })
+        "colors" -> e.copy(grade = f.grade.copy(lut = e.grade.lut))
+        "LUT" -> e.copy(grade = e.grade.copy(lut = f.grade.lut))
+        "sharpen" -> e.copy(sharpen = f.sharpen)
+        "pictures on top" -> e.copy(pictures = f.pictures.map { it.copy(span = it.span.moved()) })
+        "drawings" -> e.copy(drawings = f.drawings.map { it.copy(span = it.span.moved()) })
+        "text" -> e.copy(titles = f.titles.map { it.copy(span = it.span.moved()) })
+        "subtitles in the picture" -> if (same || f.subtitles?.file != null) e.copy(subtitles = f.subtitles) else e
+        else -> e
+    }
+    return e
 }
 
 /**
@@ -54,15 +131,19 @@ data class Segment(val source: Footage, val frames: IntRange) {
  * only when re-encoding; a copy keeps the sound wherever it can. [startUs] says when in the edited video the first
  * segment begins, for added audio files. Only some file types take a [look]. [video] and [phoneDecoder] count only when
  * re-encoding. The phone's decoder gives the same pictures as software, or [Exporter.export] throws [PhoneDecoderException].
+ * With a [rate], frames are repeated or left out, which needs an encoder. Effects need an [output], see [Draft.output]. Without one, the main video decides about the picture's size and turn.
  */
 data class Edit(
     val main: VideoSource, val segments: List<Segment>, val mode: ExportMode, val sound: Sound = Sound.Converted,
     val tracks: List<SoundTrack>? = null, val startUs: Long = 0, val look: Look = Look(),
     val extras: Extras = Extras(), val video: VideoSettings = VideoSettings(), val phoneDecoder: Boolean = false,
+    val output: OutputPicture? = null, val rate: FrameRate? = null,
 ) {
     init {
         require(segments.any { it.source == main })
     }
+
+    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate, output?.conversion == Conversion.Video)
 
     val durationUs: Long get() = segments.sumOf { it.durationUs }
 
@@ -218,7 +299,7 @@ object Exporter {
         fun converted(i: Int, encoding: Encoding, reason: String?) =
             PlannedTrack(tracks[i], sources[i], tracks[i].formatFor(sources[i] ?: SILENT, encoding), reason)
 
-        val copies = tracks.indices.filter { !convertAll && tracks[it].encoding == null && !tracks[it].isProcessed }
+        val copies = tracks.indices.filter { !convertAll && tracks[it].encoding == null && !tracks[it].isProcessedIn(edit.segments) }
         val whyNot = if (copies.isEmpty()) emptyMap() else copies.zip(problems(copies.map { PlannedTrack(tracks[it], sources[it], null) })).toMap()
         return tracks.mapIndexed { i, t ->
             val wanted = t.encoding
@@ -231,6 +312,7 @@ object Exporter {
                     converted(i, wanted.copy(bits = 16), "Android finds only 16-bit PCM in MOV files.")
                 wanted != null || convertAll -> converted(i, wanted ?: fallback, null)
                 t.isProcessed -> converted(i, fallback, "Its settings change the sound itself.")
+                t.isProcessedIn(edit.segments) -> converted(i, fallback, "A fade of the picture fades its sound too.")
                 problem.isNullOrEmpty() -> PlannedTrack(t, sources[i], null)
                 else -> converted(i, fallback, problem)
             }
@@ -244,6 +326,18 @@ object Exporter {
             .run { Native.peak(sources, ranges, start, longs, ints, gains, languages, progress) }
         // Below what 24 bits can hold, there is only silence.
         return Peak(if (peak < 1e-7) null else 20 * log10(peak), edit.segments)
+    }
+
+    /**
+     * The parts of the edit where [track], as it is heard, stays below [limitDb] dBFS in all channels for at least [shortestUs], in
+     * microseconds of the edit. [KEPT_OF_SILENCE_US] of each end stays, so that words are not cut.
+     */
+    fun silences(edit: Edit, track: SoundTrack, limitDb: Int, shortestUs: Long, progress: Progress? = null): List<LongRange> {
+        require(limitDb in SILENCE_LIMITS && shortestUs in SHORTEST_SILENCES) { "bad limit $limitDb or length $shortestUs" }
+        val source = track.sourceTrack(edit.main, edit.segments)
+        val times = edit.flat(listOf(PlannedTrack(track, source, track.formatFor(source ?: SILENT))))
+            .run { Native.silences(sources, ranges, start, longs, ints, gains, languages, 10.0.pow(limitDb / 20.0), shortestUs, KEPT_OF_SILENCE_US, progress) }
+        return (times.indices step 2).map { times[it]..<times[it + 1] }
     }
 
     /**
@@ -276,7 +370,7 @@ object Exporter {
                     ExportMode.Reencode -> Native.exportReencode(
                         edit.main.handle, sources, ranges, start, longs, ints, gains, languages, edit.look.turn, edit.look.wide, edit.look.high,
                         tags, names, starts, titles, videos, numbers, words,
-                        container.ordinal, edit.video.toNative(edit.phoneDecoder), notes?.path.orEmpty(), output.fd, rest,
+                        container.ordinal, edit.encoding, effects, notes?.path.orEmpty(), output.fd, rest,
                     )
                 }
             }
@@ -315,16 +409,16 @@ object Exporter {
 
     /** Why this edit cannot be re-encoded as it says, or null if it can. May try out the phone's encoder, so not for the main thread. */
     fun encodeProblem(edit: Edit, container: Container): String? =
-        Native.encodeProblem(edit.main.handle, container.ordinal, edit.video.toNative(edit.phoneDecoder)).ifEmpty { null }
+        Native.encodeProblem(edit.main.handle, container.ordinal, edit.encoding).ifEmpty { null }
 
     /** What re-encoding makes. Not for the main thread either. */
     fun newPicture(edit: Edit, container: Container): NewPicture =
-        Native.newPicture(edit.main.handle, container.ordinal, edit.video.toNative(edit.phoneDecoder)).split(' ').let { (codec, width, height) -> NewPicture(codec, width.toInt(), height.toInt()) }
+        Native.newPicture(edit.main.handle, container.ordinal, edit.encoding).split(' ').let { (codec, width, height) -> NewPicture(codec, width.toInt(), height.toInt()) }
 
     /** What re-encoding this edit loses, written for the user. Ask before exporting unless empty. */
     fun reencodeWarnings(edit: Edit, container: Container): List<String> {
         return edit.flat(emptyList()).run {
-            Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal, edit.video.toNative(edit.phoneDecoder)).lines().filter { it.isNotEmpty() }
+            Native.reencodeWarnings(edit.main.handle, sources, ranges, container.ordinal, edit.encoding).lines().filter { it.isNotEmpty() }
         }
     }
 
@@ -332,18 +426,50 @@ object Exporter {
     private const val MEASURING = 0.3
 }
 
+/**
+ * The numbers of this track that are not whole, as the native side reads them: the gain, the points of the volume curve, and the
+ * fades. Times are in seconds since the start of the export of [segments], which begins at [startUs] of the edited video.
+ */
+internal fun SoundTrack.nativeNumbers(segments: List<Segment>, startUs: Long): List<Double> = buildList {
+    add(level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) })
+    add(curve.size.toDouble())
+    for (p in curve) {
+        add((p.atUs - startUs) / 1e6)
+        add(p.db)
+    }
+    // Each fade: where it counts, where it is silent and where it is as loud as without it.
+    val fades = mutableListOf<List<Double>>()
+    val length = segments.sumOf { it.durationUs } / 1e6
+    val always = 1e9
+    if (fadeInMs > 0) fades += listOf(-always, always, 0.0, fadeInMs / 1000.0)
+    if (fadeOutMs > 0) fades += listOf(-always, always, length, length - fadeOutMs / 1000.0)
+    if (from is SoundFrom.Videos) {
+        var begin = 0L
+        for (s in segments) {
+            for ((fade, isIn) in listOf(s.effects.fadeIn to true, s.effects.fadeOut to false)) {
+                if (fade == null || !fade.sound || s.motion.still != null || s.motion.holdUs > 0) continue
+                val (a, b) = listOf(fade.startUs, fade.endUs).map { begin + s.timeAt(it.toDouble()) }
+                fades += listOf(begin / 1e6, (begin + s.durationUs) / 1e6, (if (isIn) a else b) / 1e6, (if (isIn) b else a) / 1e6)
+            }
+            begin += s.durationUs
+        }
+    }
+    add(fades.size.toDouble())
+    fades.forEach(::addAll)
+}
+
 /** What silence is written as. */
 internal val SILENT = AudioTrack("", 2, 48000, "")
 
-/** An edit as the native side takes it. [ranges] has the first and last frame of each segment in turn. */
+/** An edit as the native side takes it. For [ranges], see [nativeRanges]. */
 internal class Flat(
-    val sources: LongArray, val ranges: IntArray, val start: Long,
-    val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>,
+    val sources: LongArray, val ranges: LongArray, val start: Long,
+    val longs: LongArray, val ints: IntArray, val gains: DoubleArray, val languages: Array<String>, val effects: Array<String>,
 )
 
 internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
     LongArray(segments.size) { (segments[it].source as VideoSource).handle },
-    IntArray(2 * segments.size) { i -> segments[i / 2].frames.run { if (i % 2 == 0) first else last } },
+    segments.nativeRanges(),
     startUs * 1000,
     plan.flatMap { (t, _, format) ->
         listOf(((t.from as? SoundFrom.Added)?.file as SoundSource?)?.handle ?: 0, t.shiftMs * 1_000_000L, (format?.kbps ?: 0) * 1000L)
@@ -354,11 +480,14 @@ internal fun Edit.flat(plan: List<PlannedTrack>) = Flat(
             // While nobody has changed the tracks, the file's own language is kept, whatever it is.
             t.from.track, if (tracks == null) 1 else 0, if (t.isDefault) 1 else 0, format?.run { codec.ordinal + 1 } ?: 0,
             format?.rate ?: 0, format?.channels ?: 0, format?.bits ?: 0, source?.channels ?: 0, map.size,
-        ) + List(6) { map.getOrElse(it) { -1 } }
+        ) + List(6) { map.getOrElse(it) { -1 } } + t.shape.run { listOf(compression.ordinal, bassDb, middleDb, trebleDb, pitch) } + t.tempo
     }.toIntArray(),
-    DoubleArray(plan.size) { i -> plan[i].track.level.gainDb.let { if (it == 0.0) 1.0 else 10.0.pow(it / 20) } },
+    plan.flatMap { it.track.nativeNumbers(segments, startUs) }.toDoubleArray(),
     Array(plan.size) { plan[it].track.language },
+    segments.nativeEffects(),
 )
+
+internal fun List<Segment>.nativeEffects() = Array(size) { this[it].effects.also(TextFont::giveFor).toNative() }
 
 /**
  * The finished sound of an audio track, as exports have it before encoding. For playing: 16-bit samples, interleaved.

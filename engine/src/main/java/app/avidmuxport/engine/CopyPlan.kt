@@ -51,10 +51,11 @@ data class CopyPlan(val chosen: List<Segment>, val segments: List<Segment>, val 
     companion object {
         /**
          * Moves each cut that is not clean to the nearest place that is. A single segment instead grows, so
-         * that no chosen frame is lost. Null when some segment has no clean place to start and end.
+         * that no chosen frame is lost. Null when some segment has no clean place to start and end, or is a frozen frame.
          */
         fun of(segments: List<Segment>): CopyPlan? {
             val chosen = Timeline.of(segments).segments
+            if (chosen.any { it.motion.holdUs > 0 }) return null
             val possible = chosen.mapIndexed { i, s ->
                 val index = s.source.index
                 s.copy(frames = (if (chosen.size == 1) index.snapForCopy(s.frames) else index.nearestForCopy(s.frames, after = i > 0)) ?: return null)

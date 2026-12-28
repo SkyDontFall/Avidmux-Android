@@ -37,6 +37,9 @@ The whole run on the same phone, `python testclips/phone_tests.py` on `96d2ed9`:
 app (`SmartCutTest` is left out, as it is an experiment). It includes what was open before: `PlayingEffectsTest`, `PlayTest`,
 `TwoVideosTest` and `LayersPhoneTest`. The first run found bug 39 (GIF layers on a phone), which is fixed.
 
+`python testclips/shipping_tests.py` on the shipping APK of 0.6.0 (built from `62d7f96`, signed with a throwaway key): all
+passed. One step waited for a message about image sequences that Phase 6 removed; the step now checks that no such message shows.
+
 ## Phone checks still open
 
 These need a person with the phone, and were not done:
@@ -53,7 +56,6 @@ These need a person with the phone, and were not done:
   (decision 68). The other ways of exporting work.
 - Projects that use transitions, layers, mixed sound or beats are saved as version 5. Version 0.5.0 cannot open them.
 - `transitionTimes` of a transition must never change (decision 61).
-- `shipping_tests.py` has not run on the shipping APK of 0.6.0 yet.
 
 ## Last desktop run
 

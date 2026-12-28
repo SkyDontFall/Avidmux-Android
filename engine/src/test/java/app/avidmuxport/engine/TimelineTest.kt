@@ -134,9 +134,9 @@ class TimelineTest {
 
     /** Searches for source frames in [marked], the way the native search does. */
     private fun Timeline.find(range: IntRange, backward: Boolean, marked: Set<SourceFrame>, seen: MutableList<Double> = mutableListOf()) =
-        findIn(range, backward, { seen += it; true }) { source, frames, progress ->
+        findIn(range, backward, { seen += it; true }) { segment, frames, progress ->
             progress.onProgress(1.0)
-            frames.filter { SourceFrame(source, it) in marked }.let { if (backward) it.lastOrNull() else it.firstOrNull() } ?: -1
+            frames.filter { SourceFrame(segment.source, it) in marked }.let { if (backward != segment.motion.reversed) it.lastOrNull() else it.firstOrNull() } ?: -1
         }
 
     @Test

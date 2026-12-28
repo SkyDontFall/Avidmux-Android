@@ -168,7 +168,7 @@ class TransitionTest {
         assertEquals(listOf(10, 20, 30, 40, 50, 60, 70, 80), generateSequence(t.keyframeAfter(0)) { t.keyframeAfter(it) }.toList())
         assertEquals(listOf(80, 70, 60, 50, 40, 30, 20, 10, 0), generateSequence(t.keyframeBefore(89)) { t.keyframeBefore(it) }.toList())
         val asked = mutableListOf<String>()
-        assertNull(t.findIn(t.all, false, null) { source, frames, _ -> asked += "$source$frames"; -1 })
+        assertNull(t.findIn(t.all, false, null) { segment, frames, _ -> asked += "${segment.source}$frames"; -1 })
         assertEquals(listOf("a0..49", "b30..69"), asked)
         val scenes = t.findScenes(48..52, null) { source, frames, _ -> asked += "$source$frames"; FloatArray(frames.count()) { 50f } }
         assertEquals(listOf("a48..49", "b30..32"), asked.drop(2))

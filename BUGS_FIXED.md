@@ -446,3 +446,12 @@ From the git history. Each has a test that would fail if the bug came back.
 - **Cause:** rows with a fixed line: the controls took the room, and the name got the rest.
 - **Test:** `LargeTextTest.effectsInPortrait` and `effectsInLandscape`.
 
+### 38. A search for black frames can find the wrong frame in a reversed part with several black frames
+
+- **Status:** fixed (Phase 6, milestone 10).
+- **Requirement:** the search for black frames finds each black frame at its own time.
+- **Steps:** make an edit with several black frames, reverse the part that holds them, and search for black frames.
+- **Expected:** each black frame is found at its time in the edit.
+- **Actual:** a wrong frame was found.
+- **Cause:** in a part that runs backwards, the search went through the source in the order of the edit reversed: it took the first match of the source, which is the last one in the edit.
+- **Test:** `EditingTest#blackFramesInAReversedPart`.

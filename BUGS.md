@@ -11,15 +11,7 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ## Open
 
-### 38. A search for black frames can find the wrong frame in a reversed part with several black frames
-
-- **Status:** open. Seen in the Phase 6 checks; no test yet.
-- **Requirement:** the search for black frames finds each black frame at its own time.
-- **Steps:** make an edit with several black frames, reverse the part that holds them, and search for black frames.
-- **Expected:** each black frame is found at its time in the edit.
-- **Actual:** a wrong frame is found.
-- **Cause:** not known yet (`findBlack`).
-- **Test:** none yet.
+None.
 
 ## Fixed
 
@@ -74,3 +66,4 @@ Before this list began, without a number (see the
 - Android's reader found no video in joined H.264 MP4 files (`avc3`)
 - [37](BUGS_FIXED.md#37-mixing-channels-could-damage-memory-and-crash-the-app). Mixing channels could damage memory and crash the app
 - [36](BUGS_FIXED.md#36-with-large-text-the-effects-panel-broke-words-and-cut-off-buttons). With large text, the Effects panel broke words and cut off buttons
+- [38](BUGS_FIXED.md#38-a-search-for-black-frames-can-find-the-wrong-frame-in-a-reversed-part-with-several-black-frames). A search for black frames can find the wrong frame in a reversed part with several black frames

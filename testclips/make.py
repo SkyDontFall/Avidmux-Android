@@ -54,6 +54,12 @@ def lavfi(graph):
     return ["-f", "lavfi", "-i", graph]
 
 
+def claps(at, seconds):
+    """Tones that come ever faster, so that only one place fits. Starts at second [at] of the event."""
+    t = f"(t+{at})"
+    return lavfi(f"aevalsrc='0.5*sin(2*PI*700*t)*gte({t},0)*lt(mod({t}*{t}*0.17,1),0.4)':s=48000:c=mono:d={seconds}")
+
+
 def beep(hz, rate=48000, layout="stereo", seconds=6):
     return lavfi(f"aevalsrc='0.5*sin(2*PI*{hz}*t)*lt(mod(t,1),0.1)':s={rate}:c={layout}:d={seconds}")
 
@@ -317,6 +323,10 @@ clips |= {
         f"aevalsrc='0.5*sin(2*PI*1000*t)*gte(t,{SHIFT})*lt(mod((t-{SHIFT})/(1+{DRIFT}),1),0.1)':s=48000:c=stereo:d={CAM}")
     + x264(2) + AAC,
     "golden/green.mp4": lavfi(GREEN) + x264(2),
+    # One event with sound that never repeats, for lining up: the second video starts 2 s later, the recorder 1.5 s earlier.
+    "golden/claps.mp4": lavfi(f"testsrc2=s={W}x{H}:r=25:d=20") + claps(0, 20) + x264(2) + AAC,
+    "golden/claps_late.mp4": lavfi(f"testsrc2=s={W}x{H}:r=25:d=12") + claps(2, 12) + x264(2) + AAC,
+    "golden/claps_early.wav": claps(-1.5, 20) + ["-c:a", "pcm_s16le"],
     # The GIF encoder drops alpha, so the palette keeps one entry for transparency. No dither: it would blur the barcode.
     "golden/transparent.gif": lavfi(KEYED) + ["-filter_complex", "[0:v]split[a][b];[a]palettegen=reserve_transparent=1[p];"
                                               "[b][p]paletteuse=alpha_threshold=128:dither=none"],

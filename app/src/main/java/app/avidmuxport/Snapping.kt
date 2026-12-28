@@ -8,9 +8,10 @@ import kotlin.math.abs
 /** A place between two frames, counted like markers: the frame count means after the end. */
 data class Place(val at: Int, val snapped: Boolean)
 
-/** What something that is dragged can snap to: both ends, cuts, markers, named markers and the position. */
+/** What something that is dragged can snap to: both ends, cuts, markers, named markers, beats and the position. */
 fun Draft.snapTargets(): Set<Int> =
-    (timeline.cuts + named.map { it.frame } + listOf(0, timeline.frameCount, markers.start, markers.end, frame)).toSortedSet()
+    (timeline.cuts + named.map { it.frame } + beats?.within(timeline.durationUs).orEmpty().map(timeline::frameAt) +
+        listOf(0, timeline.frameCount, markers.start, markers.end, frame)).toSortedSet()
 
 /** The nearest of [targets] if it is at most [nearUs] away from this time, or else the nearest place between two frames. */
 fun Timeline.placeAt(us: Double, targets: Collection<Int>, nearUs: Double): Place {

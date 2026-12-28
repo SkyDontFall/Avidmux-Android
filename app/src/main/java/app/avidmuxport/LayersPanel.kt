@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import app.avidmuxport.engine.KeyColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +99,7 @@ fun LayersPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClos
         }
 
         SplitSettings(state, draft, model)
-        if (chosen != null) LayerSettings(draft, chosen, model)
+        if (chosen != null) LayerSettings(draft, chosen, model, onClose)
     }
     if (typing) TypingDialog({ typing = false }) { tight ->
         TextEntry("Add text", "Text", "Add", tight, { typing = false }, { text: String -> typing = false; model.addTextLayer(text) }) { it.trim().ifEmpty { null } }
@@ -126,7 +127,7 @@ private fun SplitSettings(state: EditorState, draft: Draft, model: EditorViewMod
 }
 
 @Composable
-private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel) {
+private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel, onClose: () -> Unit) {
     val (t, _) = draft.placeOf(layer)!!
     // Changes of a locked layer do nothing.
     val locked = draft.layers[t].locked
@@ -145,7 +146,12 @@ private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel) {
         OutlinedButton({ model.changeLayer(layer, layer.copy(startUs = draft.positionUs)) }) { Text("Start here") }
         OutlinedButton({ model.changeLayer(layer, layer.withLength(draft.positionUs - layer.startUs)) }, enabled = draft.positionUs > layer.startUs) { Text("End here") }
         OutlinedButton({ model.changeLayer(layer, null) }) { Text("Delete layer") }
+        OutlinedButton({ model.editPoints(layer); onClose() }) { Text("Movement on the timeline") }
+        val content = layer.content
+        if (content is LayerContent.Video && content.segment.source.info.audio.isNotEmpty())
+            OutlinedButton({ model.lineUpLayer(layer) }) { Text("Line up by sound") }
     }
+    if (layer.pointTimes.isNotEmpty()) Small("This layer moves. The numbers below set the value at the current frame.")
     Number("Start", "s", seconds(layer.startUs), 0.0..Layer.LONGEST_US / 1e6) { model.changeLayer(layer, layer.copy(startUs = (it * 1e6).roundToLong())) }
     Number("Length", "s", seconds(layer.content.lengthUs), 0.01..Layer.LONGEST_US / 1e6) { model.changeLayer(layer, layer.withLength((it * 1e6).roundToLong())) }
     Number("Across", "%", percent(placing.x.at(time)), -400.0..500.0) { model.changeLayer(layer, layer.moved(it / 100, placing.y.at(time), time)) }
@@ -163,6 +169,8 @@ private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel) {
         is LayerContent.Image -> {}
     }
 
+    KeySettings(layer.style.key) { key -> change { it.copy(key = key) } }
+
     // Each side that is cut off, of the layer before it is placed.
     val crop = layer.style.crop
     Parts("Crop", crop) { box -> change { it.copy(crop = box) } }
@@ -174,6 +182,24 @@ private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel) {
         Number("Soft edge", "%", "${mask.softness}", 0.0..100.0) { n -> change { it.copy(mask = mask.copy(softness = n.roundToInt())) } }
         Parts("Mask", mask.box) { box -> change { it.copy(mask = mask.copy(box = box)) } }
     }
+}
+
+private val KEY_COLORS = linkedMapOf<Int?, String>(null to "None", 0x00FF00 to "Green", 0x0000FF to "Blue")
+
+/** The color that is transparent. */
+@Composable
+private fun KeySettings(key: KeyColor?, onSet: (KeyColor?) -> Unit) {
+    Setting("Key color") {
+        Picker(if (key == null) "None" else KEY_COLORS[key.color] ?: "Other", KEY_COLORS.keys.toList(), KEY_COLORS::getValue) { color ->
+            onSet(color?.let { (key ?: KeyColor()).copy(color = it) })
+        }
+    }
+    if (key == null) return
+    NumberSetting("Key color value", "RRGGBB", "%06X".format(key.color), "Any color", { it.removePrefix("#").takeIf { hex -> hex.length == 6 }?.toIntOrNull(16)?.takeIf { n -> n >= 0 } }) { color ->
+        onSet(key.copy(color = color))
+    }
+    Number("Strength", "%", "${key.strength}", 0.0..100.0) { onSet(key.copy(strength = it.roundToInt())) }
+    Number("Softness", "%", "${key.softness}", 0.0..100.0) { onSet(key.copy(softness = it.roundToInt())) }
 }
 
 @Composable

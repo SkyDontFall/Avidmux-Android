@@ -58,7 +58,8 @@ class VideoLoader(private val context: Context) {
         uri: Uri, progress: (Float) -> Unit, opened: (Opened<T>) -> Unit, open: (ParcelFileDescriptor, Progress) -> T,
     ): Opened<T> = withContext(Dispatchers.IO) {
         val scope = this
-        val lasting = keepPermission(uri) || library.shows(uri)
+        // Files of the app itself, such as voice recordings, stay.
+        val lasting = uri.scheme == "file" || keepPermission(uri) || library.shows(uri)
         val name = displayName(uri)
         context.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
             val source = open(file) { value ->

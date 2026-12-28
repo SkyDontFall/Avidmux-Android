@@ -1244,3 +1244,12 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 - **Split screen** places and crops the layers of pictures at the current frame. The main video stays below; to place it too, "Main video as layer" adds its current part again, without sound. **Known limit:** that is one more video for the limit of decision 77.
 - **Borders** can be moved until the panel closes or another layer is chosen; they are not stored, as the layers hold the result.
 - **A new layer** goes on top, on the top track if that has room. "Bring up" and "Send down" move it between tracks.
+
+### 79. Screens for movement and the sound tools
+
+- **Movement points** are edited on the timeline, as the volume curve is: "Movement on the timeline" closes the panel of the layers, and the layer can still be moved on the picture. A point is one time for place, size, turn and opacity. A layer that moves gets a point where it is changed; one that stays changes for all times.
+- **Key color:** green, blue or any value. It is not picked from the picture.
+- **Beats** are found in the track that is heard, or set by tempo. They show on the timeline and are snap targets.
+- **Lining up** sets the shift of an added audio file, or the start of a video layer, against the first audio track of the videos. A layer that began before the edit loses its start, to the frame. Drift is named, not corrected: the tempo of a track has whole percent only. **Known limit:** the first 30 minutes of each recording are listened to.
+- **Voice recording** plays the edit and records into a WAV file of the app's own storage, which becomes a mixed audio track. The delay is corrected with the time that Android gives for the first sample, against the player's time, which counts the output delay. **Known limit:** a recording that no edit uses any more stays until the app's data is cleared. **Not shown on a phone:** how exact the correction is.
+- **Evidence:** `SoundToolsScreenTest`.

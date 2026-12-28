@@ -106,3 +106,31 @@ private fun Edit.speechIn(tracks: List<PlannedTrack>, progress: Progress?): List
     }
     return found
 }
+
+/**
+ * The sound of one [track] of this edit as the analysis in SoundAnalysis.kt takes it: one channel at [ANALYSIS_RATE], at most [most] samples.
+ * Takes a while: not for the main thread.
+ */
+fun Edit.samples(track: SoundTrack, most: Int, progress: Progress? = null): FloatArray {
+    val format = SoundFormat(SoundCodec.Pcm, SPEECH_RATE, 1, 0, 16)
+    val plan = PlannedTrack(track.copy(mixed = false), track.sourceTrack(main, segments), format)
+    val out = FloatArray(minOf(durationUs * SPEECH_RATE / 1_000_000, most.toLong()).toInt())
+    val stream = flat(listOf(plan)).run { Native.openStream(sources, ranges, start, longs, ints, gains, languages) }
+    try {
+        val block = ShortArray(10 * SPEECH_RATE)
+        var at = 0
+        while (at < out.size) {
+            if (progress?.onProgress(at.toDouble() / out.size) == false) throw CancellationException()
+            val count = minOf(block.size, out.size - at)
+            Native.readStream(stream, at.toLong(), block, count)
+            for (i in 0..<count) out[at + i] = block[i] / 32768f
+            at += count
+        }
+    } finally {
+        Native.closeStream(stream)
+    }
+    return out
+}
+
+/** Samples per second of [samples]. */
+const val ANALYSIS_RATE = SPEECH_RATE

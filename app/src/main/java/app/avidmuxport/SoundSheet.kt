@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.ui.platform.LocalContext
+import app.avidmuxport.engine.Beats
+import app.avidmuxport.engine.Ducking
 import android.media.MediaCodecList
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -118,6 +124,8 @@ fun SoundSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDismi
             }
         }
         Small("Added files start with the edited video and run on across its cuts.")
+        RecordButton(model, onDismiss)
+        BeatSettings(state, draft, model)
         if (draft.sound != null) TextButton({ model.resetSound() }, Modifier.align(Alignment.End)) { Text("Back to the video's own tracks") }
         state.opening?.let {
             LinearProgressIndicator({ it }, Modifier.fillMaxWidth())
@@ -164,6 +172,7 @@ private fun TrackCard(
                         item("Move up", i > 0) { model.changeSound { it.moved(i, i - 1) } }
                         item("Move down", i < tracks.lastIndex) { model.changeSound { it.moved(i, i + 1) } }
                         item("Duplicate") { model.changeSound { it.duplicated(i) } }
+                        if (track.from is SoundFrom.Added) item("Line up with the video's sound") { model.lineUpTrack(i) }
                         item("Save as audio file…") { model.pause(); saving = true }
                         item("Remove") { model.changeSound { it.removed(i) } }
                     }
@@ -286,6 +295,8 @@ private fun TrackSettings(
             "They stay at their time when parts are cut or moved.",
     )
 
+    DuckingSettings(track, change)
+
     val codec = track.encoding?.codec
     val many = source != null && source.channels > 6
     Setting("Channels") {
@@ -346,6 +357,69 @@ private fun TrackSettings(
         mapping = false
         change { it.copy(channels = Channels.Map(inputs)) }
     }
+}
+
+/** Records the voice while the edit plays. The microphone is asked for only here. */
+@Composable
+private fun RecordButton(model: EditorViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var refused by remember { mutableStateOf(false) }
+    fun record() {
+        onDismiss()
+        model.record()
+    }
+    val ask = rememberLauncherForActivityResult(RequestPermission()) { granted -> if (granted) record() else refused = true }
+    FilledTonalButton({
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
+        else ask.launch(Manifest.permission.RECORD_AUDIO)
+    }) { Text("Record voice") }
+    Small(
+        if (refused) "Without the permission for the microphone, nothing is recorded. Android's settings of the app can allow it."
+        else "Plays from the current frame and records until you stop. With headphones, the microphone does not hear the video.",
+    )
+}
+
+/** The beats of the music, which dragged things snap to. */
+@Composable
+private fun BeatSettings(state: EditorState, draft: Draft, model: EditorViewModel) {
+    val beats = draft.beats
+    Setting("Beats") {
+        if (state.soundTracks.isNotEmpty()) TextButton({ model.findBeatsIn(state.heardNumber) }) { Text("Find in track ${state.heardNumber + 1}") }
+        if (beats != null) TextButton({ model.changeBeats { null } }) { Text("Remove beats") }
+    }
+    Small(
+        if (beats == null) "Beats show on the timeline, and markers and parts snap to them."
+        else "${beats.within(draft.timeline.durationUs).size} beats on the timeline.",
+    )
+    NumberSetting(
+        "Tempo", "per minute", beats?.perMinute?.let(::plain).orEmpty(), "By hand, ${plain(Beats.TEMPO.start)} to ${plain(Beats.TEMPO.endInclusive)}",
+        { it.toDoubleOrNull()?.takeIf { n -> n in Beats.TEMPO } },
+    ) { n -> model.changeBeats { it.copy(perMinute = n) } }
+    if (beats == null) return
+    if (beats.perMinute != null && beats.found.isNotEmpty()) TextButton({ model.changeBeats { it.copy(perMinute = null) } }) { Text("Use the found beats") }
+    val most = Beats.MOST_SHIFT_US / 1000
+    NumberSetting("Shift beats", "ms", "${beats.shiftUs / 1000}", "Later if positive", { it.toLongOrNull()?.takeIf { ms -> ms in -most..most } }) { ms ->
+        model.changeBeats { it.copy(shiftUs = ms * 1000) }
+    }
+}
+
+/** Quieter while someone speaks in the sound that this track is mixed with. */
+@Composable
+private fun DuckingSettings(track: SoundTrack, change: ((SoundTrack) -> SoundTrack) -> Unit) {
+    val ducking = track.ducking
+    Setting("Ducking") {
+        FilterChip(ducking != null, { change { it.copy(ducking = if (ducking == null) Ducking() else null) } }, { Text("Quieter while someone speaks") })
+    }
+    if (ducking == null) return
+    Small("Speech is looked for in the other tracks marked \"Mix\" and in the sound of layers.")
+    @Composable
+    fun number(name: String, unit: String, now: Int, range: IntRange, set: (Ducking, Int) -> Ducking) =
+        NumberSetting(name, unit, "$now", "${range.first} to ${range.last}", { it.toIntOrNull()?.takeIf { n -> n in range } }) { n ->
+            change { it.copy(ducking = set(ducking, n)) }
+        }
+    number("Depth", "dB", ducking.depthDb, Ducking.DEPTH) { d, n -> d.copy(depthDb = n) }
+    number("Attack", "ms", ducking.attackMs, Ducking.ATTACK_MS) { d, n -> d.copy(attackMs = n) }
+    number("Release", "ms", ducking.releaseMs, Ducking.RELEASE_MS) { d, n -> d.copy(releaseMs = n) }
 }
 
 private fun dbName(db: Int) = if (db == 0) "As it is" else if (db > 0) "+$db dB" else "−${-db} dB"

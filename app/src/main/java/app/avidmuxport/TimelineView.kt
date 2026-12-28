@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import app.avidmuxport.engine.Easing
+import app.avidmuxport.engine.Layer
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Arrangement
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -131,6 +136,10 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
     val silences = state.silences?.takeIf { it.timeline == draft.timeline }
     val curve by rememberUpdatedState(state.heardTrack?.curve.orEmpty())
     val withPictures by rememberUpdatedState(pictures)
+    // The layer whose movement points are changed, and the new time of the point that the finger moves.
+    val moves = state.layer?.takeIf { state.pointing && draft.placeOf(it) != null }
+    val movesNow by rememberUpdatedState(moves)
+    var movingPoint by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     // A point of the volume curve that the finger moves: its number, and where it is now.
     var moving by remember { mutableStateOf<Pair<Int, CurvePoint>?>(null) }
     LaunchedEffect(timeline) { zoom.view = zoom.view.on(timeline) }
@@ -221,6 +230,33 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
                                 moving = null
                             }
                             return@awaitEachGesture
+                        }
+                        val layer = movesNow
+                        if (layer != null && down.position.y >= soundTop) {
+                            fun away(us: Long) = abs(Inset.toPx() + ((layer.startUs + us - zoom.view.startUs) / usPerPixel()).toFloat() - down.position.x)
+                            val held = layer.pointTimes.minByOrNull(::away)?.takeIf { away(it) <= PointReach.toPx() }
+                            if (held != null) {
+                                var still = true
+                                var x = down.position.x
+                                // At the start of a frame, as points are set at frames.
+                                fun placed() = current.timeline.run { startUs(frameAt(timeAt(x).toLong())) } - layer.startUs
+                                try {
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        event.changes.firstOrNull { it.pressed }?.let { finger ->
+                                            x = finger.position.x
+                                            if (abs(x - down.position.x) > viewConfiguration.touchSlop) still = false
+                                        }
+                                        if (!still) movingPoint = held to placed()
+                                        event.changes.forEach { it.consume() }
+                                    } while (event.changes.any { it.pressed })
+                                    if (still) model.goTo(current.timeline.frameAt(layer.startUs + held))
+                                    else model.changePoints { it.withPointMoved(held, placed()) }
+                                } finally {
+                                    movingPoint = null
+                                }
+                                return@awaitEachGesture
+                            }
                         }
                         touched = true
                         val before = current
@@ -319,7 +355,7 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
             val shown = moving?.let { (i, p) -> curve.toMutableList().also { if (i in it.indices) it[i] = p } } ?: curve
             drawTimeline(
                 draft, state.videos.keys, zoom.view, colors, pictures, made, wave?.takeIf { it.window.timeline == timeline && it.window.track == sound }, dragged, shown, curving,
-                silences?.parts.orEmpty(),
+                silences?.parts.orEmpty(), moves?.let { l -> movingPoint?.let { (from, to) -> l.withPointMoved(from, to) } ?: l },
             )
         }
         silences?.let { SilencesFound(it, model, Modifier.padding(horizontal = Inset)) }
@@ -330,7 +366,36 @@ fun TimelineView(state: EditorState, draft: Draft, zoom: TimelineZoom, settings:
             )
             TextButton({ model.editCurve(null) }) { Text("Done") }
         }
+        if (moves != null) MovementBar(draft, moves, model)
+        if (state.recording) Row(Modifier.padding(horizontal = Inset), verticalAlignment = Alignment.CenterVertically) {
+            Text("Recording voice…", Modifier.weight(1f), color = colors.error, style = MaterialTheme.typography.bodyMedium)
+            TextButton({ model.pause() }) { Text("Stop recording") }
+        }
         Overview(draft, zoom)
+    }
+}
+
+/** Adds, removes and eases the movement points of a layer at the current frame. */
+@Composable
+private fun MovementBar(draft: Draft, layer: Layer, model: EditorViewModel) {
+    val time = draft.positionUs - layer.startUs
+    val inside = time >= 0 && time < layer.content.lengthUs
+    val times = layer.pointTimes
+    val here = times.find { draft.timeline.frameAt(layer.startUs + it) == draft.frame }
+    Column(Modifier.padding(horizontal = Inset)) {
+        Text(
+            if (!inside) "The current frame is outside the layer."
+            else "Movement: add a point, go to another frame and place the layer there. Drag a point to move it in time.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ model.changePoints { it.withPoint(time) } }, enabled = here == null && inside && (times.isNotEmpty() || time > 0)) {
+                Text("Add point")
+            }
+            OutlinedButton({ model.changePoints { it.withoutPoint(here!!) } }, enabled = here != null) { Text("Remove point") }
+            if (here != null) Picker(layer.easingAt(here)!!.label, Easing.entries, { it.label }) { easing -> model.changePoints { it.eased(here, easing) } }
+            TextButton({ model.editPoints(null) }) { Text("Done") }
+        }
     }
 }
 
@@ -365,7 +430,7 @@ private const val COLUMNS = 64
 private fun DrawScope.drawTimeline(
     draft: Draft, sources: Collection<Footage>, view: Viewport, colors: ColorScheme,
     withPictures: Boolean, pictures: Map<SourceFrame, ImageBitmap>, wave: Wave?, dragged: Dragged?,
-    curve: List<CurvePoint> = emptyList(), curving: Boolean = false, silences: List<IntRange> = emptyList(),
+    curve: List<CurvePoint> = emptyList(), curving: Boolean = false, silences: List<IntRange> = emptyList(), moves: Layer? = null,
 ) {
     val timeline = draft.timeline
     val left = Inset.toPx()
@@ -417,6 +482,19 @@ private fun DrawScope.drawTimeline(
             path.lineTo(x(timeline.durationUs), y(curve.last().db))
             drawPath(path, color, style = Stroke(1.5.dp.toPx()))
             for (p in curve) drawCircle(color, (if (curving) 5 else 3).dp.toPx(), Offset(x(p.atUs), y(p.db)))
+        }
+    }
+
+    // Beats of the music at the bottom, unless they would merge into a bar.
+    val beats = draft.beats?.within(timeline.durationUs).orEmpty().filter { it >= view.startUs && it <= view.endUs }
+    if (beats.size * 4.dp.toPx() < width) for (beat in beats) mark(colors.secondary, beat, top + tall - 12.dp.toPx(), 12.dp.toPx(), 1.5.dp)
+
+    // The chosen layer and its movement points.
+    if (moves != null) {
+        box(colors.primary.copy(alpha = 0.2f), moves.startUs, minOf(moves.endUs, timeline.durationUs), middle, low)
+        for (time in moves.pointTimes) {
+            val at = x(moves.startUs + time)
+            if (at in left - 1..left + width + 1) drawCircle(colors.primary, 6.dp.toPx(), Offset(at, middle + low / 2))
         }
     }
 

@@ -3,6 +3,8 @@ package app.avidmuxport
 
 import app.avidmuxport.engine.Box
 import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.Easing
+import app.avidmuxport.engine.MovePoint
 import app.avidmuxport.engine.Layer
 import app.avidmuxport.engine.LayerContent
 import app.avidmuxport.engine.LayerPicture
@@ -59,11 +61,51 @@ fun Draft.raised(layer: Layer, up: Boolean): Draft? {
 /** With one track switched on or off. This is allowed for a locked one, as that is how it is unlocked. */
 fun Draft.withTrack(track: Int, change: (LayerTrack) -> LayerTrack): Draft = copy(layers = layers.mapIndexed { i, t -> if (i == track) change(t) else t }.tidy())
 
-/** The same movement with the value at [timeUs] changed to [value]. */
+/** With [value] at [timeUs]: one that stays changes for all times, one that moves gets or changes a point there. */
 fun Moving.with(value: Double, timeUs: Long, range: ClosedFloatingPointRange<Double>): Moving {
-    val by = value - at(timeUs)
-    return Moving(points.map { it.copy(value = (it.value + by).coerceIn(range)) })
+    val now = value.coerceIn(range)
+    if (points.size == 1) return Moving(listOf(points[0].copy(value = now)))
+    if (points.any { it.atUs == timeUs }) return Moving(points.map { if (it.atUs == timeUs) it.copy(value = now) else it })
+    return withPointAt(timeUs, now)
 }
+
+private fun Moving.withPointAt(timeUs: Long, value: Double): Moving {
+    if (points.size >= Moving.MOST_POINTS || points.any { it.atUs == timeUs }) return this
+    val before = points.lastOrNull { it.atUs < timeUs }
+    return Moving((points + MovePoint(timeUs, value, before?.easing ?: Easing.Even)).sortedBy { it.atUs })
+}
+
+// Movement points. The app sets them for place, size, turn and opacity at once, so that one point is one time.
+
+private val Placing.all get() = listOf(x, y, scale, turn, opacity)
+
+private fun Layer.withMoving(change: (Moving) -> Moving): Layer =
+    copy(style = style.copy(placing = style.placing.run { Placing(change(x), change(y), change(scale), change(turn), change(opacity)) }))
+
+/** The times of the movement points after the start of the layer. None if it does not move. */
+val Layer.pointTimes: List<Long> get() = style.placing.all.filter { it.points.size > 1 }.flatMap { m -> m.points.map { it.atUs } }.distinct().sorted()
+
+/** With a point at [timeUs] that holds what the layer has there. A layer that did not move gets one at its start too. */
+fun Layer.withPoint(timeUs: Long): Layer = withMoving { it.withPointAt(timeUs, it.at(timeUs)) }
+
+/** Without the point at [timeUs]. The last one stays, as a layer is always somewhere. */
+fun Layer.withoutPoint(timeUs: Long): Layer = withMoving { m -> m.points.filter { it.atUs != timeUs }.let { if (it.isEmpty()) m else Moving(it) } }
+
+/** With the point at [fromUs] moved in time, as far as its neighbors. */
+fun Layer.withPointMoved(fromUs: Long, toUs: Long): Layer {
+    val times = pointTimes
+    val i = times.indexOf(fromUs)
+    if (i < 0) return this
+    val lowest = if (i > 0) times[i - 1] + 1 else 0
+    val highest = times.getOrNull(i + 1)?.minus(1) ?: (content.lengthUs - 1)
+    val to = toUs.coerceIn(lowest, maxOf(lowest, highest))
+    return withMoving { m -> Moving(m.points.map { if (it.atUs == fromUs) it.copy(atUs = to) else it }) }
+}
+
+/** The easing of the way from the point at [timeUs] to the next one. */
+fun Layer.easingAt(timeUs: Long): Easing? = style.placing.all.firstNotNullOfOrNull { m -> m.points.find { it.atUs == timeUs }?.easing }
+
+fun Layer.eased(timeUs: Long, easing: Easing): Layer = withMoving { m -> Moving(m.points.map { if (it.atUs == timeUs) it.copy(easing = easing) else it }) }
 
 fun Layer.moved(x: Double, y: Double, timeUs: Long): Layer = copy(
     style = style.copy(placing = style.placing.run { copy(x = this.x.with(x, timeUs, Placing.PLACES), y = this.y.with(y, timeUs, Placing.PLACES)) }),
@@ -90,6 +132,21 @@ fun Layer.withLength(lengthUs: Long): Layer {
             is LayerContent.Text -> c.copy(lengthUs = length)
         },
     )
+}
+
+/**
+ * This video layer so that what it shows at its start now is at [startUs] of the edit. What would be before the start of the edit is cut off,
+ * to the frame. Null if that is not possible.
+ */
+fun Layer.startingAt(startUs: Long): Layer? {
+    if (startUs >= 0) return if (startUs <= Layer.LONGEST_US) copy(startUs = startUs) else null
+    val part = (content as? LayerContent.Video)?.segment ?: return null
+    val cut = -startUs
+    if (part.motion.reversed || part.motion.holdUs > 0 || cut >= part.durationUs) return null
+    val first = part.frames.first + part.indexAt(cut) + 1
+    if (first > part.frames.last) return null
+    val rest = part.copy(frames = first..part.frames.last, dropUs = 0)
+    return copy(content = LayerContent.Video(rest), startUs = (rest.durationUs - (part.durationUs - cut)).coerceAtLeast(0))
 }
 
 /** Width and height at a scale of 1, in shares of the [output]. Not on the main thread. */

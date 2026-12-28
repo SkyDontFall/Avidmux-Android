@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import app.avidmuxport.engine.ANALYSIS_RATE
+import app.avidmuxport.engine.Beats
+import app.avidmuxport.engine.findBeats
+import app.avidmuxport.engine.lineUp
+import app.avidmuxport.engine.Progress
+import java.io.File
+import kotlin.math.roundToLong
+import app.avidmuxport.engine.SoundFrom
 import android.app.Application
 import app.avidmuxport.engine.LayerTrack
 import app.avidmuxport.engine.LayerPicture
@@ -126,6 +134,10 @@ data class EditorState(
     val pictureProblem: String? = null,
     /** Whether the panel of the layers is open, which shows guides and the frame of [layer] on the picture. */
     val arranging: Boolean = false,
+    /** Whether the timeline shows the movement points of [layer] to change them. */
+    val pointing: Boolean = false,
+    /** Whether the microphone is recording while the edit plays. */
+    val recording: Boolean = false,
     /** The chosen layer. It may be gone after undo. */
     val layer: Layer? = null,
     /** How the screen was last split, while its borders can be moved. */
@@ -221,6 +233,8 @@ class UnreadSubtitles(val name: String, val bytes: ByteArray, val video: Footage
 class MissingVideo(val name: String, val problem: String, val series: ImageSeries?) {
     val answer = CompletableDeferred<Uri?>()
 }
+
+private const val NO_MATCH = "The sounds do not match well enough, so nothing was changed."
 
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private companion object { const val SLOW_ZOOM = 1.15 }
@@ -361,6 +375,157 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectLayer(layer: Layer?) = _state.update { it.copy(layer = layer, split = null) }
+
+    // Movement points
+
+    /** Shows the points of this layer on the timeline, or stops that with null. */
+    fun editPoints(layer: Layer?) {
+        if (layer != null) pause()
+        _state.update { it.copy(pointing = layer != null, curving = false, layer = layer ?: it.layer) }
+    }
+
+    /** The chosen layer with its points changed. */
+    fun changePoints(change: (Layer) -> Layer) {
+        val layer = state.value.layer ?: return
+        if (state.value.draft?.placeOf(layer) != null) changeLayer(layer, change(layer))
+    }
+
+    // Beats and lining up by sound
+
+    fun changeBeats(change: (Beats) -> Beats?) {
+        edit(saysLost = false) { it.copy(beats = change(it.beats ?: Beats())) }
+    }
+
+    fun findBeatsIn(track: Int) {
+        val s = state.value
+        val draft = s.draft ?: return
+        val of = s.soundTracks.getOrNull(track) ?: return
+        val segments = draft.timeline.segments
+        val main = s.mainOf(segments).source
+        // As an object, so that "nothing found" is a result too.
+        listen("Looking for beats…", { progress -> listOfNotNull(findBeats(trackSound(main, segments, of, progress), ANALYSIS_RATE)) }) { found ->
+            val beats = found.firstOrNull()
+            if (beats == null) say("No steady beat was found in this track.")
+            else changeBeats { Beats(beats.times.map { (it * 1e6).roundToLong() }.filter { it >= 0 }.distinct().take(Beats.MOST)) }
+        }
+    }
+
+    /** Moves an added file so that it sounds with the videos, such as the recording of a separate recorder. */
+    fun lineUpTrack(number: Int) {
+        val s = state.value
+        val draft = s.draft ?: return
+        val track = s.soundTracks.getOrNull(number)?.takeIf { it.from is SoundFrom.Added } ?: return
+        val segments = draft.timeline.segments
+        val main = s.mainOf(segments).source
+        listen("Lining up by sound…", { progress ->
+            listOfNotNull(lineUp(videoSound(main, segments, progress), fileSound(main, segments, track.copy(shiftMs = 0), progress), ANALYSIS_RATE))
+        }) { found ->
+            val fit = found.firstOrNull()
+            val ms = fit?.let { (it.offset * 1000).roundToInt() }
+            if (ms == null || ms !in -SoundTrack.MAX_SHIFT_MS..SoundTrack.MAX_SHIFT_MS) say(NO_MATCH)
+            else if (state.value.draft == draft) {
+                changeSound { all -> all.changed(number) { it.copy(shiftMs = ms) } }
+                say(fit.describe())
+            }
+        }
+    }
+
+    /** Moves a video layer so that it sounds with the main video, such as that of a second camera. */
+    fun lineUpLayer(layer: Layer) {
+        val s = state.value
+        val draft = s.draft ?: return
+        val part = (layer.content as? LayerContent.Video)?.segment ?: return
+        val segments = draft.timeline.segments
+        val main = s.mainOf(segments).source
+        listen("Lining up by sound…", { progress ->
+            listOfNotNull(lineUp(videoSound(main, segments, progress), videoSound(part.source as VideoSource, listOf(part), progress), ANALYSIS_RATE))
+        }) { found ->
+            val fit = found.firstOrNull()
+            val moved = fit?.let { layer.startingAt((it.offset * 1e6).roundToLong()) }
+            if (moved == null) say(NO_MATCH)
+            else if (state.value.draft == draft) {
+                changeLayer(layer, moved)
+                if (state.value.layer == moved) say(fit.describe())
+            }
+        }
+    }
+
+    /** Listens to the sound in the background, with a dialog that can cancel it, and then does [use] with what was found. */
+    private fun <T> listen(title: String, work: (Progress) -> T, use: (T) -> Unit) {
+        if (searchJob?.isActive == true) return
+        pause()
+        searchJob = viewModelScope.launch {
+            _state.update { it.copy(searching = 0f, searchingFor = title, message = null) }
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    work(Progress { value ->
+                        _state.update { it.copy(searching = value.toFloat()) }
+                        isActive
+                    })
+                }
+                use(found)
+            } catch (e: EngineException) {
+                say(e.message.orEmpty())
+            } finally {
+                _state.update { it.copy(searching = null) }
+            }
+        }
+    }
+
+    // Voice recording
+
+    private var recorder: VoiceRecorder? = null
+
+    /** The time of the edit at which the first sample of the recording belongs, once it is known, and until then where playing starts. */
+    private var recordFrom = 0L
+    private var recordTimed = false
+
+    /** Plays the edit from the current frame and records the microphone meanwhile. The caller has the permission. */
+    fun record() {
+        pause()
+        if (state.value.draft == null) return
+        if (state.value.playbackProblem != null) return say("This phone cannot play the video, so nothing can be recorded to it.")
+        // shortcut: recordings that no edit uses any more stay until the app's data is cleared; delete them with the recent projects if they add up.
+        val file = File(getApplication<Application>().filesDir, "recordings/Voice ${System.currentTimeMillis()}.wav")
+        val voice = VoiceRecorder.start(file) ?: return say("The microphone could not be opened.")
+        togglePlay()
+        recordFrom = state.value.draft!!.positionUs
+        recordTimed = false
+        recorder = voice
+        _state.update { it.copy(recording = true) }
+    }
+
+    /** Matches the clock of the recording to that of playing, as soon as both run. */
+    private fun timeRecording() {
+        val first = recorder?.firstSampleNanos ?: return
+        if (recordTimed || !editPlayer.running) return
+        recordFrom = editPlayer.positionUs() - (System.nanoTime() - first) / 1000
+        recordTimed = true
+    }
+
+    /** Ends the recording and adds it as an audio track, which is heard together with the others. */
+    private fun finishRecording() {
+        val voice = recorder ?: return
+        recorder = null
+        _state.update { it.copy(recording = false) }
+        if (!voice.stop()) return
+        val ms = (recordFrom / 1000).toInt().coerceIn(-SoundTrack.MAX_SHIFT_MS, SoundTrack.MAX_SHIFT_MS)
+        // Opening something else ends a recording too, which then belongs to the edit before.
+        val edit = state.value.origin
+        viewModelScope.launch {
+            try {
+                val file = sound(Uri.fromFile(voice.file)) {}
+                if (state.value.origin !== edit) return@launch
+                changeSound { all ->
+                    val new = all.withAdded(file.source)[all.size].copy(shiftMs = ms, mixed = all.isNotEmpty())
+                    val others = if (all.none { it.mixed }) all.mapIndexed { i, t -> if (i == 0) t.copy(mixed = true) else t } else all
+                    others + new
+                }
+            } catch (e: EngineException) {
+                say(explain(e))
+            }
+        }
+    }
 
     private fun addLayer(layer: Layer, below: Boolean = false) {
         if (edit { it.withAdded(layer, below) }) selectLayer(layer) else say("There is no room for another layer.")
@@ -994,7 +1159,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Lets the user change the volume curve of this track on the timeline, or stops that with null. */
     fun editCurve(track: Int?) {
         if (track != null) hear(track)
-        _state.update { it.copy(curving = track != null) }
+        _state.update { it.copy(curving = track != null, pointing = false) }
     }
 
     /** The volume curve of the track that is heard. */
@@ -1335,6 +1500,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (state.value.playing) {
                 followPlayer()
+                timeRecording()
                 delay(33)
             }
         }
@@ -1348,10 +1514,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Without [showFrame], the caller has to go to some frame next. */
     fun pause(showFrame: Boolean = true) {
-        if (!state.value.playing) return
+        if (!state.value.playing) return finishRecording()
         followPlayer()
         editPlayer.pause()
         _state.update { it.copy(playing = false) }
+        finishRecording()
         val draft = state.value.draft
         if (showFrame && draft != null) wantedFrame.trySend(state.value.wantedPicture!!) else pictureIsOld = true
     }

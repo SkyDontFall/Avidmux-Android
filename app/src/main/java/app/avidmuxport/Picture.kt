@@ -72,7 +72,7 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
                 picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
             )
             if (!state.playing && picture != null) AdjustFrame(state, onPart, onDrawn)
-            if (!state.playing && state.arranging) LayerFrame(state, onLayer, onSplit, snap)
+            if (!state.playing && (state.arranging || state.pointing)) LayerFrame(state, onLayer, onSplit, snap)
         }
         if (state.playing) state.playingNote?.let { note -> Text(
             note, Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),

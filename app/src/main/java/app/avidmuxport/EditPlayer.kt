@@ -223,6 +223,17 @@ class EditPlayer(context: Context, private val listener: Listener) {
     /** Whether the last frame has been played. */
     val ended: Boolean get() = timeline != null && player.playbackState == Player.STATE_ENDED
 
+    /** Whether time goes on: not while it waits for data. */
+    val running: Boolean get() = player.isPlaying
+
+    /** The time of the edit that is heard and seen now. */
+    fun positionUs(): Long {
+        val t = timeline ?: return 0
+        if (isDrawn) return player.currentPosition * 1000
+        val i = player.currentMediaItemIndex.coerceIn(t.segments.indices)
+        return t.startUsOf(i) + player.currentPosition * 1000 - startOf(t.segments[i])
+    }
+
     /** The frame on screen. While seeking, the one asked for. The player counts only whole milliseconds, so it may be up to one later. */
     fun frame(): Int {
         val t = timeline ?: return 0

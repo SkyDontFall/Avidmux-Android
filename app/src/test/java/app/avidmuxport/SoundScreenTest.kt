@@ -126,7 +126,8 @@ class SoundScreenTest : ScreenTest() {
         keyboard(300)
         field.performScrollTo()
         picture("landscape_keyboard_volume")
-        for (node in listOf(field, screen.onAllNodesWithText("Set").onLast())) {
+        // The second "Set" is that of the volume, after "Move by".
+        for (node in listOf(field, screen.onAllNodesWithText("Set")[1])) {
             val all = node.getUnclippedBoundsInRoot()
             assertEquals(all, node.getBoundsInRoot())
             assertTrue("$all", all.bottom <= 93.dp)

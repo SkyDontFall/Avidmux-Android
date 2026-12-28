@@ -78,6 +78,14 @@ Audio files without a video: MP3, AAC, M4A, FLAC, WAV, OGG with Opus or Vorbis, 
 
 With 8 and 16 bits for each color, transparent parts on black, and turned as their Exif data says. The pictures of one series may differ in size. Exports always encode them.
 
+### Layers (Phase 6)
+
+A layer can be a video (as in the tables above), a picture (PNG, JPEG, WebP, BMP or TIFF), or an animation: GIF, APNG or animated WebP,
+read by FFmpeg's own readers, which keep only the last picture in memory ([design decision 74](design-decisions.md)). A file with one picture
+works as an image. The checks on the desktop are `animation_test` (each frame, its time and the number of repeats) and `layer_test` (each
+layer, including a transparent GIF and APNG and a WebP, against the sample values calculated another way). On a phone, `LayersPhoneTest` is
+still open: see [phase-6-checks.md](phase-6-checks.md).
+
 ## Outputs
 
 Three separate checks, because one can fail without the others:
@@ -185,6 +193,10 @@ decoder, for which the app warns. More details are in [phase-3-checks.md](archiv
 - GIF and WebP state times in hundredths of a second, and many programs show no frame for less than two of them. The frames stay in step with
   the video over the whole length, so single ones can be shown up to 0.01 s longer or shorter.
 - The expected size comes from encoding four short pieces of the part. On the test clips it was within 5 % of the real one.
+
+### Voice recordings (Phase 6)
+
+Not an export: a recording becomes a track of the mix, and its file stays in the app's storage. It is WAV, PCM with 16 bits, mono, at 48,000 samples per second.
 
 ## Encoders
 

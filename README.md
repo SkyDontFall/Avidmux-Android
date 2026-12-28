@@ -4,7 +4,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 
 - **Edit on a timeline.** Mark a range, then cut, copy, paste, delete or keep it. Append or insert other videos and move parts around. Undo, redo and reset are there, and the preview plays the edit.
 - **Export without re-encoding.** Any number of parts, from one video or several, are copied packet by packet. Cuts can only fall on certain keyframes, and the app shows every cut that would move before you export. Videos whose pictures do not fit together are refused with the reason. If only the sound differs, the picture is still copied and the sound converted.
-- **Export to the exact frame.** Re-encodes the picture. The sound is converted to AAC, or kept as it is where that is possible.
+- **Export to the exact frame.** Re-encodes the picture. Edits with transitions, layers or mixed sound are always re-encoded. The sound is converted to AAC, or kept as it is where that is possible.
 - **Choose the encoder.** The phone's own encoders are fast. x264, x265, SVT-AV1 and libvpx (VP9) are in the app as well; they are slower and make better pictures from the same number of bits. Set the quality, a bitrate or how large the file may get, the size of the picture, the speed and the distance of keyframes, and keep your settings for every video.
 - **Save battery.** The phone's own decoder can read the video while it is re-encoded. That needed 44 to 78 % less energy on the two phones that were measured, and gives exactly the same pictures: the app compares some of them first, and stops without a file if the decoder fails. Software does it unless you choose this.
 - **Compare.** After such an export, look at the original and the new file at the same frame, with a line to drag between them.
@@ -15,18 +15,20 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Turn or reshape the picture** without re-encoding, where the file type can store that (MP4, MOV and MKV).
 - **Change the picture.** Turn, flip, straighten, crop by hand, remove black borders, resize, add borders, zoom, fade, change the frame rate and deinterlace. Change the colors or load a `.cube` LUT, sharpen, remove noise, stabilize, and turn HDR into normal video. Effects belong to a part of the edit, can have a time range, and can be copied to other parts. One tap shows the picture without them. They need a re-encoding export.
 - **Draw and write on the picture.** Text, subtitles burned into the picture, pictures on top, arrows, boxes and freehand lines, and areas that are blurred, pixelated or filled, which can follow something that moves.
+- **Transitions and layers.** Crossfade, wipe, slide or zoom between two parts of the edit, which makes the edit shorter by the length of the transition. Layers of video, pictures, text, GIF, APNG or animated WebP lie above the main video, each with its own time, place, size, turn, crop, opacity, blend (Multiply, Screen, Overlay), mask (rectangle, circle or vignette), key color and movement with easing. Split screen places up to four layers side by side or one above the other, with borders you can drag.
 - **Change time and sound.** Speed from 0.25 to 4, speed ramps, reverse, freeze frames and a search for scene changes. Compression, bass, middle and treble, pitch, fades, a volume curve and the removal of silent parts.
+- **Mixed sound.** Several sounds play at once and are mixed without clipping; the export says how much its loudest part was turned down. Ducking lowers the music while someone speaks, with its depth, attack and release. Beat markers and tempo help to cut to the music. Two recordings can be lined up by their sound, with how sure the match is and the drift. Voice recording plays the edit and records a WAV file; the app asks for the microphone only when you press "Record voice".
 - **Find your way.** Step by frame, keyframe or cut, jump by seconds, go to a time, or search for black frames.
 - **Save frames.** The current frame, or every frame of a range of up to 300, as PNG at the video's own size and bit depth, or as 8-bit JPEG.
 - **GIF, animated WebP and contact sheets.** Save a short part as an image that plays by itself, with the size, frame rate and number of repeats that you want; the app says how large the file will be. A contact sheet shows up to 200 exact frames in one picture, with their times.
 - **Image sequences.** Pick a folder, and the app lists the numbered PNG, JPEG, WebP, BMP and TIFF pictures in it as series, shows missing numbers and turns one into a video at the frame rate you type.
-- **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes.
+- **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes. An edit with transitions, layers, mixed sound or beats is saved as project version 5, which version 0.5.0 cannot open.
 
 It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video and saves MP4, MKV, MOV, TS, MPG, FLV and raw H.264 or HEVC. [docs/formats.md](docs/formats.md) says what fits where. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`, raw streams to `Download/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.5.0 (Phases 1 to 5) is built and tested on one phone with Android 16. [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.5.0 (Phases 1 to 5) is built and tested on one phone with Android 16. Phase 6 (transitions, layers and mixed sound) is built and tested on the desktop; its checks on the phone are still open. [docs/phase-6-checks.md](docs/phase-6-checks.md) lists them, [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results of Phase 5, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 
@@ -78,10 +80,13 @@ Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`)
 - HDR previews and pictures may look flat in apps that ignore color information.
 - Android 15 and newer stop background exports after 6 hours a day.
 - Playing an edit does not show every effect: not text, drawings, pictures on top, hidden areas, burned-in subtitles, LUTs, sharpening, denoising, deinterlacing, the stabilizer, colored or blurred borders, or the HDR conversion. The app names them under the picture, and the still picture is exact. A reversed part keeps its first picture while playing.
+- Playing shows transitions and layers. Up to four videos play at once in 1080p and two in 4K; the others stand still, with a note above the picture. A layer that goes backwards shows its first picture, and turned layers have hard edges. If the phone cannot keep up, playing lowers its quality and says so. Playing does not show HDR brightness exactly.
 - An area that follows something can lose it, for example behind another object. The app then stops the path there and says where.
 - Burned-in text uses one font (Noto Sans). Letters that it does not have, such as Chinese, are not shown correctly.
 - The stabilizer first examines the part, and makes the picture a little larger. On the test phone it took 21 ms for each 1080p frame to examine and 53 ms more for each frame to export.
 - HDR video of Dolby Vision profile 5 cannot be turned into normal video.
+- Lining up two recordings listens to the first 30 minutes of each. It names the drift but does not correct it. Ducking goes down to -40 dB at most, and what the speech search misses is not ducked.
+- A voice recording that no edit uses any more stays in the app's storage until the app's data is cleared.
 
 ## Build
 
@@ -126,7 +131,7 @@ Without `-PrequireHostTests`, the app's desktop tests are skipped if the clips o
 
 A test cannot stop its own process. To check that by hand: make an edit, press Home, run `adb shell am kill app.reelseam`, and open the app from the recent apps. The edit must be back.
 
-[docs/phase-5-checks.md](docs/phase-5-checks.md), [docs/archive/phase-4-checks.md](docs/archive/phase-4-checks.md), [docs/archive/phase-3-checks.md](docs/archive/phase-3-checks.md) and [docs/archive/phase-2-checks.md](docs/archive/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
+[docs/phase-6-checks.md](docs/phase-6-checks.md), [docs/phase-5-checks.md](docs/phase-5-checks.md), [docs/archive/phase-4-checks.md](docs/archive/phase-4-checks.md), [docs/archive/phase-3-checks.md](docs/archive/phase-3-checks.md) and [docs/archive/phase-2-checks.md](docs/archive/phase-2-checks.md) say which test covers which requirement. [BUGS.md](BUGS.md) lists the bugs found so far, and [BUGS_FIXED.md](BUGS_FIXED.md) has the details of the fixed ones.
 
 ## License
 

@@ -11,7 +11,15 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ## Open
 
-None.
+### 38. A search for black frames can find the wrong frame in a reversed part with several black frames
+
+- **Status:** open. Seen in the Phase 6 checks; no test yet.
+- **Requirement:** the search for black frames finds each black frame at its own time.
+- **Steps:** make an edit with several black frames, reverse the part that holds them, and search for black frames.
+- **Expected:** each black frame is found at its time in the edit.
+- **Actual:** a wrong frame is found.
+- **Cause:** not known yet (`findBlack`).
+- **Test:** none yet.
 
 ## Fixed
 

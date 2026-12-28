@@ -22,6 +22,10 @@ Sizes are measured (24 December 2026). Those of libraries inside `libavcodec.so`
 | **libwebp** | 0.4 MB | Makes animated WebP pictures | Animated WebP. GIF still works | No |
 | **LAME** | 0.2 MB | Makes MP3 sound | MP3 as a new format. Opening and copying it still works | No |
 
+Phase 6 changed two things since then, and neither has been measured again: the FFmpeg build now also reads GIF, APNG and animated WebP
+(`gif`, `apng`, `webp_anim` in `engine/ffmpeg/build.sh`), so FFmpeg is a little larger; and `media3-inspector`, a Java part of Media3, was
+added. It has the same license as Media3, which `NOTICE.md` already lists.
+
 Leaving out the four video encoders (x264, x265, SVT-AV1, libvpx) saves about 13 MB. A usual export does not need them, as it uses the
 phone's own encoder.
 
@@ -34,7 +38,8 @@ A suggestion, for the user to decide:
 - MP4 and MKV, with the sound copied or converted to AAC.
 - Save a frame as a picture.
 
-It could leave out: encoder settings, other file types, audio editing, subtitles, GIF and WebP, contact sheets, image sequences, projects.
+It could leave out: encoder settings, other file types, audio editing, subtitles, GIF and WebP, contact sheets, image sequences, projects,
+and the Phase 6 parts: transitions, layers, mixed sound, ducking, beats and voice recording.
 
 ## Where to start in the code
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.graphics.Bitmap
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
@@ -17,13 +18,16 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.avidmuxport.engine.AddedSound
 import app.avidmuxport.engine.Blend
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.Ducking
 import app.avidmuxport.engine.Easing
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EditStills
 import app.avidmuxport.engine.Effort
+import app.avidmuxport.engine.ExportChoices
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
@@ -33,11 +37,20 @@ import app.avidmuxport.engine.LayerStyle
 import app.avidmuxport.engine.LayerTrack
 import app.avidmuxport.engine.Mask
 import app.avidmuxport.engine.MaskShape
+import app.avidmuxport.engine.Motion
 import app.avidmuxport.engine.MovePoint
 import app.avidmuxport.engine.Moving
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Placing
+import app.avidmuxport.engine.Project
+import app.avidmuxport.engine.ProjectSound
+import app.avidmuxport.engine.ProjectSource
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SoundFrom
+import app.avidmuxport.engine.SoundReader
+import app.avidmuxport.engine.SoundSource
+import app.avidmuxport.engine.SoundTrack
+import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.TextFont
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.Transition
@@ -45,12 +58,20 @@ import app.avidmuxport.engine.TransitionKind
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.whole
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -263,6 +284,107 @@ class TwoVideosTest {
     @Test fun threeLayered() = layers("moving.mp4", 150, 3, null)
     @Test fun fourLayered() = layers("moving.mp4", 150, 4, null)
     @Test fun twoLayeredUltraHd() = layers("size_3840x2160.mp4", 50, 2, null)
+
+    /**
+     * The hardest case of milestone 10: a crossfade, a masked and blended video over both, a text that moves with easing, and
+     * music that gets quieter while someone speaks. It plays within the budget, the export shows what the still pictures show
+     * with sound within 20 ms, and the project gives the same edit back.
+     */
+    @Test
+    fun hardest() {
+        TextFont.from(app)
+        val file = File(app.getExternalFilesDir("clips"), "moving.mp4")
+        assertTrue("$file is missing. Run testclips/make.py and testclips/push.sh", file.exists())
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { VideoSource.open(it) }.use { source ->
+            wav("voice") { t -> if ((t < 2 || t >= 4) && (t < 6 || t >= 7)) 0.0 else 0.2 * (0.55 + 0.45 * sin(2 * PI * 4 * t)) * (1..6).sumOf { sin(2 * PI * 140 * it * t) / it } }.use { voice ->
+                wav("music") { t -> 0.2 * sin(2 * PI * 880 * t) }.use { music ->
+                    SoundSource.open(voice).use { speech -> SoundSource.open(music).use { song -> hardest(source, file, speech, song) } }
+                }
+            }
+        }
+    }
+
+    private fun hardest(source: VideoSource, file: File, speech: AddedSound, song: AddedSound) {
+        val frames = 150
+        val length = source.index.endUs(2 * frames - 31)
+        fun moving(from: Double, to: Double) = Moving(listOf(MovePoint(0, from, Easing.Both), MovePoint(length, to)))
+        val video = Layer(
+            LayerContent.Video(Segment(source, 0..<2 * frames - 30, motion = Motion(silent = true))), 0,
+            LayerStyle(Placing(moving(0.2, 0.8), moving(0.3, 0.7), Moving(0.4), moving(0.0, 30.0)), mask = Mask(MaskShape.Circle, softness = 20), blend = Blend.Overlay),
+        )
+        val text = Layer(LayerContent.Text("Layers", length), 0, LayerStyle(Placing(moving(0.3, 0.7), moving(0.8, 0.2))))
+        val case = Case(source, file, frames, 2, 1_000_000, listOf(video, text))
+        val (shown, out) = note("hardest case, playing, GPU, phone's decoders") { gpu(case, screen(), MediaCodecSelector.DEFAULT) }
+        assertTrue("$shown shown, $out left out", out <= case.timeline.frameCount * 0.02)
+
+        val tracks = listOf(
+            SoundTrack(SoundFrom.Added(speech), mixed = true),
+            SoundTrack(SoundFrom.Added(song), mixed = true, ducking = Ducking(12, 200, 500)),
+        )
+        val draft = Draft(case.timeline, sound = tracks, layers = listOf(LayerTrack(listOf(video)), LayerTrack(listOf(text))))
+        val edit = Edit(
+            source, draft.exportSegments, ExportMode.Reencode, tracks = tracks, startUs = draft.exportStartUs,
+            output = case.output, layers = draft.exportLayers, video = VideoSettings(VideoEncoder.X264, effort = Effort.Fast),
+        )
+        val result = File(app.cacheDir, "hardest.mp4")
+        try {
+            ParcelFileDescriptor.open(result, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE).use { Exporter.export(edit, Container.Mp4, it) }
+            ParcelFileDescriptor.open(result, ParcelFileDescriptor.MODE_READ_ONLY).use { VideoSource.open(it) }.use { exported ->
+                assertEquals(case.timeline.frameCount, exported.index.count)
+                EditStills().use { stills ->
+                    StillDecoder(exported).use { new ->
+                        for (n in listOf(0, 60, 135, 200, case.timeline.frameCount - 1)) {
+                            val still = stills.render(case.timeline.sourceFrame(n, case.output, draft.layers), 640)
+                            val off = difference(still, new.render(n, 640))
+                            lines += "hardest case, frame $n: $off apart"
+                            assertTrue("frame $n: $off", off < 4)
+                        }
+                    }
+                }
+                // The second around the first word, where the ducking also begins.
+                val from = 72_000
+                val span = 48_000
+                val mix = samples(edit, tracks[1], from + span + 4800)
+                val heard = samples(Edit(exported, listOf(exported.whole()), ExportMode.Reencode), SoundTrack(SoundFrom.Videos(0)), from + span + 4800)
+                assertEquals(mix.size, heard.size)
+                val channels = mix.size / (from + span + 4800)
+                val lag = (-4800..4800).minBy { d -> (from * channels until (from + span) * channels).sumOf { abs(mix[it] - heard[it + d * channels]).toLong() } }
+                lines += "hardest case, sound of the file is $lag samples late"
+                assertTrue("$lag samples", abs(lag) <= 960)
+            }
+        } finally {
+            result.delete()
+        }
+
+        val saved = Project.of(draft, source, ExportChoices(), { ProjectSound("content://sound", "sound.wav", 1, it.durationUs) }) {
+            ProjectSource("content://video", "moving.mp4", file.length(), it.index.count)
+        }
+        assertEquals(draft, Project.fromJson(saved.toJson()).toDraft(listOf(source), draft.addedSounds))
+    }
+
+    private fun samples(edit: Edit, track: SoundTrack, count: Int) = SoundReader(edit, track).use { r -> ShortArray(count * r.channels).also { r.read(0, it, count) } }
+
+    private fun difference(a: Bitmap, b: Bitmap): Double {
+        var sum = 0L
+        var count = 0
+        for (y in 0 until minOf(a.height, b.height) step 7) for (x in 0 until a.width step 7) {
+            val (p, q) = a.getPixel(x, y) to b.getPixel(x, y)
+            for (shift in listOf(0, 8, 16)) sum += abs((p shr shift and 255) - (q shr shift and 255))
+            count += 3
+        }
+        return sum.toDouble() / count
+    }
+
+    /** Nine seconds, mono. */
+    private fun wav(name: String, at: (Double) -> Double): ParcelFileDescriptor {
+        val count = 9 * 48_000
+        val bytes = ByteBuffer.allocate(44 + 2 * count).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.put("RIFF".toByteArray()).putInt(36 + 2 * count).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(48_000).putInt(96_000).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(2 * count)
+        repeat(count) { bytes.putShort((32767 * at(it / 48_000.0)).roundToInt().toShort()) }
+        val file = File(app.cacheDir, "$name.wav").apply { writeBytes(bytes.array()) }
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     @Test fun fullHd() = measure("moving.mp4", 150, 2, 4_000_000, 0.02)
     /** Here, a new decoder has to open every second, which is harder than usual edits. */

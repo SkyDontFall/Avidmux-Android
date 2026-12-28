@@ -307,6 +307,25 @@ class EditingTest : ScreenTest() {
         assertEquals(101, draft.frame)
     }
 
+    /** The two black frames lie the other way round in a part that runs backwards, and the search meets them in the order of the edit. */
+    @Test
+    fun blackFramesInAReversedPart() {
+        open("black/h264.mp4")
+        val last = draft.timeline.lastFrame
+        model.changeMotion(draft.timeline.all, null) { it.copy(reversed = true) }
+        // The source has black frames 40, 41 and 100.
+        val black = listOf(last - 100, last - 41, last - 40)
+        for (frame in black) {
+            goTo("Next black frame")
+            waitFor("black $frame") { draft.frame == frame && state.searching == null }
+        }
+        model.goTo(last)
+        for (frame in black.reversed()) {
+            goTo("Previous black frame")
+            waitFor("black $frame before") { draft.frame == frame && state.searching == null }
+        }
+    }
+
     /** ExoPlayer does not even list a picture in one of these formats, and would play the sound alone. */
     @Test
     fun aPictureThatThePlayerDoesNotKnowIsSaid() {

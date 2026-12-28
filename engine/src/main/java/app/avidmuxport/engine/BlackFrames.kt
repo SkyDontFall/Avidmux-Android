@@ -6,13 +6,14 @@ package app.avidmuxport.engine
  * so it can take long. Throws CancellationException when [progress] returns false.
  */
 fun Timeline.findBlack(frame: Int, backward: Boolean, progress: Progress? = null): Int? =
-    findIn(if (backward) 0..<frame else frame + 1..lastFrame, backward, progress) { source, frames, part ->
-        Native.findBlack((source as VideoSource).handle, frames.first, frames.last, backward, part)
+    findIn(if (backward) 0..<frame else frame + 1..lastFrame, backward, progress) { segment, frames, part ->
+        // A part that runs backwards meets the frames of its source the other way round.
+        Native.findBlack((segment.source as VideoSource).handle, frames.first, frames.last, backward != segment.motion.reversed, part)
     }
 
 /** Asks [search] about each segment in turn, for source frames. It returns -1 for none. */
 internal fun Timeline.findIn(
-    range: IntRange, backward: Boolean, progress: Progress?, search: (Footage, IntRange, Progress) -> Int,
+    range: IntRange, backward: Boolean, progress: Progress?, search: (Segment, IntRange, Progress) -> Int,
 ): Int? {
     var done = 0
     val order = if (backward) segments.indices.reversed() else segments.indices
@@ -21,7 +22,7 @@ internal fun Timeline.findIn(
         val frames = maxOf(own.first, range.first)..minOf(own.last, range.last)
         if (frames.isEmpty()) continue
         val ends = listOf(frames.first, frames.last).map { sourceFrame(it).frame }
-        val found = search(segments[i].source, ends.min()..ends.max()) { part ->
+        val found = search(segments[i], ends.min()..ends.max()) { part ->
             progress?.onProgress((done + part * frames.count()) / range.count()) ?: true
         }
         if (found >= 0) return frameOf(i, found).coerceIn(frames)

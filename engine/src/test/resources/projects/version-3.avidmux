@@ -45,7 +45,7 @@
   "name": "music.mp3",
   "uri": "content://y"
  }],
- "format": "avidmuxport-project",
+ "format": "reelseam-project",
  "position": 7,
  "markers": {
   "start": 5,

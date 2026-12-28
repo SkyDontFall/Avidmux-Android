@@ -4,7 +4,7 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 OUT="$(dirname "${BASH_SOURCE[0]}")/out"
-DIR=/sdcard/Android/data/app.avidmuxport.engine.test/files/clips
+DIR=/sdcard/Android/data/app.reelseam.engine.test/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
 "${ADB:-adb}" push --sync "$OUT/." "$DIR/" | tail -1
 # Android keeps apps out of folders that adb creates.

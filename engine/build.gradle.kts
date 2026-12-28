@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "app.avidmuxport.engine"
+    namespace = "app.reelseam.engine"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }

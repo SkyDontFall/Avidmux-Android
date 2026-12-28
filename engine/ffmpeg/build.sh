@@ -8,7 +8,7 @@
 # Environment:
 #   ANDROID_NDK  NDK r28 or newer (required)
 #   CMAKE        a CMake 3.16 or newer with ninja next to it (default: the newest one in the Android SDK around the NDK)
-#   WORK         scratch directory without spaces (default: /var/tmp/avidmux-ffmpeg)
+#   WORK         scratch directory without spaces (default: /var/tmp/reelseam-ffmpeg)
 #   JOBS         parallel jobs (default: number of CPUs)
 set -euo pipefail
 
@@ -47,7 +47,7 @@ API=29
 PAGE_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORK="${WORK:-/var/tmp/avidmux-ffmpeg}"
+WORK="${WORK:-/var/tmp/reelseam-ffmpeg}"
 JOBS="${JOBS:-$(nproc)}"
 : "${ANDROID_NDK:?set ANDROID_NDK to an NDK r28 or newer}"
 
@@ -62,9 +62,9 @@ case "$(uname -s)" in
   MSYS*)
     HOST_TAG=windows-x86_64; EXE=.exe
     # FFmpeg's configure cannot handle spaces in tool paths, so mount the NDK at a plain path.
-    mkdir -p /avidmux-ndk
-    mount -f "$(cygpath -m "$ANDROID_NDK")" /avidmux-ndk
-    ANDROID_NDK=/avidmux-ndk ;;
+    mkdir -p /reelseam-ndk
+    mount -f "$(cygpath -m "$ANDROID_NDK")" /reelseam-ndk
+    ANDROID_NDK=/reelseam-ndk ;;
   *) die "unsupported host: $(uname -s)" ;;
 esac
 [[ "$ANDROID_NDK" != *" "* ]] || die "ANDROID_NDK must not contain spaces"

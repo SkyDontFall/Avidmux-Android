@@ -3,7 +3,7 @@
 """Uses the shipping APK on the phone like a person, through its screen, and checks the exports on this computer, frame by frame.
 
     python testclips/shipping_tests.py                         tests a copy of the shipping APK
-    python testclips/shipping_tests.py dist/AvidmuxPort-X.apk  the same, and proves that this APK holds the same code
+    python testclips/shipping_tests.py dist/ReelSeam-X.apk  the same, and proves that this APK holds the same code
 
 phone_tests.py covers the engine and the app in full, but only as the debug build. This one shows that nothing is missing in the shipping
 build, from which R8 removes what it takes for unused code.
@@ -31,13 +31,13 @@ sys.path.insert(0, str(PROJECT / "tools"))
 import release  # noqa: E402
 
 PACKAGE = "app.reelseam.check"
-ACTIVITY = f"{PACKAGE}/app.avidmuxport.MainActivity"
+ACTIVITY = f"{PACKAGE}/app.reelseam.MainActivity"
 CLIP = PROJECT / "testclips/out/h264_bf.mp4"  # 150 frames, 25 for each second, a beep at each full second
-NAME = "avidmux_check"
+NAME = "reelseam_check"
 VIDEOS = "content://media/external/video/media"
-PICTURES = "/sdcard/Pictures/AvidmuxCheck"
-FOLDERS = {"Movies/AvidmuxPort": "video/media", "Music/AvidmuxPort": "audio/media", "Pictures/AvidmuxPort": "images/media", "Download/AvidmuxPort": "downloads",
-           "Movies/AvidmuxCheck": "video/media"}
+PICTURES = "/sdcard/Pictures/ReelSeamCheck"
+FOLDERS = {"Movies/ReelSeam": "video/media", "Music/ReelSeam": "audio/media", "Pictures/ReelSeam": "images/media", "Download/ReelSeam": "downloads",
+           "Movies/ReelSeamCheck": "video/media"}
 
 
 def adb(*args, binary=False):
@@ -210,9 +210,9 @@ def videos(name):
 
 def add_clip(name):
     """Puts the clip on the phone, as another app would, and returns its address."""
-    shell("mkdir -p /sdcard/Movies/AvidmuxCheck")
-    adb("push", str(CLIP), f"/sdcard/Movies/AvidmuxCheck/{name}")
-    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/AvidmuxCheck/{name}")
+    shell("mkdir -p /sdcard/Movies/ReelSeamCheck")
+    adb("push", str(CLIP), f"/sdcard/Movies/ReelSeamCheck/{name}")
+    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/ReelSeamCheck/{name}")
     for _ in range(20):
         if found := videos(name):
             return f"{VIDEOS}/{found[0]}"
@@ -253,7 +253,7 @@ def exports(temp):
     numbers = frame_numbers(pull(export(lossless), temp))
     check((numbers[0], numbers[-1], numbers == sorted(set(numbers)), set(numbers) >= set(KEPT)), (0, 149, True, True), "lossless export, with the cuts moved")
     place = export(lossless, type=r"Raw H\.264")
-    check((str(Path(place).parent), Path(place).suffix), (str(Path("Download/AvidmuxPort")), ".h264"), "a raw stream is saved among the downloads")
+    check((str(Path(place).parent), Path(place).suffix), (str(Path("Download/ReelSeam")), ".h264"), "a raw stream is saved among the downloads")
     check(frame_numbers(pull(place, temp)), numbers, "it has the same frames")
     for type, ending in {"MOV": ".mov", "TS": ".ts", "MKV": ".mkv", "MP4": ".mp4"}.items():
         place = export(lossless, type=type)
@@ -302,14 +302,14 @@ def project():
     press("SAVE|Save", 20)
     wait(r"Saved as .* only for now.*")  # as another app handed the video over
     press("OK")
-    wait(rf"{NAME}\.avidmux")
+    wait(rf"{NAME}\.reelseam")
     go_to(10)
     press("Set start")
     press("Delete marked part")
     wait(r".* of 0–9")
     press("Open")
     press("From files.*")
-    press(rf"{NAME}\.avidmux", 20)
+    press(rf"{NAME}\.reelseam", 20)
     press("Replace")  # the app asks, as the last change is not saved
     wait(r".* of 0–129", 30)
     print("  ok: a saved project opens again", flush=True)
@@ -365,7 +365,7 @@ def picker():
     picked, busy = f"{NAME}_pick.mp4", f"{NAME}_busy.mp4"
     add_clip(picked)
     # What another app is still writing. Its name must be hidden, and the app must leave it alone.
-    shell(f"content insert --uri {VIDEOS} --bind _display_name:s:{busy} --bind relative_path:s:Movies/AvidmuxCheck/ --bind is_pending:i:1 --bind mime_type:s:video/mp4")
+    shell(f"content insert --uri {VIDEOS} --bind _display_name:s:{busy} --bind relative_path:s:Movies/ReelSeamCheck/ --bind is_pending:i:1 --bind mime_type:s:video/mp4")
     check(len(videos(busy)), 1, "another app is writing a video")
     listed = rf".*{re.escape(picked)}.*"
 
@@ -433,7 +433,7 @@ def clean():
     for folder, kind in FOLDERS.items():
         shell(f"content delete --uri content://media/external/{kind} --where \"_display_name LIKE '{NAME}%'\"")
         shell(f"rm -f /sdcard/{folder}/{NAME}*")
-    shell(f"rm -f /sdcard/Download/{NAME}* /sdcard/Documents/{NAME}*; rmdir /sdcard/Movies/AvidmuxCheck")
+    shell(f"rm -f /sdcard/Download/{NAME}* /sdcard/Documents/{NAME}*; rmdir /sdcard/Movies/ReelSeamCheck")
     shell(f"rm -f {PICTURES}/{NAME}*; rmdir {PICTURES}")
 
 

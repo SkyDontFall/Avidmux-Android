@@ -51,7 +51,7 @@ int AndroidBitmap_unlockPixels(JNIEnv* env, jobject bitmap) {
 }
 
 /** Makes a file descriptor for the engine from one of Java's files, which stays open. */
-extern "C" JNIEXPORT jint JNICALL Java_app_avidmuxport_HostFiles_descriptor(JNIEnv*, jobject, jlong handle) {
+extern "C" JNIEXPORT jint JNICALL Java_app_reelseam_HostFiles_descriptor(JNIEnv*, jobject, jlong handle) {
 #ifdef _WIN32
     HANDLE copy;
     const HANDLE self = GetCurrentProcess();
@@ -61,4 +61,4 @@ extern "C" JNIEXPORT jint JNICALL Java_app_avidmuxport_HostFiles_descriptor(JNIE
     return dup(static_cast<int>(handle));
 #endif
 }
-extern "C" JNIEXPORT void JNICALL Java_app_avidmuxport_HostFiles_close(JNIEnv*, jobject, jint fd) { close(fd); }
+extern "C" JNIEXPORT void JNICALL Java_app_reelseam_HostFiles_close(JNIEnv*, jobject, jint fd) { close(fd); }

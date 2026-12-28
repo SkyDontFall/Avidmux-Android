@@ -1,6 +1,6 @@
 # Third-party software
 
-AvidmuxPort is licensed under GPL-3.0-or-later (see `LICENSE`). It contains the software below. All of
+ReelSeam is licensed under GPL-3.0-or-later (see `LICENSE`). It contains the software below. All of
 it may be combined with GPL version 3 code. The app shows these notices and the license texts, which are
 in `app/src/main/assets/licenses`, under the information button.
 

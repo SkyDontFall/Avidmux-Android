@@ -1,4 +1,4 @@
-# AvidmuxPort
+# ReelSeam
 
 A small video editor for Android that copies wherever it can and re-encodes only when you ask for it.
 
@@ -24,7 +24,7 @@ A small video editor for Android that copies wherever it can and re-encodes only
 - **Image sequences.** Pick a folder, and the app lists the numbered PNG, JPEG, WebP, BMP and TIFF pictures in it as series, shows missing numbers and turns one into a video at the frame rate you type.
 - **Projects.** Save an edit and open it later. The app also keeps the current edit, in case it is stopped or crashes. An edit with transitions, layers, mixed sound or beats is saved as project version 5, which version 0.5.0 cannot open.
 
-It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video and saves MP4, MKV, MOV, TS, MPG, FLV and raw H.264 or HEVC. [docs/formats.md](docs/formats.md) says what fits where. Videos go to `Movies/AvidmuxPort`, pictures to `Pictures/AvidmuxPort`, audio files to `Music/AvidmuxPort`, raw streams to `Download/AvidmuxPort`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
+It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.264, HEVC, VP9, AV1 and many older kinds of video and saves MP4, MKV, MOV, TS, MPG, FLV and raw H.264 or HEVC. [docs/formats.md](docs/formats.md) says what fits where. Videos go to `Movies/ReelSeam`, pictures to `Pictures/ReelSeam`, audio files to `Music/ReelSeam`, raw streams to `Download/ReelSeam`. Exports continue when you leave the app or turn the screen off. Other apps can hand over videos with "Open with" and Share. The app has its own list of the videos on the phone; Android asks you before the app may see any of them, and everything else works without it. The app has no network access.
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
@@ -34,13 +34,13 @@ The idea of choosing between copying and re-encoding comes from [Avidemux](https
 
 Needs an arm64 phone or tablet with Android 10 or newer.
 
-From version 0.4.0 on, each [release](https://github.com/SkyDontFall/Avidmux-Android/releases) has two APKs of the same app, with the same signature. Take `AvidmuxPort-X.apk`. The one with `debug` in its name also has the parts for debugging: it is larger and slower. Each can be installed over the other, and the app keeps its data.
+From version 0.4.0 on, each [release](https://github.com/SkyDontFall/ReelSeam/releases) has two APKs of the same app, with the same signature. Take `ReelSeam-X.apk`. The one with `debug` in its name also has the parts for debugging: it is larger and slower. Each can be installed over the other, and the app keeps its data.
 
 1. Copy the APK to the phone and open it, or run `adb install -r` with its name.
 2. Allow installing from that source when Android asks. Play Protect may warn about an unknown app.
 3. Allow notifications at the first export to see progress outside the app.
 
-Versions 0.1 to 0.3 had another ID (`app.avidmuxport`; now it is `app.reelseam`), so Android installs version 0.4.0 as a new app beside them, without their current edit and list of recent files. To move an edit, save it as a project in the old version and open the project in the new one, which may ask you to locate the videos. Then uninstall the old version.
+Versions 0.1 to 0.3 had another ID (`app.reelseam`; now it is `app.reelseam`), so Android installs version 0.4.0 as a new app beside them, without their current edit and list of recent files. To move an edit, save it as a project in the old version and open the project in the new one, which may ask you to locate the videos. Then uninstall the old version.
 
 ## Known limitations
 
@@ -116,11 +116,11 @@ The desktop tests need g++, pkg-config and the development files of FFmpeg, liba
     python testclips/phone_tests.py --only ExportTest     # the same for the named classes or tests (Class#test), with commas between them
     python testclips/shipping_tests.py                    # uses a copy of the shipping APK through its screen, as R8 may remove too much from it
 
-The app's phone tests use a copy of the app, `app.reelseam.check`, which `-PcheckId` makes. It is named "AvidmuxPort test copy" and has an icon in another color. So the tests touch neither the installed app nor its edits. `shipping_tests.py` removes the copy at the end, with its clips; run `push.sh` again before the next `phone_tests.py`.
+The app's phone tests use a copy of the app, `app.reelseam.check`, which `-PcheckId` makes. It is named "ReelSeam test copy" and has an icon in another color. So the tests touch neither the installed app nor its edits. `shipping_tests.py` removes the copy at the end, with its clips; run `push.sh` again before the next `phone_tests.py`.
 
 `SmartCutTest` is an experiment, and a failure there does not concern the app. That is why `phone_tests.py` leaves it out. To run it alone:
 
-    adb shell am instrument -w -e class app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class app.reelseam.engine.SmartCutTest app.reelseam.engine.test/androidx.test.runner.AndroidJUnitRunner
 
 `ReencodeTest` asks Android whether the phone's HEVC encoder takes 10-bit video, and expects either 10-bit exports or the warning and 8 bits.
 `HardwareDecodingTest` compares the phone's decoder with software for each kind of clip that the phone has a chip for, and prints which those are.

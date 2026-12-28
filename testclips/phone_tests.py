@@ -35,11 +35,11 @@ RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 APKS = {
     "app.reelseam.check": "app/build/outputs/apk/debug/app-debug.apk",
     "app.reelseam.check.test": "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk",
-    "app.avidmuxport.engine.test": "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk",
+    "app.reelseam.engine.test": "engine/build/outputs/apk/androidTest/debug/engine-debug-androidTest.apk",
 }
 # Test app, its code, and the class left out as an experiment.
 SUITES = [
-    ("app.avidmuxport.engine.test", "engine/src/androidTest", "app.avidmuxport.engine.SmartCutTest"),
+    ("app.reelseam.engine.test", "engine/src/androidTest", "app.reelseam.engine.SmartCutTest"),
     ("app.reelseam.check.test", "app/src/androidTest", None),
 ]
 
@@ -48,7 +48,7 @@ FFMPEG = [f"engine/src/main/jniLibs/arm64-v8a/lib{n}.so" for n in ("avutil", "sw
 FFMPEG += ["engine/ffmpeg/out/BUILD_INFO.txt"]
 
 # Where push.sh puts the clips: all of them for the engine, some for the app.
-CLIPS = "/sdcard/Android/data/app.avidmuxport.engine.test/files/clips"
+CLIPS = "/sdcard/Android/data/app.reelseam.engine.test/files/clips"
 APP_CLIPS = "/sdcard/Android/data/app.reelseam.check/files/clips"
 
 COMMENT_OR_STRING = re.compile(r'""".*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'|/\*.*?\*/|//[^\n]*', re.S)
@@ -283,7 +283,7 @@ def main():
     print(*wrong, sep="\n")
     if wrong:
         sys.exit("No test was run.")
-    logs = Path(tempfile.mkdtemp(prefix="avidmux-phone-"))
+    logs = Path(tempfile.mkdtemp(prefix="reelseam-phone-"))
     valid = set()
     for app, folder, experiment in SUITES:
         stop_if_changed(before, f"before the tests of {app}")

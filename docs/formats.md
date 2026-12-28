@@ -126,7 +126,7 @@ decides, everything that passes check 1 stays offered, with a warning where Andr
 
 (a) Android's reader leaves out the last packet of every TS file, whoever wrote it. That is the last frame, or with B-frames one shortly before
 it. The frame is in the file.
-(b) Raw streams need only check 1, on frames and their order. They have no times and no sound, and most Android apps cannot open them. They are saved in `Download/AvidmuxPort`.
+(b) Raw streams need only check 1, on frames and their order. They have no times and no sound, and most Android apps cannot open them. They are saved in `Download/ReelSeam`.
 (c) FFmpeg could write it, but its MPG files with H.264 lose the times of videos whose frames last for different times, and Android does not find the picture.
 MPG files are therefore only for copies of MPEG-1 and MPEG-2 video. The app cannot encode these two.
 (d) The test phone's decoder shows videos with B-frames in the wrong order, also the original files. Those without are right.

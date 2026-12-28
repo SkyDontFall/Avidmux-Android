@@ -39,7 +39,7 @@ extern "C" {
 #include <libavcodec/jni.h>
 }
 
-#define JNI(ret, name) extern "C" JNIEXPORT ret JNICALL Java_app_avidmuxport_engine_Native_##name
+#define JNI(ret, name) extern "C" JNIEXPORT ret JNICALL Java_app_reelseam_engine_Native_##name
 
 namespace {
 
@@ -52,7 +52,7 @@ void logToAndroid(void*, int level, const char* format, va_list args) {
 struct JavaException {};  // an exception is already pending in the JVM
 
 void rethrow(JNIEnv* env) {
-    const char* type = "app/avidmuxport/engine/EngineException";
+    const char* type = "app/reelseam/engine/EngineException";
     std::string text;
     try {
         throw;
@@ -62,7 +62,7 @@ void rethrow(JNIEnv* env) {
         type = "java/util/concurrent/CancellationException";
         text = "Cancelled";
     } catch (const PhoneDecoderError& e) {
-        type = "app/avidmuxport/engine/PhoneDecoderException";
+        type = "app/reelseam/engine/PhoneDecoderException";
         text = e.what();
     } catch (const std::bad_alloc&) {
         text = "Not enough memory.";

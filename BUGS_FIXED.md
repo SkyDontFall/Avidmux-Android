@@ -331,7 +331,7 @@ Desktop tests are in `app/src/test`, phone tests in `app/src/androidTest` and `e
 - **Status:** fixed. Found while Phase 4 was built, also in version 0.3.0
 - **Requirement:** While exporting, the app shows the progress and "Cancel", and then where the file is.
 - **Steps:** Open "Audio", choose "Save as audio file…" for a track and tap "Save".
-- **Expected:** The progress with "Cancel", then "Saved to Music/AvidmuxPort/…".
+- **Expected:** The progress with "Cancel", then "Saved to Music/ReelSeam/…".
 - **Actual:** The audio sheet stays open above both. The message closes itself after 6 seconds, so the user may never see where the file is.
 - **Cause:** Only the dialog was closed when the export started. Now the sheet closes with it, like the export sheet.
 - **Test:** `SoundScreenTest.onlyTheSoundIsSaved`, which failed before the fix, and L16 of the landscape list

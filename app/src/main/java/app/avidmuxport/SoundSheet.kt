@@ -99,6 +99,11 @@ fun SoundSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDismi
             if (videoTracks.isEmpty()) "These videos have no sound." else "All audio tracks are removed. Exports will have no sound.",
             color = if (videoTracks.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
         )
+        val mixed = tracks.count { it.mixed }
+        if (mixed > 0) Small(
+            if (mixed == 1) "Mark a second track with \"Mix\" to hear them together."
+            else "The $mixed tracks marked \"Mix\" are heard and exported as one. Where that gets too loud, it is turned down, and the export says by how much.",
+        )
         tracks.forEachIndexed { i, track -> TrackCard(state, draft, main, tracks, i, track, model, onDismiss) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             if (videoTracks.isNotEmpty()) Picker(
@@ -170,6 +175,7 @@ private fun TrackCard(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(state.heardNumber == i, { model.hear(i) }, { Text("Hear this") })
                 FilterChip(track.isDefault, { model.changeSound { it.withDefault(i) } }, { Text("Default") })
+                if (tracks.size > 1 || track.mixed) FilterChip(track.mixed, { change { it.copy(mixed = !it.mixed) } }, { Text("Mix") })
                 FilterChip(open, { open = !open }, { Text(if (open) "Fewer settings" else "Settings") })
             }
             if (open) TrackSettings(draft, track, source, { model.normalize(i) }, { model.editCurve(i); onExport() }, ::change)

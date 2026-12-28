@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.source.FilteringMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Footage
@@ -41,7 +42,7 @@ import app.avidmuxport.engine.VideoSource
 /**
  * Plays a timeline with ExoPlayer: one playlist item per segment. Its picture comes from the video file, its sound
  * from the engine, as exports have it. Close to the edit, but not exact at the cuts; still frames are the reference.
- * An edit with transitions is one item instead, whose pictures [EditPictures] draws.
+ * An edit with transitions or photos is one item instead, whose pictures [EditPictures] draws.
  */
 @OptIn(UnstableApi::class)
 class EditPlayer(context: Context, private val listener: Listener) {
@@ -113,17 +114,11 @@ class EditPlayer(context: Context, private val listener: Listener) {
 
     /** Gets ready to play this with the sound of these [tracks], one or all that are mixed, and the effects for [output], if any. Finds out early whether the phone can. */
     fun show(timeline: Timeline, main: VideoSource, tracks: List<SoundTrack>, output: OutputPicture? = null) {
-        val drawn = output != null && timeline.transitionCount > 0
-        pictures.show(if (drawn) EditPictures.Scene(timeline, output, timeline.segments.map { it.source }.filter { !it.info.isImages }.associateWith(listener::uriOf)) else null)
+        // The player knows only videos, so photos are drawn too.
+        val drawn = timeline.segments.any { it.source.info.isImages } || output != null && timeline.transitionCount > 0
+        pictures.show(if (drawn) EditPictures.Scene(timeline, output ?: OutputPicture(main, Effects.NONE.sizeOf(main.info)), timeline.segments.map { it.source }.filter { !it.info.isImages }.associateWith(listener::uriOf)) else null)
         if (drawn != isDrawn) player.createMessage(renderers.switch).setType(SurfaceSwitch.USE_EDIT).setPayload(drawn).send()
         isDrawn = drawn
-        if (!drawn && timeline.segments.any { it.source.info.isImages }) {
-            // The player knows only videos.
-            this.timeline = null
-            sound = null
-            player.clearMediaItems()
-            return listener.onSoundProblem(null)
-        }
         // The current sound may have failed; then only another edit is worth a try.
         val wanted = tracks.firstOrNull()?.let { PlayedSound(Edit(main, timeline.segments, ExportMode.Reencode, tracks = tracks), it) }
         this.timeline = timeline

@@ -24,8 +24,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** Folders with numbered pictures. */
+@Config(shadows = [HostParcelFileDescriptor::class, HostSurfaceTexture::class])
 class ImageSeriesTest : ScreenTest() {
     /** Puts pictures of the clips into a folder. [name] makes the new name from the number, or null to leave one out. */
     private fun fill(folder: String, clip: String = "png", name: (Int) -> String?) {
@@ -75,7 +77,7 @@ class ImageSeriesTest : ScreenTest() {
         assertEquals("shot 0-29.PNG", state.main!!.name)
         assertEquals(28, draft.timeline.frameCount)
         assertEquals("png", state.main!!.source.info.codec)
-        assertTrue(exists("Image sequences can only be played after the export."))
+        assertNull("photos are played by drawing them", state.playbackProblem)
         picture("images_open")
         for ((frame, number) in listOf(0 to 0, 3 to 3, 4 to 5, 9 to 10, 27 to 29)) {
             model.goTo(frame)

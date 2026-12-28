@@ -450,6 +450,10 @@ private fun DrawScope.drawTimeline(
         }
     }
 
+    // Where two parts are seen together.
+    for (i in shownSegments) timeline.segments[i].transition?.let { t ->
+        box(colors.secondary.copy(alpha = 0.55f), timeline.startUsOf(i), timeline.startUsOf(i) + t.lengthUs, top, tall / 2)
+    }
     for (i in shownSegments) if (i > 0) mark(colors.background, timeline.startUsOf(i), top, tall, 3.dp)
     for ((us, side) in listOf(from to -1, to to 0)) {
         mark(colors.primary, us, top, tall, 2.dp)

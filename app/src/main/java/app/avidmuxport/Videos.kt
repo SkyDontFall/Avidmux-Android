@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.FrameRate
+import app.avidmuxport.engine.ImageFiles
 import app.avidmuxport.engine.Progress
 import app.avidmuxport.engine.SoundSource
 import app.avidmuxport.engine.VideoSource
@@ -30,12 +32,22 @@ class VideoLoader(private val context: Context) {
      * the caller was cancelled at the last moment, so that it can still be closed.
      */
     suspend fun load(uri: Uri, progress: (Float) -> Unit, opened: (OpenVideo) -> Unit): OpenVideo {
+        Photo.of(uri)?.let { return loadPhoto(uri, it, opened) }
         val series = ImageSeries.of(uri) ?: return load(uri, progress, opened, VideoSource::open)
         return withContext(Dispatchers.IO) {
             val lasting = keepPermission(series.folder)
             val (name, images) = folders.open(series)
             Opened(name, uri, images.sizes.sum(), !lasting, VideoSource.open(images)).also(opened)
         }
+    }
+
+    private suspend fun loadPhoto(address: Uri, photo: Photo, opened: (OpenVideo) -> Unit): OpenVideo = withContext(Dispatchers.IO) {
+        val lasting = keepPermission(photo.uri) || library.shows(photo.uri)
+        val name = displayName(photo.uri)
+        val resolver = context.contentResolver
+        val size = resolver.openFileDescriptor(photo.uri, "r")?.use { it.statSize } ?: throw EngineException("The file could not be opened.")
+        val images = ImageFiles(List(photo.frames) { name }, List(photo.frames) { size }, FrameRate(Photo.PER_SECOND, 1)) { resolver.openFileDescriptor(photo.uri, "r") }
+        Opened(name, address, size, !lasting, VideoSource.open(images)).also(opened)
     }
 
     /** The same for the sound of an audio file or a video. */
@@ -81,7 +93,7 @@ class VideoLoader(private val context: Context) {
     }
 
     fun displayName(uri: Uri): String =
-        ImageSeries.of(uri)?.pattern ?: runCatching {
+        Photo.of(uri)?.let { displayName(it.uri) } ?: ImageSeries.of(uri)?.pattern ?: runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment ?: "video"

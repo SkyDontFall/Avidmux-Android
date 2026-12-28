@@ -196,8 +196,6 @@ private fun Side(
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
     var problemSeen by rememberSaveable { mutableStateOf<String?>(null) }
     val problem = when {
-        state.playbackProblem?.source?.info?.isImages == true ->
-            "Image sequences can only be played after the export. Stepping and editing work with still frames."
         state.playbackProblem != null ->
             "This phone cannot play ${state.playbackProblem?.name}. Stepping and editing still work with still frames."
         state.soundProblem != null -> "Playing has no sound: ${state.soundProblem} Exports are not affected by that."
@@ -263,14 +261,18 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
         }
         IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
         if (state.draft != null) SaveProjectButton(state, model)
-        if (state.draft != null) OpenButton({ model.open(listOf(it)) }) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
+        if (state.draft != null) OpenButton(state, model) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
     }
 }
 
 /** Offers the app's own list, the gallery and the file browser; only the last one shows every MKV, AVI and TS file. */
 @Composable
-private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: () -> Unit) -> Unit) {
+private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Composable (onClick: () -> Unit) -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val onPicked = { uri: Uri -> model.open(listOf(uri)) }
+    var photos by rememberSaveable { mutableStateOf<ArrayList<Uri>?>(null) }
+    val pictures = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) photos = ArrayList(it) }
+    photos?.let { SlideshowSheet(it, state, model) { photos = null } }
     val list = LocalMediaPicker.current
     val images = LocalImagePicker.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(onPicked) }
@@ -288,6 +290,7 @@ private fun OpenButton(onPicked: (Uri) -> Unit, button: @Composable (onClick: ()
                 files.launch(arrayOf("*/*"))
             })
             DropdownMenuItem(text = { Text("Image sequence from a folder…") }, onClick = { menu = false; images(Picking.Open) })
+            DropdownMenuItem(text = { Text("Slideshow from photos…") }, onClick = { menu = false; pictures.launch(arrayOf("image/jpeg", "image/png", "image/webp")) })
         }
     }
 }
@@ -389,7 +392,7 @@ private fun ColumnScope.Welcome(state: EditorState, model: EditorViewModel) {
         Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally), textAlign = TextAlign.Center,
     )
     Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp)) {
-        OpenButton({ model.open(listOf(it)) }) { onClick -> Button(onClick) { Text("Open video or project") } }
+        OpenButton(state, model) { onClick -> Button(onClick) { Text("Open video or project") } }
     }
     if (state.recents.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -422,6 +425,7 @@ private fun Editing(
         // Two lines if they do not fit into one, as with long videos on narrow screens.
         FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
             Text("${formatTime(draft.positionUs)} / ${formatTime(timeline.durationUs)}", Modifier.padding(end = 6.dp), style = mono)
+            draft.transitionsText()?.let { Text(it, Modifier.padding(end = 6.dp), style = mono) }
             val key = timeline.isKeyframe(frame)
             val last = timeline.lastFrame.toString()
             Text(
@@ -538,6 +542,8 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
         about?.let { InfoSheet(it) { about = null } }
         var subtitles by remember { mutableStateOf(false) }
         if (subtitles) SubtitleSheet(state, draft, model) { subtitles = false }
+        var transitions by rememberSaveable { mutableStateOf(false) }
+        if (transitions) TransitionSheet(draft, model) { transitions = false }
         Box {
             IconAction(R.drawable.ic_more, "More") { more = true }
             DropdownMenu(more, onDismissRequest = { more = false }) {
@@ -557,6 +563,7 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
                 item("Zoom out", !zoom.view.isWhole, stays = true) { zoom.out(draft) }
                 val saved by model.lastSaved.collectAsStateWithLifecycle()
                 val context = LocalContext.current
+                item("Transitions…") { model.pause(); transitions = true }
                 item("Subtitles…") { model.pause(); subtitles = true }
                 item("About this video") {
                     model.pause()

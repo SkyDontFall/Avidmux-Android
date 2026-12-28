@@ -8,6 +8,9 @@ import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import app.avidmuxport.engine.seenSize
+import app.avidmuxport.engine.Zoom
+import app.avidmuxport.engine.Transition
 import app.avidmuxport.engine.AddedSound
 import app.avidmuxport.engine.Burn
 import app.avidmuxport.engine.Container
@@ -62,6 +65,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CancellationException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -190,7 +194,7 @@ data class EditorState(
     val heardNumber: Int get() = if (heard < soundTracks.size) heard else 0
 
     val playbackProblem: OpenVideo?
-        get() = draft?.timeline?.run { segments.firstOrNull { it.source in unplayable || it.source.info.isImages && transitionCount == 0 } }?.let { videos[it.source] }
+        get() = draft?.timeline?.run { segments.firstOrNull { it.source in unplayable } }?.let { videos[it.source] }
 }
 
 /** A subtitle file for this [video], of which only the user can tell which letters it has. */
@@ -202,6 +206,8 @@ class MissingVideo(val name: String, val problem: String, val series: ImageSerie
 }
 
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
+    private companion object { const val SLOW_ZOOM = 1.15 }
+
     private val _state = MutableStateFlow(EditorState())
     val state: StateFlow<EditorState> = _state.asStateFlow()
 
@@ -281,7 +287,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun replaceWith(uris: List<Uri>) = whileOpening {
         val project = try {
-            if (uris.size == 1 && ImageSeries.of(uris[0]) == null) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
+            if (uris.size == 1 && ImageSeries.of(uris[0]) == null && Photo.of(uris[0]) == null) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
         } catch (e: Exception) {
             log.error("Opening a file", e)
             return@whileOpening say(explain(e))
@@ -308,6 +314,34 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         show(History(draft))
+    }
+
+    /** A new edit of these photos, each seen for [seconds], with [transition] between them and, with [zoom], growing slowly. */
+    fun slideshow(photos: List<Uri>, seconds: Int, transition: Transition?, zoom: Boolean) = whileOpening {
+        val opened = loadAll(photos.map { Photo(it, if (zoom) seconds * Photo.PER_SECOND else 1).address })
+        if (opened.isEmpty()) return@whileOpening
+        val parts = opened.map { s ->
+            if (zoom) s.copy(effects = Effects(zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(SLOW_ZOOM), 0, s.source.index.startUs(s.frames.last))))
+            else s.copy(motion = Motion(holdUs = seconds * 1_000_000L))
+        }
+        var draft = Draft(Timeline.of(parts))
+        // Short photos have room for two transitions too.
+        val fitting = transition?.copy(lengthUs = minOf(transition.lengthUs, seconds * 500_000L - Transition.ALONE_US))
+        if (fitting != null) for (i in 1..parts.lastIndex) draft = draft.withTransition(i, fitting) ?: draft
+        // The size of the first photo, but no larger than full HD.
+        val size = parts[0].source.info.seenSize
+        val scale = minOf(1.0, 1920.0 / maxOf(size.width, size.height))
+        fun even(pixels: Int) = ((pixels * scale / 2).roundToInt() * 2).coerceAtLeast(2)
+        startWith(draft.copy(canvas = PictureSize(even(size.width), even(size.height))), saved = null)
+        discardSession()
+    }
+
+    fun changeTransition(segments: List<Int>, transition: Transition?) = edit(saysLost = false) { draft ->
+        segments.fold(draft) { d, i ->
+            val length = minOf(transition?.lengthUs ?: 0, d.timeline.longestTransitionUs(i) ?: 0)
+            if (transition != null && length < Transition.SHORTEST_US) d
+            else d.withTransition(i, transition?.copy(lengthUs = length)) ?: d
+        }.takeIf { it != draft }
     }
 
     fun append(uris: List<Uri>) = add(uris) { draft, parts -> draft.append(parts, parts.chapterMarkers()) }
@@ -372,7 +406,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         state.value.videos.values.find { it.uri == uri }
             ?: loader.load(uri, progress) { v -> _state.update { it.copy(videos = it.videos + (v.source to v)) } }.also {
                 log.add("Opened: ${it.source.info.summary}, ${it.source.index.count} frames")
-                if (!it.temporary) remember(Recent(uri, it.name, isProject = false))
+                // A photo of a slideshow is nothing to open again by itself.
+                if (!it.temporary && Photo.of(uri) == null) remember(Recent(uri, it.name, isProject = false))
             }
 
     private suspend fun sound(uri: Uri, progress: (Float) -> Unit): OpenSound =
@@ -483,6 +518,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val question = MissingVideo(name, problem, ImageSeries.of(before))
             _state.update { it.copy(missing = question) }
             place = question.answer.await() ?: return null
+            Photo.of(before)?.let { place = Photo(place, it.frames).address }
             located = true
             _state.update { it.copy(missing = null) }
         }
@@ -603,7 +639,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun playNew() = _state.updateAndGet { it.copy(onlyOne = false) }.run { editPlayer.show(draft!!.timeline, main!!.source, heardTracks, output) }
 
     /** Changes the timeline, the sound or the named markers. [operation] returns null if it is not possible. */
-    private fun edit(operation: (Draft) -> Draft?): Boolean {
+    private fun edit(saysLost: Boolean = true, operation: (Draft) -> Draft?): Boolean {
         pause()
         val history = state.value.history ?: return false
         val before = history.present
@@ -611,7 +647,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         show(history.edit(after))
         closeUnused()
         val lost = before.timeline.transitionCount - after.timeline.transitionCount
-        if (lost > 0) say(if (lost == 1) "A transition was removed, as its two parts have changed." else "$lost transitions were removed, as their parts have changed.")
+        if (lost > 0 && saysLost) say(if (lost == 1) "A transition was removed, as its two parts have changed." else "$lost transitions were removed, as their parts have changed.")
         return true
     }
 

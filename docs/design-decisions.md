@@ -1153,3 +1153,12 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 - **Files:** `SoundReader.planned` in `Edit.kt`, `PlayedSound.kt`, `EditorViewModel.kt`
 - **Decision:** If the track that is heard is mixed, playing gives the mix as an export has it, in the format of its first track. A track that is not mixed still plays alone.
 - **Evidence:** `TransitionExportTest.playingAMixGivesTheSamplesOfTheExport`: at most one step of 16 bits apart.
+
+### 71. A photo of a slideshow is a short picture series of one file
+
+- **Files:** `Slideshow.kt`, `Videos.kt`, `EditorViewModel.slideshow`
+- **Decision:** A photo opens in the engine as numbered pictures that are all the same file, under the address of the photo with `#photo&N`. Without a zoom, N is 1 and the segment holds that frame for the chosen time. With the slow zoom,
+  N is 30 per second, as effects count in the time of the source and a held frame would stand still. The canvas is the size of the first photo, at most 1920 on the longer side. Edits with photos, and so image sequences too, now play through `EditPictures`.
+- **Reason:** No change in the engine or the project format: transitions, stills, exports and projects treat it as any video. EXIF turning is that of the image series.
+- **Known limits:** with a slow zoom, the photo is decoded again for each frame, so exports of large photos are slow and playing may leave out frames. A zoom that is added later to a photo without one stands still.
+

@@ -112,7 +112,7 @@ abstract class ScreenTest {
 
     /** Without the decoders of a phone, the app says that it cannot play the video. That lies over the lowest buttons. */
     protected fun closePlayProblem(): Boolean {
-        val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true) or hasText("Image sequences can only be played", substring = true))
+        val problem = screen.onAllNodes(hasText("This phone cannot play", substring = true))
         if (problem.fetchSemanticsNodes().isEmpty()) return false
         problem.onFirst().onSiblings().filterToOne(hasText("OK")).performClick()
         return true

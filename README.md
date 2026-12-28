@@ -32,10 +32,9 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 
 ## Screenshots
 
-<!-- Add 4 portrait screenshots from your phone into docs/media/ to replace these placeholders -->
-| Timeline & Lossless Cuts | Before / After Split Compare | Color Grading & LUTs | Export & Encoder Controls |
+| Navigation & Named Markers | Before / After Split Compare | Multi-Track Audio | Export & Lossless Cuts |
 | :---: | :---: | :---: | :---: |
-|  |  |  |  |
+| <img src="docs/media/markers.png" alt="Navigation and named markers" width="210" /> | <img src="docs/media/compare.png" alt="Before and after split compare" width="210" /> | <img src="docs/media/audio.png" alt="Multi-track audio" width="210" /> | <img src="docs/media/export.png" alt="Export and lossless cuts" width="210" /> |
 
 ---
 

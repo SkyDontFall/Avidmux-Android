@@ -56,7 +56,7 @@ class ProjectTest {
     /** What version 1 looks like must never change, or older projects can no longer be read. */
     @Test
     fun readsAVersion1File() {
-        val text = """{"format":"reelseam-project","version":1,
+        val text = """{"format":"avidmuxport-project","version":1,
             "sources":[{"uri":"content://x","name":"x.mp4","size":123,"frames":30}],
             "segments":[{"source":0,"first":3,"last":9},{"source":0,"first":20,"last":29}],
             "markers":{"first":0,"last":16},"position":4,"export":{"container":"mp4","sound":"original"},

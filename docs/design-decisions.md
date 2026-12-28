@@ -1066,7 +1066,7 @@ Sections 1 to 6 are the review of 25 December 2026. These decisions came after i
 ### 63. Phase 6 writes project version 5, and only if the edit uses something new
 
 - **Files:** `Project.kt`, `Layers.kt`
-- **Decision:** Transitions, layers, beats, mixed tracks and ducking need version 5. Other projects are written as before, as version 3 or 4, so that 0.5.0 can open them.
+- **Decision:** Transitions, layers, beats, mixed tracks and ducking need version 5. Other projects are written as before, as version 3 or 4, so that 0.5.0 can open them. Since the rename to ReelSeam, the format name is another, and 0.5.0 opens no project that 0.6.0 saves.
 - **Evidence:** `OldProjectsTest` opens a stored file of each version from 1 to 4. Those of 3 and 4 were written by the code of 0.5.0, and saving them again gives the same text.
 
 ### 64. A transition is calculated from two finished pictures, in the samples of the output

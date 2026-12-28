@@ -1,5 +1,5 @@
 {
- "format": "reelseam-project",
+ "format": "avidmuxport-project",
  "version": 1,
  "sources": [
   {"uri": "content://a", "name": "a.mp4", "size": 5000000000, "frames": 100},

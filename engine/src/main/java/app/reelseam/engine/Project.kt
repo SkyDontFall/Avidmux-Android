@@ -140,6 +140,7 @@ data class Project(
 
     companion object {
         private const val FORMAT = "reelseam-project"
+        private const val OLD_FORMAT = "avidmuxport-project" // the app's former name
         private const val VERSION = 5
         private const val BEFORE_LAYERS = 4
         private const val BEFORE_EFFECTS = 3
@@ -190,7 +191,7 @@ data class Project(
         fun fromJson(text: String): Project {
             try {
                 val json = JSONObject(text)
-                if (json.optString("format") != FORMAT) throw EngineException("This is not an ReelSeam project.")
+                if (json.optString("format") !in listOf(FORMAT, OLD_FORMAT)) throw EngineException("This is not a ReelSeam project.")
                 val version = json.getInt("version")
                 if (version > VERSION)
                     throw EngineException("This project was saved by a newer version of the app. Update the app to open it.")

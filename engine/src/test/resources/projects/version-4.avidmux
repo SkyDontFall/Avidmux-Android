@@ -44,7 +44,7 @@
    "uri": "content://b"
   }
  ],
- "format": "reelseam-project",
+ "format": "avidmuxport-project",
  "version": 4,
  "tracks": [
   {

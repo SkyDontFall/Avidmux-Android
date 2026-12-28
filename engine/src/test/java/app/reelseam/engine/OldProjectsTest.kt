@@ -39,16 +39,16 @@ class OldProjectsTest {
         ))
     private val video = VideoSettings(VideoEncoder.X264, 2500, Quality.Small, Effort.Slow, true, 10, 720)
 
-    private fun text(version: Int) = javaClass.getResource("/projects/version-$version.reelseam")!!.readText()
+    private fun text(version: Int) = javaClass.getResource("/projects/version-$version.avidmux")!!.readText()
 
     private fun check(version: Int, expected: Draft, export: ExportChoices) {
         val project = Project.fromJson(text(version))
         val draft = project.toDraft(listOf(a, b), if (project.sounds.isEmpty()) emptyList() else listOf(music))
         assertEquals(expected, draft)
         assertEquals(export, project.export)
-        // Saved again, it is what 0.5.0 made of it, so that 0.5.0 can still open it.
+        // Saved again, it is what 0.5.0 made of it, but for the app's new name in "format".
         assertEquals(maxOf(3, version), JSONObject(project.toJson()).getInt("version"))
-        if (version >= 3) assertEquals(text(version), project.toJson() + "\n")
+        if (version >= 3) assertEquals(text(version).replace("avidmuxport-project", "reelseam-project"), project.toJson() + "\n")
     }
 
     @Test fun version1() = check(1, cuts, ExportChoices(Container.Mp4, Sound.Original))

@@ -54,7 +54,7 @@ These need a person with the phone, and were not done:
 
 - **4K export with a transition** with the phone's decoder and the phone's encoder together does not start: too many codecs at once
   (decision 68). The other ways of exporting work.
-- Projects that use transitions, layers, mixed sound or beats are saved as version 5. Version 0.5.0 cannot open them.
+- Projects that use transitions, layers, mixed sound or beats are saved as version 5. Version 0.5.0 cannot open a project that 0.6.0 saves, of any version, because the format name changed with the rename to ReelSeam. 0.6.0 opens the projects of older versions.
 - `transitionTimes` of a transition must never change (decision 61).
 
 ## Last desktop run

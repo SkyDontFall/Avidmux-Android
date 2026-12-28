@@ -303,7 +303,7 @@ object Exporter {
     }
 
     /** What is heard in the mix of an edit that comes out in this [format]. */
-    private fun partsOfMix(edit: Edit, format: SoundFormat): List<PlannedTrack> = edit.soundTracks.filter { it.mixed }.map { t ->
+    internal fun partsOfMix(edit: Edit, format: SoundFormat): List<PlannedTrack> = edit.soundTracks.filter { it.mixed }.map { t ->
         val source = t.sourceTrack(edit.main, edit.segments)
         PlannedTrack(t, source, SoundFormat(SoundCodec.Pcm, format.rate, t.channelsFor(source ?: SILENT), 0, 16))
     }
@@ -516,7 +516,7 @@ private fun Edit.flat(plan: List<PlannedTrack>, isPart: List<Int>) = Flat(
 internal fun List<Segment>.nativeEffects() = Array(size) { this[it].effects.also(TextFont::giveFor).toNative() }
 
 /**
- * The finished sound of an audio track, as exports have it before encoding. For playing: 16-bit samples, interleaved.
+ * The finished sound of an audio track, as exports have it before encoding. A mixed track is heard with all others that are mixed. For playing: 16-bit samples, interleaved.
  * Use from one thread at a time.
  */
 class SoundReader(edit: Edit, track: SoundTrack) : AutoCloseable {
@@ -525,11 +525,10 @@ class SoundReader(edit: Edit, track: SoundTrack) : AutoCloseable {
     private var handle: Long
 
     init {
-        val source = track.sourceTrack(edit.main, edit.segments)
-        val format = formatOf(track, source)
-        rate = format.rate
-        channels = format.channels
-        handle = edit.flat(listOf(PlannedTrack(track, source, format))).run { Native.openStream(sources, ranges, start, longs, ints, gains, languages) }
+        val planned = planned(edit, track)
+        rate = planned.format!!.rate
+        channels = planned.format.channels
+        handle = edit.flat(listOf(planned)).run { Native.openStream(sources, ranges, start, longs, ints, gains, languages) }
     }
 
     /** Fills [out] with [count] samples per channel from number [first] on. After the end there is silence. */
@@ -544,6 +543,14 @@ class SoundReader(edit: Edit, track: SoundTrack) : AutoCloseable {
     }
 
     companion object {
+        /** What is heard for this track. The mix has the format of its first track, as in an export. */
+        fun planned(edit: Edit, track: SoundTrack): PlannedTrack {
+            val first = if (track.mixed) edit.soundTracks.first { it.mixed } else track
+            val source = first.sourceTrack(edit.main, edit.segments)
+            val format = formatOf(first, source)
+            return PlannedTrack(first, source, format, mixed = if (track.mixed) Exporter.partsOfMix(edit, format) else emptyList())
+        }
+
         /** What a track sounds like: as converted, or when it is copied, as it is. */
         fun formatOf(track: SoundTrack, source: AudioTrack?): SoundFormat {
             val from = source ?: SILENT

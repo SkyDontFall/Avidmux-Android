@@ -75,6 +75,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,6 +119,8 @@ data class EditorState(
     val unplayable: Set<Footage> = emptySet(),
     /** Why playing is silent although the edit has sound, or null. */
     val soundProblem: String? = null,
+    /** The phone cannot play two of these videos at once. */
+    val onlyOne: Boolean = false,
     /** Something that did not work, or that the user has to know. */
     val message: String? = null,
     /** Something that worked and needs no answer. */
@@ -159,7 +162,7 @@ data class EditorState(
     val output: OutputPicture? get() = draft?.output(main!!.source)
     /** What playing does not show of the effects, or null. The still picture shows all of them. */
     val playingNote: String?
-        get() = output?.let { PlayingEffects.notShown(draft!!.timeline.segments, it) }?.takeIf { it.isNotEmpty() }
+        get() = output?.let { PlayingEffects.notShown(draft!!.timeline.segments, it) + listOfNotNull("transitions".takeIf { onlyOne }, "all brightness of HDR video".takeIf { _ -> it.isHdr && draft!!.timeline.transitionCount > 0 }) }?.takeIf { it.isNotEmpty() }
             ?.let { "Playing does not show ${listOfNames(it, "and")}. The still picture does." }
 
     /** Those for a file of this kind. A JPEG cannot hold HDR. */
@@ -181,11 +184,13 @@ data class EditorState(
     /** The audio tracks of the result. */
     val soundTracks: List<SoundTrack> get() = draft?.soundTracks(main!!.source).orEmpty()
     val heardTrack: SoundTrack? get() = soundTracks.getOrNull(heardNumber)
+    /** What is heard: a mixed track with all others that are mixed. */
+    val heardTracks: List<SoundTrack> get() = heardTrack?.let { heard -> if (heard.mixed) soundTracks.filter { it.mixed } else listOf(heard) }.orEmpty()
     /** [heard], or the first track if that one is gone. */
     val heardNumber: Int get() = if (heard < soundTracks.size) heard else 0
 
     val playbackProblem: OpenVideo?
-        get() = draft?.timeline?.segments?.firstOrNull { it.source in unplayable || it.source.info.isImages }?.let { videos[it.source] }
+        get() = draft?.timeline?.run { segments.firstOrNull { it.source in unplayable || it.source.info.isImages && transitionCount == 0 } }?.let { videos[it.source] }
 }
 
 /** A subtitle file for this [video], of which only the user can tell which letters it has. */
@@ -236,6 +241,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         override fun onSoundProblem(problem: String?) {
             if (problem != null) log.add("Playing without sound: $problem")
             _state.update { it.copy(soundProblem = problem) }
+        }
+        override fun onOnlyOne() {
+            if (state.value.onlyOne) return
+            log.add("This phone cannot play two of these videos at once")
+            _state.update { it.copy(onlyOne = true) }
         }
     })
     val player: Player get() = editPlayer.player
@@ -577,12 +587,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun show(history: History) {
         val before = state.value.draft
-        val heard = state.value.heardTrack
+        val heard = state.value.heardTracks
         _state.update { it.copy(history = history) }
         val now = history.present
         // A change shows its result.
         if (now.timeline != before?.timeline) _state.update { it.copy(showsBefore = false) }
-        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || state.value.heardTrack != heard) playNew()
+        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || state.value.heardTracks != heard) playNew()
         if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
             wantedFrame.trySend(state.value.wantedPicture!!)
@@ -590,7 +600,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Hands the edit to the player as it is now. */
-    private fun playNew() = state.value.run { editPlayer.show(draft!!.timeline, main!!.source, heardTrack, output) }
+    private fun playNew() = _state.updateAndGet { it.copy(onlyOne = false) }.run { editPlayer.show(draft!!.timeline, main!!.source, heardTracks, output) }
 
     /** Changes the timeline, the sound or the named markers. [operation] returns null if it is not possible. */
     private fun edit(operation: (Draft) -> Draft?): Boolean {

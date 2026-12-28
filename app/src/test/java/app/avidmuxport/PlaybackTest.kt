@@ -2,6 +2,7 @@
 package app.avidmuxport
 
 import android.graphics.SurfaceTexture
+import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import androidx.annotation.OptIn
@@ -17,6 +18,12 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
 import java.lang.reflect.Proxy
+import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.Timeline
+import app.avidmuxport.engine.Transition
+import app.avidmuxport.engine.TransitionKind
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -31,6 +38,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowSurfaceTexture
 
 /** The real player with stand-ins for the phone's decoders: they take their time, but produce no picture. */
 @OptIn(UnstableApi::class)
@@ -231,4 +241,56 @@ class PlaybackTest {
         }
         assertEquals(emptyList<String>(), wrong)
     }
+
+    /** The desktop draws nothing, but the player's clock, the files, and which frames are due are as on a phone. */
+    @Config(shadows = [HostSurfaceTexture::class])
+    @Test
+    fun playsTransitionsAsOneItem() {
+        open("h264_bf.mp4", "insert.mp4")
+        val (one, two) = draft.timeline.segments.map { it.source }
+        val problems = mutableListOf<String>()
+        var ended = false
+        val player = EditPlayer(ApplicationProvider.getApplicationContext(), object : EditPlayer.Listener {
+            override fun uriOf(source: Footage) = state.videos.getValue(source).uri
+            override fun onEnded() { ended = true }
+            override fun onUnplayable(source: Footage) { problems += "unplayable" }
+            override fun onSoundProblem(problem: String?) { problem?.let { problems += it } }
+            override fun onOnlyOne() { problems += "only one" }
+        })
+        try {
+            player.player.setVideoSurface(Surface(SurfaceTexture(1)))
+            val mixed = Timeline.of(listOf(Segment(one, 0..49), Segment(two, 0..39, transition = Transition(TransitionKind.Crossfade, 400_000))))
+            val cut = Timeline.of(listOf(Segment(one, 0..19)))
+            // From one way of playing to the other and back.
+            for ((timeline, from) in listOf(cut to 0, mixed to 0, cut to 0, mixed to 45)) {
+                ended = false
+                player.show(timeline, state.main!!.source, state.soundTracks.take(1), Draft(timeline).output(one))
+                player.playFrom(from)
+                val seen = mutableListOf(player.frame())
+                waitFor("end", { if (player.frame() != seen.last()) seen += player.frame() }) { ended || problems.isNotEmpty() }
+                assertEquals(emptyList<String>(), problems)
+                assertEquals("never goes back", seen.sorted(), seen)
+                assertEquals(from to timeline.lastFrame, seen.first() to seen.last())
+                player.pause()
+            }
+            // The app leaves the screen: the sound goes on and ends.
+            ended = false
+            player.playFrom(0)
+            waitFor("some frames") { player.frame() > 10 }
+            player.player.clearVideoSurface()
+            waitFor("end without pictures") { ended || problems.isNotEmpty() }
+            assertEquals(mixed.lastFrame, player.frame())
+            assertEquals(emptyList<String>(), problems)
+        } finally {
+            player.release()
+        }
+    }
+}
+
+/** Without a GPU, nobody says that a picture has arrived in the texture. So all of them have. */
+@Implements(SurfaceTexture::class)
+class HostSurfaceTexture : ShadowSurfaceTexture() {
+    @Implementation
+    protected fun setOnFrameAvailableListener(listener: SurfaceTexture.OnFrameAvailableListener, @Suppress("unused") handler: Handler?) =
+        repeat(10_000) { listener.onFrameAvailable(null) }
 }

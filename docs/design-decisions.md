@@ -1107,3 +1107,49 @@ Sections 1 to 6 are the review of 25 December 2026. These decisions came after i
   before, and turning down the whole mix, which would make a long video quiet because of one loud moment.
 - **Without anything new, nothing changes:** 22 files of edits with cuts, joins, speed, effects, processed sound, animations and copies are byte for byte what the engine made before this milestone.
 - **Evidence:** `sound_test mixes`: two tones that are 4.6 dB too loud stay below the limit without new tones; a mix with 20 dB too much has no cut-off sample in PCM, FLAC and AAC.
+
+### 68. The GPU draws transitions while playing, the CPU draws all exports
+
+- **Files:** `EditPictures.kt`, `PlayedPicture.kt`, `EditRenderer.kt`, `EditPlayer.kt`
+- **Decision:** An edit with transitions is one item for ExoPlayer. ExoPlayer keeps the clock, the sound and the surface; `EditRenderer` takes the place of its video renderer, and `EditPictures` draws each frame of the edit from up to
+  two textures. Each texture gets its frames from a decoder of the phone, or for a photo from the engine. Edits without transitions play as before. Exports, stills and GIFs still come only from the engine.
+- **Measured** with `TwoVideosTest`, 28 December 2026, on the third test phone (Android 16), on battery. Nearly all the time, two videos are seen at once. Memory is the most that the app used, without what the phone's codecs use outside of it.
+
+| Two videos drawn together | 1080p, 30 per second | 4K, 25 per second |
+|---|---|---|
+| **Playing one transition, GPU, phone's decoders (chosen)** | **0 of 181 left out, 318 MB** | **1 to 3 of 79 left out (1.3 to 3.8 %), 632 MB** |
+| Playing, GPU, phone's decoders, for 4K a new decoder every second | the same | 14 % left out, 630 MB |
+| Playing, GPU, Android's software decoders | 1 left out, 295 MB | 20 to 50 % left out, 472 MB |
+| Playing, CPU, engine's software decoder | 16 to 18 % left out, 928 MB | 59 to 65 % left out, 1,186 MB |
+| Playing, CPU, phone's decoders | 40 to 46 % left out, 903 MB | 69 to 75 % left out, 1,009 MB |
+| Export, GPU, phone's decoders and encoder | 50 per second, 488 MB | 26 per second, 778 MB; in two of four runs the phone took the encoder away |
+| Export, CPU, engine's decoder, phone's H.264 encoder | 50 per second, 529 MB | 11 per second, 1,051 MB |
+| Export, CPU, engine's decoder, x264 | 34 per second, 857 MB | 8 per second, 2,158 MB |
+| Export, CPU, phone's decoder, phone's H.264 encoder | 26 per second, 782 MB | does not start: too many codecs at once |
+| Export, CPU, phone's decoder, x264 | 34 per second, 783 MB | 8 per second, 1,938 MB |
+
+- **Reason:** Only the GPU shows two videos without leaving out many pictures. For exports, it is not faster at 1080p, and the pictures would no longer be those of the engine.
+- **Limit: two videos at once** (`EditPictures.AT_ONCE`). The next one opens 1.5 s before it is seen, but never as a third one. If the phone cannot open the second one, a cut takes the place of the transition, and the app says so.
+- **Rejected:** two ExoPlayers side by side (two clocks, so the frames of both videos would not belong together); a second texture in the effects of ExoPlayer (the next segment stalls at the cut after the transition, as its decoder begins again at a keyframe).
+- **New part of Media3:** `media3-inspector` reads the files, as it knows the same types and times as ExoPlayer. Same license and authors as the rest of Media3.
+- **Known limits:** a segment that goes backwards shows its first picture; HDR is shown with normal brightness; what `PlayingEffects.notShown` names is not shown here either; where 4K transitions follow each other within about a second, pictures are left out.
+- **A fault to avoid:** the shader compiler of one phone fails if a function gets an external texture as an argument. So `main()` reads each one, once.
+- **Evidence:** `PlayingEffectsTest.playingShowsTransitions` on the phone, against the still picture: crossfade 32.6 dB, wipe 29.5, slide 29.3, zoom 33.4, after a transition 29.2, photos 45.3; at least 25 are needed. `PlaybackTest.playsTransitionsAsOneItem` on the desktop.
+
+### 69. Budgets for Phase 6
+
+The first two were written together with the numbers of decision 68. `TwoVideosTest` checks those for playing; the others are read by a person.
+
+| What | Budget | Measured |
+|---|---|---|
+| Pictures left out while playing an edit with a transition, 1080p | at most 2 % | 0 % |
+| The same in 4K | at most 5 % | 1.3 to 3.8 % |
+| Memory of the app for a 4K export with two videos at once | at most 1.2 GB with the phone's encoder, 2.3 GB with x264 | 1.05 GB, 2.16 GB |
+| Start after a crash: from the tap to the question whether to go on | at most 2 s | 1.4 s for the first screen, without a session (`am start -W`, five times, debug build) |
+| Then until the edit is there, two short videos | at most 1 s | 0.5 to 0.7 s to open them (`ReopenTest`) |
+
+### 70. Playing a mixed track plays the whole mix
+
+- **Files:** `SoundReader.planned` in `Edit.kt`, `PlayedSound.kt`, `EditorViewModel.kt`
+- **Decision:** If the track that is heard is mixed, playing gives the mix as an export has it, in the format of its first track. A track that is not mixed still plays alone.
+- **Evidence:** `TransitionExportTest.playingAMixGivesTheSamplesOfTheExport`: at most one step of 16 bits apart.

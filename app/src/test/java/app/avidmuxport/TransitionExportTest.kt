@@ -9,12 +9,15 @@ import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EditStills
+import app.avidmuxport.engine.Encoding
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Level
 import app.avidmuxport.engine.Markers
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.SoundCodec
 import app.avidmuxport.engine.SoundFrom
+import app.avidmuxport.engine.SoundReader
 import app.avidmuxport.engine.SoundTrack
 import app.avidmuxport.engine.StillDecoder
 import app.avidmuxport.engine.Timeline
@@ -23,8 +26,11 @@ import app.avidmuxport.engine.TransitionKind
 import app.avidmuxport.engine.VideoEncoder
 import app.avidmuxport.engine.VideoSettings
 import app.avidmuxport.engine.VideoSource
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -102,5 +108,32 @@ class TransitionExportTest : ScreenTest() {
             val loudest = Exporter.measure(Edit(result, listOf(Segment(result, 0..99)), ExportMode.Reencode), SoundTrack(SoundFrom.Videos(0))).db!!
             assertEquals("AAC changes it a little", -1.0, loudest, 0.7)
         }
+    }
+
+    /** What is heard for a mixed track is what the export of the mix has, whichever of its tracks is chosen. */
+    @Test
+    fun playingAMixGivesTheSamplesOfTheExport() {
+        open("golden/bars.mp4")
+        val own = SoundTrack(SoundFrom.Videos(0), "eng", mixed = true, encoding = Encoding(SoundCodec.Pcm))
+        val tracks = listOf(own.copy(level = Level.Gain(12.0)), SoundTrack(SoundFrom.Videos(0)), own.copy(level = Level.Gain(20.0), shiftMs = 50))
+        model.changeSound { tracks }
+        assertEquals(listOf(tracks[0], tracks[2]), state.heardTracks)
+        model.hear(1)
+        assertEquals("not mixed, so alone", listOf(tracks[1]), state.heardTracks)
+        val edit = Edit(state.main!!.source, draft.exportSegments, ExportMode.Reencode, tracks = tracks)
+        fun samples(edit: Edit, track: SoundTrack) = SoundReader(edit, track).use { r -> ShortArray(COUNT * r.channels).also { r.read(0, it, COUNT) } }
+        val played = samples(edit, tracks[2])
+        assertArrayEquals(played, samples(edit, tracks[0]))
+        assertFalse("more than one track is heard", played.contentEquals(samples(edit.copy(tracks = listOf(tracks[0].copy(mixed = false))), tracks[0].copy(mixed = false))))
+        model.export(edit, Container.Mkv)
+        screen.activity.contentResolver.openFileDescriptor(saved().uri, "r")!!.use { VideoSource.open(it) }.use { result ->
+            val exported = samples(Edit(result, listOf(Segment(result, 0..99)), ExportMode.Reencode), SoundTrack(SoundFrom.Videos(0)))
+            val off = played.indices.maxOf { abs(played[it] - exported[it]) }
+            assertTrue("at most $off off", off <= 1)
+        }
+    }
+
+    private companion object {
+        const val COUNT = 96_000
     }
 }

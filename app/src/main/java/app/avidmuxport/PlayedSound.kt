@@ -16,7 +16,6 @@ import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.SoundReader
 import app.avidmuxport.engine.SoundTrack
-import app.avidmuxport.engine.sourceTrack
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,10 +23,10 @@ import java.nio.ByteOrder
 /** The engine could not make the sound. */
 class SoundException(message: String, cause: Throwable) : IOException(message, cause)
 
-/** An audio track of an edit for ExoPlayer, which reads the engine's samples as if they were WAV files. */
+/** An audio track of an edit, or the mix that it is a part of, for ExoPlayer, which reads the engine's samples as if they were WAV files. */
 @OptIn(UnstableApi::class)
 class PlayedSound(private val edit: Edit, private val track: SoundTrack) {
-    private val format = SoundReader.formatOf(track, track.sourceTrack(edit.main, edit.segments))
+    private val format = SoundReader.planned(edit, track).format!!
 
     /** The part of the edit from [startUs] on, after [delayUs] of silence. If that is negative, so much is left out. */
     fun part(startUs: Long, durationUs: Long, delayUs: Long): MediaSource {

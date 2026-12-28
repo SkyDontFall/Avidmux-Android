@@ -90,6 +90,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.effect)
+    implementation(libs.media3.inspector)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

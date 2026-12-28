@@ -219,16 +219,16 @@ class StillDecoder(private val source: VideoSource, rough: Boolean = false, phon
 
 /**
  * The pictures of an edit, with both of its frames in a transition. Each decoder keeps many decoded frames, so only those of the [most] videos
- * used last stay open, or two in a transition. Use from one thread at a time.
+ * used last stay open, or two in a transition. With [phones], the phone's decoders are used, which can only give finished pictures. Use from one thread at a time.
  */
-class EditStills(private val most: Int = 1) : AutoCloseable {
+class EditStills(private val most: Int = 1, private val phones: Boolean = false) : AutoCloseable {
     /** The second one of a video is for a transition from one part of it to another. */
     private val decoders = LinkedHashMap<Pair<VideoSource, Boolean>, StillDecoder>(4, 0.75f, true)
 
     private fun decoder(source: Footage, second: Boolean, most: Int): StillDecoder {
         val key = source as VideoSource to second
         while (decoders.size > most || decoders.size == most && key !in decoders) decoders.remove(decoders.keys.first())!!.close()
-        return decoders.getOrPut(key) { StillDecoder(source) }
+        return decoders.getOrPut(key) { StillDecoder(source, phones = phones) }
     }
 
     private fun <T> SourceFrame.with(use: StillDecoder.(StillDecoder.Second?) -> T): T {

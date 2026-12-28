@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import app.avidmuxport.engine.TransitionKind
 import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.seenSize
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -133,6 +134,15 @@ class SlideshowTest : ScreenTest() {
         choose("None")
         assertNull(draft.timeline.segments[1].transition)
         assertNull("removed on purpose", state.message)
+    }
+
+    /** Pictures 4 to 10 of this folder are stored turned or mirrored, as their Exif data says, and are picture 0 when upright. */
+    @Test
+    fun photosAreTurnedUprightByExif() {
+        val photos = listOf(0, 4, 5, 6, 7, 8, 9, 10).map { host.clip("images/mixed_jpg/img_%03d.jpg".format(it)) }
+        model.slideshow(photos, 1, null, false)
+        made()
+        assertEquals(List(photos.size) { state.main!!.source.info.seenSize }, draft.timeline.segments.map { it.source.info.seenSize })
     }
 
     private fun mixesTwoTracks() {

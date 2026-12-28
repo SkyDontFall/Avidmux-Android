@@ -354,7 +354,7 @@ def images(temp):
     check(bool(matching("6 numbers are missing: 4–8, 11")), True, "a folder of pictures, with its missing numbers")
     press("Open")
     wait(r".*0 of 0–5", 30)
-    press("OK")  # it can be played only after the export
+    check(matching(".*(cannot|can only) .*play.*"), [], "no message that it cannot be played")
     check(frame_numbers(pull(export("Re-encode and export", warned=True), temp)), numbers, "the pictures as a video")
 
 

@@ -262,7 +262,8 @@ AUDIO_DECODERS=(aac aac_latm ac3 eac3 mp1 mp2 mp3 opus vorbis flac alac dca mlp 
 SUBTITLE_DECODERS=(subrip ass movtext webvtt text)
 ENCODERS=(h264_mediacodec hevc_mediacodec av1_mediacodec vp9_mediacodec libx264 libx265 libsvtav1 libvpx_vp9 png gif libwebp_anim aac ac3 flac pcm_s16le pcm_s24le libopus libmp3lame
   subrip ass movtext)
-PARSERS=(h264 hevc mpegvideo mpeg4video vc1 vp8 vp9 av1 mjpeg dnxhd aac aac_latm ac3 dca flac mlp mpegaudio opus vorbis png)
+PARSERS=(h264 hevc mpegvideo mpeg4video vc1 vp8 vp9 av1 mjpeg dnxhd aac aac_latm ac3 dca flac mlp mpegaudio opus vorbis png
+  gif)  # its demuxer hands out blocks of bytes, not pictures
 # buffer, buffersink, abuffer and abuffersink are always built in.
 FILTERS=(scale pad format transpose hflip vflip setsar
   fps split palettegen paletteuse setparams aformat aresample atrim asetpts anull null

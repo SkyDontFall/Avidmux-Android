@@ -11,7 +11,15 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ## Open
 
-None.
+### 39. On a phone, a GIF layer shows almost nothing
+
+- **Status:** open. Fix in the build script, not yet tested on the phone.
+- **Requirement:** a GIF layer shows the pictures of its file at their times.
+- **Steps:** on a phone, add a GIF as a layer.
+- **Expected:** each picture of the GIF, as on the desktop.
+- **Actual:** only a few lines of it, and its length is wrong (29.3 s for a GIF of 4 s).
+- **Cause:** the phone's FFmpeg was built without the GIF parser, so the reader handed out blocks of 1,024 bytes instead of pictures. The desktop's FFmpeg has all parsers, so no desktop test could see it.
+- **Test:** `LayersPhoneTest#animationsAreReadAndExported`.
 
 ## Fixed
 

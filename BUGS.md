@@ -11,15 +11,7 @@ Each write-up has: status, requirement, steps, expected, actual, cause, test.
 
 ## Open
 
-### 39. On a phone, a GIF layer shows almost nothing
-
-- **Status:** open. Fix in the build script, not yet tested on the phone.
-- **Requirement:** a GIF layer shows the pictures of its file at their times.
-- **Steps:** on a phone, add a GIF as a layer.
-- **Expected:** each picture of the GIF, as on the desktop.
-- **Actual:** only a few lines of it, and its length is wrong (29.3 s for a GIF of 4 s).
-- **Cause:** the phone's FFmpeg was built without the GIF parser, so the reader handed out blocks of 1,024 bytes instead of pictures. The desktop's FFmpeg has all parsers, so no desktop test could see it.
-- **Test:** `LayersPhoneTest#animationsAreReadAndExported`.
+None.
 
 ## Fixed
 
@@ -75,3 +67,4 @@ Before this list began, without a number (see the
 - [37](BUGS_FIXED.md#37-mixing-channels-could-damage-memory-and-crash-the-app). Mixing channels could damage memory and crash the app
 - [36](BUGS_FIXED.md#36-with-large-text-the-effects-panel-broke-words-and-cut-off-buttons). With large text, the Effects panel broke words and cut off buttons
 - [38](BUGS_FIXED.md#38-a-search-for-black-frames-can-find-the-wrong-frame-in-a-reversed-part-with-several-black-frames). A search for black frames can find the wrong frame in a reversed part with several black frames
+- [39](BUGS_FIXED.md#39-on-a-phone-a-gif-layer-shows-almost-nothing). On a phone, a GIF layer shows almost nothing

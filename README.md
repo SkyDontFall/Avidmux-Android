@@ -28,7 +28,7 @@ It opens MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB and MXF files with H.26
 
 The idea of choosing between copying and re-encoding comes from [Avidemux](https://avidemux.org). No Avidemux code is used.
 
-**Status:** version 0.5.0 (Phases 1 to 5) is built and tested on one phone with Android 16. Phase 6 (transitions, layers and mixed sound) is built and tested on the desktop; its checks on the phone are still open. [docs/phase-6-checks.md](docs/phase-6-checks.md) lists them, [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results of Phase 5, and [ROADMAP.md](ROADMAP.md) shows what comes next.
+**Status:** version 0.6.0 (Phases 1 to 6) is built and tested on the desktop and on one phone with Android 16. A few checks by hand are still open; [docs/phase-6-checks.md](docs/phase-6-checks.md) lists them, [docs/phase-5-checks.md](docs/phase-5-checks.md) has the results of Phase 5, and [ROADMAP.md](ROADMAP.md) shows what comes next.
 
 ## Install
 

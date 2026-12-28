@@ -455,3 +455,13 @@ From the git history. Each has a test that would fail if the bug came back.
 - **Actual:** a wrong frame was found.
 - **Cause:** in a part that runs backwards, the search went through the source in the order of the edit reversed: it took the first match of the source, which is the last one in the edit.
 - **Test:** `EditingTest#blackFramesInAReversedPart`.
+
+### 39. On a phone, a GIF layer shows almost nothing
+
+- **Status:** fixed (Phase 6, milestone 10).
+- **Requirement:** a GIF layer shows the pictures of its file at their times.
+- **Steps:** on a phone, add a GIF as a layer.
+- **Expected:** each picture of the GIF, as on the desktop.
+- **Actual:** only a few lines of it, and its length is wrong (29.3 s for a GIF of 4 s).
+- **Cause:** the phone's FFmpeg was built without the GIF parser, so the reader handed out blocks of 1,024 bytes instead of pictures. The desktop's FFmpeg has all parsers, so no desktop test could see it.
+- **Test:** `LayersPhoneTest#animationsAreReadAndExported`.

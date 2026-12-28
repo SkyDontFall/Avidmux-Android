@@ -1236,3 +1236,11 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 - **Rejected:** small stand-in copies of large videos. They were optional, and two videos in 4K play without them once they have started.
 - **Known limits:** a layer that goes backwards shows its first picture, as in the main video. The key color counts as in BT.709 for all videos. Turned layers have hard edges while playing.
 - **Evidence:** `PlayingEffectsTest.playingShowsLayers` on the phone, against the still picture: 26.5 to 30.4 dB for 12 cases; at least 25 are needed. On the desktop `PlaybackTest.playsLayers`, `PlaybackTest.layersMoveOverAFrameThatStays`, `LayersExportTest.picturesOfLayers`.
+
+### 78. Screens for layers
+
+- **One panel** over the controls, so that the picture stays visible: the tracks with Mute, Hide and Lock, the chosen layer with its numbers, and split screen.
+- **On the picture:** one finger moves the chosen layer and two resize it, as one undo step each. The middle of a layer snaps to the middle and the thirds, unless "Snap while dragging" is off. Thirds and safe areas are drawn.
+- **Split screen** places and crops the layers of pictures at the current frame. The main video stays below; to place it too, "Main video as layer" adds its current part again, without sound. **Known limit:** that is one more video for the limit of decision 77.
+- **Borders** can be moved until the panel closes or another layer is chosen; they are not stored, as the layers hold the result.
+- **A new layer** goes on top, on the top track if that has room. "Bring up" and "Send down" move it between tracks.

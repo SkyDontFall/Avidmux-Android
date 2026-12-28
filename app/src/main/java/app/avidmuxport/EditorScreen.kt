@@ -138,7 +138,10 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     val bar = remember(model) { movableContentOf<EditorState> { TopBar(it, model, onAbout) } }
     val picture = remember(model) {
         movableContentOf<EditorState, Modifier, (() -> Unit)?, (() -> Unit)?> { s, modifier, onTap, onFullScreen ->
-            Picture(s, model.player, zoom, modifier, onTap, onFullScreen, model::setPart, model::addDrawing, model::toggleBefore)
+            Picture(
+                s, model.player, zoom, modifier, onTap, onFullScreen, model::setPart, model::addDrawing, model::toggleBefore,
+                model::changeLayer, model::split, { model.settings.value.snap },
+            )
         }
     }
     val side = remember(model) {
@@ -223,7 +226,11 @@ private fun Side(
         }
         if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) {
-                if (panel == Panel.GoTo) GoToPanel(state, draft!!, model) { panel = null } else EffectsPanel(state, draft!!, model) { panel = null }
+                when (panel) {
+                    Panel.GoTo -> GoToPanel(state, draft, model) { panel = null }
+                    Panel.Layers -> LayersPanel(state, draft, model) { panel = null }
+                    else -> EffectsPanel(state, draft, model) { panel = null }
+                }
             }
         }
         Messages(
@@ -296,7 +303,7 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
 }
 
 /** What can cover the controls, so that the picture stays visible. */
-private enum class Panel { GoTo, Effects }
+private enum class Panel { GoTo, Effects, Layers }
 
 /** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
 @Composable
@@ -317,7 +324,7 @@ private fun Controls(
             draft == null || main == null || zoom == null -> Welcome(state, model)
             else -> {
                 Editing(state, draft, settings, zoom, model, onPlayProblem, { onPanel(Panel.GoTo) }, onAudio, onEffects)
-                EditButtons(state, draft, settings, zoom, model)
+                EditButtons(state, draft, settings, zoom, model) { model.pause(); onPanel(Panel.Layers) }
                 if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onAudio, Modifier.weight(1f), contentPadding = Narrow) { Text(state.soundText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     OutlinedButton(onEffects, Modifier.weight(1f), contentPadding = Narrow) { Text(state.effectsText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -526,7 +533,7 @@ fun <T : Any> TextEntry(
 
 /** What can be done with the marked part and the segments, and what is needed less often. */
 @Composable
-private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel) {
+private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel, onLayers: () -> Unit) {
     val history = state.history ?: return
     val pasteable = state.clipboard.isNotEmpty()
     val marked = !draft.markers.isEmpty
@@ -563,6 +570,7 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
                 item("Zoom out", !zoom.view.isWhole, stays = true) { zoom.out(draft) }
                 val saved by model.lastSaved.collectAsStateWithLifecycle()
                 val context = LocalContext.current
+                item("Layers…") { onLayers() }
                 item("Transitions…") { model.pause(); transitions = true }
                 item("Subtitles…") { model.pause(); subtitles = true }
                 item("About this video") {

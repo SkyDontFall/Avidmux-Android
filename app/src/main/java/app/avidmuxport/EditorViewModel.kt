@@ -2,6 +2,10 @@
 package app.avidmuxport
 
 import android.app.Application
+import app.avidmuxport.engine.LayerTrack
+import app.avidmuxport.engine.LayerPicture
+import app.avidmuxport.engine.LayerContent
+import app.avidmuxport.engine.Layer
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.net.toUri
@@ -120,6 +124,12 @@ data class EditorState(
     val pictureFrame: SourceFrame? = null,
     /** Why there is no [picture] of [pictureFrame], or null. */
     val pictureProblem: String? = null,
+    /** Whether the panel of the layers is open, which shows guides and the frame of [layer] on the picture. */
+    val arranging: Boolean = false,
+    /** The chosen layer. It may be gone after undo. */
+    val layer: Layer? = null,
+    /** How the screen was last split, while its borders can be moved. */
+    val split: Split? = null,
     val playing: Boolean = false,
     /** Videos this phone cannot play. */
     val unplayable: Set<Footage> = emptySet(),
@@ -341,6 +351,87 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         fun even(pixels: Int) = ((pixels * scale / 2).roundToInt() * 2).coerceAtLeast(2)
         startWith(draft.copy(canvas = PictureSize(even(size.width), even(size.height))), saved = null)
         discardSession()
+    }
+
+    // Layers
+
+    fun arrange(on: Boolean) {
+        if (on) pause()
+        _state.update { it.copy(arranging = on, split = null) }
+    }
+
+    fun selectLayer(layer: Layer?) = _state.update { it.copy(layer = layer, split = null) }
+
+    private fun addLayer(layer: Layer, below: Boolean = false) {
+        if (edit { it.withAdded(layer, below) }) selectLayer(layer) else say("There is no room for another layer.")
+    }
+
+    /** A layer of this [content] that starts at the current frame. */
+    private fun addLayer(content: LayerContent) {
+        val draft = state.value.draft ?: return
+        addLayer(Layer(content, draft.positionUs))
+    }
+
+    fun addVideoLayer(uri: Uri) = whileOpening {
+        loadAll(listOf(uri)).firstOrNull()?.let { addLayer(LayerContent.Video(it)) }
+    }
+
+    /** A GIF or APNG moves and repeats, any other picture stands. */
+    fun addImageLayer(uri: Uri) {
+        var moves = 0L
+        keepFile(uri, { file ->
+            // That check knows no GIF; the layer checks it below.
+            if (!file.name.endsWith(".gif")) file.pictureSize()
+            val draft = state.value.draft
+            val output = draft?.run { canvas ?: usualSize(state.value.main!!.source) }
+            if (output != null && file.name.substringAfter('.') in listOf("gif", "png", "apng"))
+                moves = LayerPicture(LayerContent.Animation(file, true, NEW_LAYER_US), output).use { if (it.numberAt(it.lengthUs - 1) != it.numberAt(0)) it.lengthUs else 0 }
+            null
+        }) { file ->
+            addLayer(if (moves > 0) LayerContent.Animation(file, true, maxOf(moves, NEW_LAYER_US)) else LayerContent.Image(file, NEW_LAYER_US))
+        }
+    }
+
+    fun addTextLayer(text: String) = addLayer(LayerContent.Text(text, NEW_LAYER_US))
+
+    /** The current part of the main video once more, without its sound, below all other layers, so that it can be placed too. */
+    fun addMainLayer() {
+        val draft = state.value.draft ?: return
+        val timeline = draft.timeline
+        val i = timeline.segmentAt(draft.frame)
+        val part = timeline.segments[i].run { copy(transition = null, motion = motion.copy(silent = true)) }
+        addLayer(Layer(LayerContent.Video(part), timeline.startUsOf(i)), below = true)
+    }
+
+    /** With [new] in place of [old], or without it. */
+    fun changeLayer(old: Layer, new: Layer?) {
+        if (old == new) return
+        if (edit { it.replaced(old, new) }) selectLayer(new)
+        else say("That is not possible: the track is locked, or another layer on it would be seen at the same time.")
+    }
+
+    fun raiseLayer(layer: Layer, up: Boolean) {
+        edit { it.raised(layer, up) }
+    }
+
+    fun changeTrack(track: Int, change: (LayerTrack) -> LayerTrack) {
+        edit { it.withTrack(track, change) }
+    }
+
+    /** Gives the layers at the current frame the parts of this [split], in one step. */
+    fun split(split: Split) {
+        pause()
+        val draft = state.value.draft ?: return
+        val parts = draft.splittable(draft.positionUs)
+        val cells = split.cells()
+        if (parts.size < 2 || parts.size < cells.size && split.kind == SplitKind.Grid) return
+        val output = draft.canvas ?: draft.usualSize(state.value.main!!.source)
+        viewModelScope.launch {
+            val filled = withContext(Dispatchers.Default) { parts.zip(cells).map { (layer, cell) -> layer to layer.filling(cell, layer.content.sizeIn(output)) } }
+            // All of them, or none if the edit has changed meanwhile.
+            edit { now -> filled.fold(now as Draft?) { d, (old, new) -> d?.replaced(old, new) }.takeIf { now == draft } }
+            _state.update { it.copy(split = split, layer = null) }
+        }
     }
 
     fun changeTransition(segments: List<Int>, transition: Transition?) = edit(saysLost = false) { draft ->
@@ -1328,3 +1419,6 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         art.close { stills.close { comparedStills.close() } }
     }
 }
+
+/** How long a picture or text is seen when it is added. */
+private const val NEW_LAYER_US = 5_000_000L

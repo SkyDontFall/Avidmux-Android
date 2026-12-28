@@ -43,6 +43,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import app.avidmuxport.engine.Crop
 import app.avidmuxport.engine.Drawing
+import app.avidmuxport.engine.Layer
 import java.util.Locale
 
 /**
@@ -50,7 +51,7 @@ import java.util.Locale
  * just a value, as several touches can come before the screen is drawn again.
  */
 @Composable
-fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?, onPart: (Crop) -> Unit, onDrawn: (Drawing) -> Unit, onCompare: () -> Unit = {}) {
+fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom>, modifier: Modifier, onTap: (() -> Unit)?, onFullScreen: (() -> Unit)?, onPart: (Crop) -> Unit, onDrawn: (Drawing) -> Unit, onCompare: () -> Unit = {}, onLayer: (Layer, Layer) -> Unit = { _, _ -> }, onSplit: (Split) -> Unit = {}, snap: () -> Boolean = { true }) {
     // Playing shows the effects too, so the picture has the shape of the output.
     val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame, state.output) } else state.pictureFrame
     val aspect = shown?.aspect?.toFloat()
@@ -71,6 +72,7 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
                 picture.asImageBitmap(), "Current frame", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
             )
             if (!state.playing && picture != null) AdjustFrame(state, onPart, onDrawn)
+            if (!state.playing && state.arranging) LayerFrame(state, onLayer, onSplit, snap)
         }
         if (state.playing) state.playingNote?.let { note -> Text(
             note, Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),

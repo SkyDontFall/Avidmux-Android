@@ -3,6 +3,9 @@ package app.avidmuxport
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.ParcelFileDescriptor
 import app.avidmuxport.engine.*
 import java.io.File
@@ -46,6 +49,36 @@ class LayersExportTest : ScreenTest() {
         // Frames 40 to 49 show both videos below the layers.
         return Draft(Timeline.of(listOf(Segment(bars, 0..49), Segment(bars, 60..99)))).withTransition(1, Transition(TransitionKind.Crossfade, 400_000))!!
             .copy(layers = listOf(LayerTrack(listOf(video)), LayerTrack(listOf(image, gif)), LayerTrack(listOf(text)), LayerTrack(listOf(text.copy(startUs = 100)), hidden = true)), markers = Markers(10, 80))
+    }
+
+    /** For playing and for screens, the engine gives the picture of a layer alone. Laid over the frame, it is what the still picture shows. */
+    @Test
+    fun picturesOfLayers() {
+        open("golden/bars.mp4")
+        val main = state.main!!.source
+        val timeline = Timeline.of(listOf(Segment(main, 0..49)))
+        val canvas = PictureSize(640, 360)
+        val text = LayerContent.Text("Layers", 2_000_000)
+        val large = LayerPicture(text, canvas, 2.0).use { it.width to it.height }
+        for (content in listOf(text, LayerContent.Image(stored("images/png/img_001.png"), 2_000_000), LayerContent.Animation(stored("golden/transparent.gif"), true, 2_000_000))) LayerPicture(content, canvas).use { p ->
+            val name = content.javaClass.simpleName
+            assertEquals("$name is an animation", content is LayerContent.Animation, p.lengthUs > 0)
+            if (content is LayerContent.Animation) assertEquals("repeats", p.numberAt(300_000), p.numberAt(300_000 + p.lengthUs))
+            if (content is LayerContent.Text) assertTrue("$large is twice ${p.width}", abs(large.first - 2 * p.width) < 12 && abs(large.second - 2 * p.height) < 12)
+            val half = p.render(0, 0.5)
+            assertEquals((p.width * 0.5).roundToInt() to (p.height * 0.5).roundToInt(), half.width to half.height)
+            val draft = Draft(timeline, canvas = canvas, layers = listOf(LayerTrack(listOf(Layer(content)))))
+            EditStills().use { stills ->
+                val shown = stills.render(timeline.sourceFrame(0, draft.output(main), draft.layers), 4096)
+                val drawn = stills.render(timeline.sourceFrame(0, draft.output(main)), 4096).copy(Bitmap.Config.ARGB_8888, true)
+                val fit = if (content is LayerContent.Text) 1.0 else minOf(640.0 / p.width, 360.0 / p.height)
+                val before = difference(shown, drawn)
+                val (w, h) = (p.width * fit / 2).toFloat() to (p.height * fit / 2).toFloat()
+                Canvas(drawn).drawBitmap(p.render(p.numberAt(0)), null, RectF(320 - w, 180 - h, 320 + w, 180 + h), Paint(Paint.FILTER_BITMAP_FLAG))
+                val after = difference(shown, drawn)
+                assertTrue("$name: $before without it, $after with it", after < 3 && after < before / 3)
+            }
+        }
     }
 
     @Test

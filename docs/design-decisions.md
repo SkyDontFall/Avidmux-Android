@@ -1211,3 +1211,28 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 - **Memory:** 5 minutes at a time are looked at. The last result is kept, as each seek and each try of an export asks again.
 - **Known limits:** the curve never goes below -40 dB, and what `findSpeech` misses is not ducked.
 - **Evidence:** `LayersExportTest.musicGetsQuieterWhileSomeoneSpeaks` (each level within 0.3 dB), `LayersTest.duckingFollowsTheSpeech`.
+
+### 77. The GPU draws layers while playing, and videos of layers give way first
+
+- **Files:** `EditPictures.kt`, `LayerProgram.kt`, `PlayedPicture.kt`, `LayerPicture` in `LayersOnTop.kt` and `compose.cpp`
+- **Decision:** An edit with visible layers plays through `EditPictures`, as one with transitions does (decision 68). `LayerProgram` does the same steps as `Compositor` for each layer: key color, crop, mask, place, opacity, blend. Videos come from decoders of the
+  phone; texts, images and animations come from the engine, so letters look the same. Exports and still pictures are not changed.
+- **Limit:** decision 68 measured two videos in 4K. What counts is how many pixels the decoders make, so now up to four videos are open at once if they have no more pixels together than two in 4K. The next part of the edit counts too.
+- **What gives way,** in this order, each with a note above the picture:
+  1. More videos than that: a layer shows the first picture of its video, which stands still; a transition becomes a cut.
+  2. More than a quarter of 100 pictures late: the main video no longer waits for the videos of layers, which then show fewer pictures.
+- **Measured** with `TwoVideosTest`, 28 December 2026, on the third test phone (Android 16), on battery: masked, turning videos that move over a video, and a moving text.
+
+| Videos at once | Left out | Memory at most |
+|---|---|---|
+| **Two in 1080p, 30 per second (the budget is 2 %)** | **2 of 150 (1.3 %)** | **320 MB** |
+| Three in 1080p | 3 of 150 | 377 MB |
+| Four in 1080p | 7 of 150 | 435 MB |
+| Two in 4K, 25 per second | 12 to 13 of 50, all in the first half second, while the decoders start | 633 MB |
+
+- **Over a frame that stays,** such as a photo, layers move in 30 pictures a second. **Known limit:** when playing stops there, the still picture shows them as at the start of that frame, because the place in an edit is a frame.
+- **Blends:** the GPU can do `Multiply` and `Screen` by itself. `Overlay` first copies what is below.
+- **Sound:** the player gets the layers too, so `Edit.soundTracks` adds their sound as for an export.
+- **Rejected:** small stand-in copies of large videos. They were optional, and two videos in 4K play without them once they have started.
+- **Known limits:** a layer that goes backwards shows its first picture, as in the main video. The key color counts as in BT.709 for all videos. Turned layers have hard edges while playing.
+- **Evidence:** `PlayingEffectsTest.playingShowsLayers` on the phone, against the still picture: 26.5 to 30.4 dB for 12 cases; at least 25 are needed. On the desktop `PlaybackTest.playsLayers`, `PlaybackTest.layersMoveOverAFrameThatStays`, `LayersExportTest.picturesOfLayers`.

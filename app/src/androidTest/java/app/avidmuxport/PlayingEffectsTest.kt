@@ -12,18 +12,34 @@ import android.widget.FrameLayout
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.avidmuxport.engine.Blend
+import app.avidmuxport.engine.Box
 import app.avidmuxport.engine.Crop
+import app.avidmuxport.engine.Easing
 import app.avidmuxport.engine.EditStills
+import app.avidmuxport.engine.EffectFile
 import app.avidmuxport.engine.Effects
 import app.avidmuxport.engine.Fade
 import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.FrameRate
 import app.avidmuxport.engine.ImageFiles
+import app.avidmuxport.engine.KeyColor
+import app.avidmuxport.engine.Layer
+import app.avidmuxport.engine.LayerContent
+import app.avidmuxport.engine.LayerStyle
+import app.avidmuxport.engine.LayerTrack
+import app.avidmuxport.engine.LayersAt
+import app.avidmuxport.engine.Mask
+import app.avidmuxport.engine.MaskShape
 import app.avidmuxport.engine.Motion
+import app.avidmuxport.engine.MovePoint
+import app.avidmuxport.engine.Moving
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.Placing
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.TextFont
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.Transition
 import app.avidmuxport.engine.TransitionKind
@@ -68,7 +84,8 @@ class PlayingEffectsTest {
     }
 
     /** Plays [segments] from [from] for a while, pauses, and compares. Returns what it found, for the message. */
-    private fun compare(name: String, video: VideoSource, segments: List<Segment>, size: PictureSize, from: Int = 0, uriOf: (Footage) -> Uri): String {
+    private fun compare(name: String, video: VideoSource, segments: List<Segment>, size: PictureSize, from: Int = 0, layers: List<Layer> = emptyList(), uriOf: (Footage) -> Uri): String {
+        val tracks = layers.map { LayerTrack(listOf(it)) }
         val timeline = Timeline.of(segments)
         val output = OutputPicture(video, size)
         lateinit var player: EditPlayer
@@ -85,10 +102,10 @@ class PlayingEffectsTest {
                 override fun onEnded() = Unit
                 override fun onUnplayable(source: Footage) { failed += "$name: unplayable" }
                 override fun onSoundProblem(problem: String?) = Unit
-                override fun onOnlyOne() { failed += "$name: only one at once" }
+                override fun onNotShown(what: String) { failed += "$name: no $what" }
             })
             player.player.setVideoTextureView(view)
-            player.show(timeline, video, emptyList(), output)
+            player.show(timeline, video, emptyList(), output, tracks)
             player.playFrom(from)
         }
         Thread.sleep(1500)
@@ -96,15 +113,22 @@ class PlayingEffectsTest {
         Thread.sleep(500)
         var shown: Bitmap? = null
         var frame = 0
+        var position = 0L
         scenario.onActivity {
             shown = view.getBitmap(size.width, size.height)
             frame = player.frame()
+            position = player.player.currentPosition * 1000
             player.release()
         }
         val played = shown!!
         val (best, still) = EditStills().use { stills ->
-            (frame - 2..frame + 2).filter { it in timeline.all }.map { f -> stills.render(timeline.sourceFrame(f, output), 4096).let { psnr(played, it) to it } }.maxBy { it.first }
-        }
+            if (timeline.frameCount == 1 && layers.isNotEmpty()) {
+                // Layers go on over a frame that stays. The picture on the screen may be some steps older than the place where the player stopped.
+                (-6..2).map { step -> position + step * 33_333L }.map { us ->
+                    stills.render(timeline.sourceFrame(0, output, tracks).copy(layers = LayersAt(tracks, us)), 4096).let { psnr(played, it) to it }
+                }
+            } else (frame - 2..frame + 2).filter { it in timeline.all }.map { f -> stills.render(timeline.sourceFrame(f, output, tracks), 4096).let { psnr(played, it) to it } }
+        }.maxBy { it.first }
         // For a person who wants to see why.
         val folder = app.getExternalFilesDir("results")
         for ((suffix, picture) in listOf("played" to played, "still" to still))
@@ -162,13 +186,44 @@ class PlayingEffectsTest {
             fun into(kind: TransitionKind, us: Long = 3_000_000) = Transition(kind, us)
             // Playing for 1.5 s from where the transition begins ends in its middle.
             TransitionKind.entries.map { kind ->
-                compare(kind.label, one, listOf(Segment(one, 0..99, Effects(mirrored = true)), Segment(two, 20..149, transition = into(kind))), PictureSize(640, 360), 25, uris::getValue)
-            } + compare("after a transition", one, listOf(Segment(one, 0..49), Segment(two, 20..149, Effects(fill = Fill.Cut), transition = into(TransitionKind.Crossfade, 500_000))), PictureSize(640, 360), 37, uris::getValue) +
+                compare(kind.label, one, listOf(Segment(one, 0..99, Effects(mirrored = true)), Segment(two, 20..149, transition = into(kind))), PictureSize(640, 360), 25, uriOf = uris::getValue)
+            } + compare("after a transition", one, listOf(Segment(one, 0..49), Segment(two, 20..149, Effects(fill = Fill.Cut), transition = into(TransitionKind.Crossfade, 500_000))), PictureSize(640, 360), 37, uriOf = uris::getValue) +
                 compare("photos", images, listOf(Segment(images, 0..0, motion = Motion(holdUs = 4_000_000)), Segment(images, 1..1, Effects(zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(2.0), 1_000_000, 2_000_000)), Motion(holdUs = 4_000_000), into(TransitionKind.Crossfade))),
-                    PictureSize(640, 480), 1, uris::getValue)
+                    PictureSize(640, 480), 1, uriOf = uris::getValue)
         } } }
         photos.forEach { it.delete() }
         File(app.getExternalFilesDir("results"), "playing_transitions.txt").writeText(results.joinToString("\n", postfix = "\n"))
+        assertTrue(failed.joinToString("; "), failed.isEmpty())
+    }
+
+    /** One layer over a video, with each thing that can be done to it, and each kind of layer. */
+    @Test
+    fun playingShowsLayers() {
+        TextFont.from(app)
+        val names = listOf("h264_bf.mp4", "rot90.mp4", "green.mp4")
+        val results = open(clip(names[0])).use { main -> open(clip(names[1])).use { turned -> open(clip(names[2])).use { green ->
+            val uris = listOf(main, turned, green).zip(names.map { Uri.fromFile(clip(it)) }).toMap<Footage, Uri>()
+            val gif = clip("transparent.gif").inputStream().use { EffectFile.store(it, "transparent.gif") }
+            val long = 6_000_000L
+            fun video(source: VideoSource, effects: Effects = Effects()) = LayerContent.Video(Segment(source, 0..source.index.lastFrame, effects))
+            val stays = Moving(0.6)
+            // What is moving is slow: the picture on the screen may be a frame beside the one that is compared.
+            fun slowly(from: Double, to: Double) = Moving(listOf(MovePoint(0, from, Easing.Both), MovePoint(long, to)))
+            fun one(name: String, content: LayerContent, style: LayerStyle, segment: Segment = Segment(main, 0..main.index.lastFrame)) =
+                compare("layer, $name", main, listOf(segment), PictureSize(640, 360), 0, listOf(Layer(content, 0, style)), uris::getValue)
+            listOf(
+                one("moving and turning", video(green), LayerStyle(Placing(slowly(0.3, 0.7), slowly(0.4, 0.6), stays, slowly(0.0, 60.0), Moving(70.0)))),
+                one("turned by its file, with effects", video(turned, Effects(mirrored = true, turn = 90)), LayerStyle(Placing(scale = stays), Box(0.1, 0.2, 0.7, 0.6))),
+                one("key", video(green), LayerStyle(Placing(scale = stays), key = KeyColor())),
+                one("circle", video(green), LayerStyle(Placing(scale = stays), mask = Mask(MaskShape.Circle, softness = 30))),
+                one("rectangle", video(green), LayerStyle(Placing(turn = Moving(20.0)), mask = Mask(MaskShape.Rectangle, Box(0.2, 0.1, 0.5, 0.6), 0))),
+                one("vignette", video(green), LayerStyle(Placing(scale = stays), mask = Mask(MaskShape.Vignette, softness = 50))),
+                one("GIF", LayerContent.Animation(gif, true, long), LayerStyle(Placing(Moving(0.3), Moving(0.7), Moving(0.5)))),
+                one("text", LayerContent.Text("Layers", long, 150, 0xFFCC00), LayerStyle(Placing(slowly(0.4, 0.6), slowly(0.5, 0.5)))),
+                one("over a frame that stays", video(green), LayerStyle(Placing(slowly(0.4, 0.6), slowly(0.5, 0.5), stays)), Segment(main, 40..40, motion = Motion(holdUs = long))),
+            ) + Blend.entries.drop(1).map { one(it.label, video(green), LayerStyle(Placing(scale = Moving(0.8)), blend = it)) }
+        } } }
+        File(app.getExternalFilesDir("results"), "playing_layers.txt").writeText(results.joinToString("\n", postfix = "\n"))
         assertTrue(failed.joinToString("; "), failed.isEmpty())
     }
 

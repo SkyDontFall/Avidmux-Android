@@ -531,6 +531,37 @@ void lay(AVFrame* f, const Laid& l, const Scale& s, const Curves* curves) {
 
 }  // namespace
 
+LayerPicture::LayerPicture(const LayerPlan& plan, Size output, double scale) : repeats_(plan.repeats) {
+    if (plan.kind == LayerPlan::Kind::Video) throw Error("A video is not a picture.");
+    if (plan.kind == LayerPlan::Kind::Text) still_ = TextLayer::picture(plan.text, output, scale);
+    else if (plan.kind == LayerPlan::Kind::Image) premultiply((still_ = readPicture(plan.file)).get());
+    else animated_ = std::make_unique<Animated>(plan.file);
+    const AVFrame* first = animated_ ? animated_->get(0) : still_.get();
+    size_ = {first->width, first->height};
+}
+
+LayerPicture::~LayerPicture() = default;
+
+int64_t LayerPicture::length() const { return animated_ ? animated_->length() : 0; }
+
+int LayerPicture::numberAt(int64_t time) const { return animated_ ? animated_->numberAt(time, repeats_) : 0; }
+
+FramePtr LayerPicture::get(int n, Size size) {
+    FramePtr f(av_frame_clone(animated_ ? animated_->get(n) : still_.get()));
+    if (!f) throw std::bad_alloc();
+    if (animated_) {
+        check(av_frame_make_writable(f.get()), "Picture");
+        premultiply(f.get());
+    }
+    if (size.width == f->width && size.height == f->height) return f;
+    FramePtr fitted = newFrame();
+    fitted->format = AV_PIX_FMT_RGBA, fitted->width = size.width, fitted->height = size.height;
+    check(av_frame_get_buffer(fitted.get(), 0), "Picture");
+    const SwsPtr sws = openScaler(f.get(), size.width, size.height, AV_PIX_FMT_RGBA, SWS_AREA | SWS_ACCURATE_RND);
+    check(sws_scale(sws.get(), f->data, f->linesize, 0, f->height, fitted->data, fitted->linesize), "Fitting a layer");
+    return fitted;
+}
+
 Compositor::Compositor(const LayerPlans& plans, Size size, const Colors& colors) : plans_(plans), size_(size), colors_(colors) {
     if (size.width < 2 || size.height < 2 || size.width % 2 || size.height % 2) throw Error("Layers need a size of the picture.");
 }

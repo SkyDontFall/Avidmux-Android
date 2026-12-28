@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <unordered_map>
 
@@ -531,6 +532,31 @@ JNI(jlong, openLayers)(JNIEnv* env, jobject, jlongArray sources, jlongArray rang
     });
 }
 JNI(void, closeLayers)(JNIEnv*, jobject, jlong layers) { delete reinterpret_cast<LayersHandle*>(layers); }
+/** The first layer of what LayersOnTop in Kotlin writes, for playing. */
+JNI(jlong, openLayerPicture)(JNIEnv* env, jobject, jstring text, jint width, jint height, jdouble scale) {
+    return guard(env, [&] {
+        return reinterpret_cast<jlong>(new LayerPicture(LayerPlans::parse(textOf(env, text), {}).layers.at(0), {width, height}, scale));
+    });
+}
+JNI(void, closeLayerPicture)(JNIEnv*, jobject, jlong picture) { delete reinterpret_cast<LayerPicture*>(picture); }
+/** Width, height, and how long an animation is. */
+JNI(jlongArray, layerPictureFacts)(JNIEnv* env, jobject, jlong picture) {
+    const auto* p = reinterpret_cast<LayerPicture*>(picture);
+    return toLongs(env, {p->size().width, p->size().height, p->length()});
+}
+JNI(jint, layerPictureAt)(JNIEnv*, jobject, jlong picture, jlong time) { return reinterpret_cast<LayerPicture*>(picture)->numberAt(time); }
+JNI(void, drawLayerPicture)(JNIEnv* env, jobject, jlong picture, jint n, jobject bitmap) {
+    guard(env, [&] {
+        AndroidBitmapInfo info;
+        if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) throw Error("The picture of a layer could not be written.");
+        const FramePtr f = reinterpret_cast<LayerPicture*>(picture)->get(n, {int(info.width), int(info.height)});
+        void* pixels;
+        if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) throw Error("The picture of a layer could not be written.");
+        for (uint32_t y = 0; y < info.height; y++)
+            memcpy(static_cast<uint8_t*>(pixels) + size_t(y) * info.stride, f->data[0] + int64_t(y) * f->linesize[0], size_t(info.width) * 4);
+        AndroidBitmap_unlockPixels(env, bitmap);
+    });
+}
 JNI(jstring, lutProblem)(JNIEnv* env, jobject, jstring path) {
     return guard(env, [&] {
         std::string problem;

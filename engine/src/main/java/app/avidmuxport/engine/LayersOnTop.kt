@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport.engine
 
+import android.graphics.Bitmap
+import kotlin.math.roundToInt
+
 /** The layers of these [tracks], the lowest first, at this time of the edit. */
 data class LayersAt(val tracks: List<LayerTrack>, val timeUs: Long)
 
@@ -16,7 +19,7 @@ data class LayersOver(val tracks: List<LayerTrack>, val timeline: Timeline, val 
 }
 
 /** Those that are seen, the lowest first. */
-internal val List<LayerTrack>.seen: List<Layer> get() = filter { !it.hidden }.flatMap { it.layers }
+val List<LayerTrack>.seen: List<Layer> get() = filter { !it.hidden }.flatMap { it.layers }
 
 /** What is seen at this time, or null if that is nothing. */
 internal fun List<LayerTrack>.at(timeUs: Long): LayersAt? = LayersAt(this, timeUs).takeIf { seen.any { timeUs >= it.startUs && timeUs < it.endUs } }
@@ -68,6 +71,34 @@ private fun List<Layer>.toNative(): String = buildList {
 }.joinToString("\n")
 
 private fun Box.toNative() = "$left $top $width $height"
+
+/**
+ * What a layer without a video shows, as pictures for playing and for screens. Text is made [scale] times as large as in an [output] of this size.
+ * Use from one thread at a time.
+ */
+class LayerPicture(content: LayerContent, output: PictureSize, private val scale: Double = 1.0) : AutoCloseable {
+    private var handle = Native.openLayerPicture(listOf(Layer(content)).toNative(), output.width, output.height, scale)
+    private val facts = Native.layerPictureFacts(handle)
+
+    /** In pixels of the pictures that this makes: those of the file, or of the text at its scale. */
+    val width = facts[0].toInt()
+    val height = facts[1].toInt()
+    /** Once through all pictures of an animation, in microseconds. 0 for anything else. */
+    val lengthUs: Long get() = facts[2]
+
+    /** Which picture is seen at this time after the start of the layer. */
+    fun numberAt(timeUs: Long): Int = Native.layerPictureAt(handle, timeUs)
+
+    /** With transparency, [zoom] times as large. */
+    fun render(number: Int, zoom: Double = 1.0): Bitmap =
+        Bitmap.createBitmap((width * zoom).roundToInt().coerceAtLeast(1), (height * zoom).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            .also { Native.drawLayerPicture(handle, number, it) }
+
+    override fun close() {
+        if (handle != 0L) Native.closeLayerPicture(handle)
+        handle = 0
+    }
+}
 
 // Sound
 

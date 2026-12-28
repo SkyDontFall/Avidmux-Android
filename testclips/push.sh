@@ -14,4 +14,4 @@ DIR=/sdcard/Android/data/app.reelseam.check/files/clips
 "${ADB:-adb}" shell mkdir -p "$DIR"
 "${ADB:-adb}" push --sync "$OUT/h264_bf.mp4" "$OUT/insert.mp4" "$OUT/noaudio.mp4" "$OUT/size_3840x2160.mp4" \
     "$OUT/mpeg2_closed.mkv" "$OUT/xvid.avi" "$OUT/hdr10.mkv" "$OUT/sounds/surround.mkv" "$OUT/sounds/beep.mp3" "$OUT/size_hlg_1920x1080.mp4" \
-    "$OUT/encoders/moving.mp4" "$DIR/" | tail -1
+    "$OUT/encoders/moving.mp4" "$OUT/rot90.mp4" "$OUT/golden/green.mp4" "$OUT/golden/transparent.gif" "$DIR/" | tail -1

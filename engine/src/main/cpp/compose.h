@@ -60,6 +60,30 @@ struct LayerPlans {
     static LayerPlans parse(const std::string& text, std::vector<Segment> videos);
 };
 
+class Animated;
+
+/** What a layer without a video shows, as pictures for playing, where the GPU does all the rest. Not thread-safe, but numberAt() never has to wait. */
+class LayerPicture {
+public:
+    /** Text is as large as in an output of this size that is made larger by scale. */
+    LayerPicture(const LayerPlan& plan, Size output, double scale);
+    ~LayerPicture();
+
+    Size size() const { return size_; }
+    /** How long all pictures of an animation take, in microseconds, or 0. */
+    int64_t length() const;
+    /** Which picture is seen at this time after the start of the layer. */
+    int numberAt(int64_t time) const;
+    /** RGBA whose colors are multiplied with alpha, in this size. */
+    FramePtr get(int n, Size size);
+
+private:
+    const bool repeats_;
+    std::unique_ptr<Animated> animated_;
+    FramePtr still_;
+    Size size_;
+};
+
 /** Layers over an export, with the time in the edit of each frame that eachSeen() hands out, in microseconds. */
 struct Overlay {
     std::shared_ptr<const LayerPlans> plans;  // null if there are none

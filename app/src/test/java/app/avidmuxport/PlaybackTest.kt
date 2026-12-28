@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.avidmuxport
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,6 +26,18 @@ import app.avidmuxport.engine.Draft
 import app.avidmuxport.engine.Footage
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Timeline
+import app.avidmuxport.engine.EffectFile
+import app.avidmuxport.engine.Layer
+import app.avidmuxport.engine.LayerContent
+import app.avidmuxport.engine.LayerStyle
+import app.avidmuxport.engine.LayerTrack
+import app.avidmuxport.engine.Motion
+import app.avidmuxport.engine.Moving
+import app.avidmuxport.engine.OutputPicture
+import app.avidmuxport.engine.PictureSize
+import app.avidmuxport.engine.Placing
+import app.avidmuxport.engine.VideoSource
+import app.avidmuxport.engine.seen
 import app.avidmuxport.engine.Transition
 import app.avidmuxport.engine.TransitionKind
 import java.time.Duration
@@ -40,6 +56,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowNativeSurface
 import org.robolectric.shadows.ShadowSurfaceTexture
 
 /** The real player with stand-ins for the phone's decoders: they take their time, but produce no picture. */
@@ -255,7 +272,7 @@ class PlaybackTest {
             override fun onEnded() { ended = true }
             override fun onUnplayable(source: Footage) { problems += "unplayable" }
             override fun onSoundProblem(problem: String?) { problem?.let { problems += it } }
-            override fun onOnlyOne() { problems += "only one" }
+            override fun onNotShown(what: String) { problems += "no $what" }
         })
         try {
             player.player.setVideoSurface(Surface(SurfaceTexture(1)))
@@ -285,6 +302,90 @@ class PlaybackTest {
             player.release()
         }
     }
+
+    private fun stored(clip: String) =
+        ApplicationProvider.getApplicationContext<App>().contentResolver.openInputStream(host.clip(clip))!!.use { EffectFile.store(it, clip.substringAfterLast('/')) }
+
+    /** One layer of each kind, over all of an edit of this length. */
+    private fun layersOf(video: Footage, lengthUs: Long) = listOf(
+        LayerContent.Video(Segment(video, 0..24)), LayerContent.Animation(stored("golden/transparent.gif"), true, lengthUs),
+        LayerContent.Image(stored("images/png/img_001.png"), lengthUs), LayerContent.Text("Layers", lengthUs),
+    ).map { LayerTrack(listOf(Layer(it, 0, LayerStyle(Placing(scale = Moving(0.4)))))) }
+
+    @Config(shadows = [HostSurfaceTexture::class, HostSurface::class])
+    @Test
+    fun playsLayers() {
+        // The main video has no sound, so all that is heard is that of a layer.
+        open("noaudio.mp4", "insert.mp4")
+        val (one, two) = draft.timeline.segments.map { it.source }
+        val problems = mutableListOf<String>()
+        var ended = false
+        val player = EditPlayer(ApplicationProvider.getApplicationContext(), object : EditPlayer.Listener {
+            override fun uriOf(source: Footage) = state.videos.getValue(source).uri
+            override fun onEnded() { ended = true }
+            override fun onUnplayable(source: Footage) { problems += "unplayable" }
+            override fun onSoundProblem(problem: String?) { problem?.let { problems += it } }
+            override fun onNotShown(what: String) { problems += "no $what" }
+        })
+        try {
+            player.player.setVideoSurface(Surface(SurfaceTexture(1)))
+            val timeline = Timeline.of(listOf(Segment(one, 0..24)))
+            val layers = layersOf(two, timeline.durationUs)
+            for (hidden in listOf(false, true)) {
+                ended = false
+                val seen = if (hidden) layers.map { it.copy(hidden = true) } else layers
+                player.show(timeline, state.main!!.source, emptyList(), Draft(timeline, layers = seen).output(one), seen)
+                player.playFrom(0)
+                waitFor("sound") { player.player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) || problems.isNotEmpty() }
+                waitFor("end") { ended || problems.isNotEmpty() }
+                assertEquals(emptyList<String>(), problems)
+                assertEquals(timeline.lastFrame, player.frame())
+            }
+        } finally {
+            player.release()
+        }
+    }
+
+    /** As fast as they come, so that nothing is ever late. */
+    @Config(shadows = [HostSurfaceTexture::class, HostSurface::class])
+    @Test
+    fun layersMoveOverAFrameThatStays() {
+        open("h264_bf.mp4", "insert.mp4")
+        val (one, two) = draft.timeline.segments.map { it.source }
+        val usual = Timeline.of(listOf(Segment(one, 0..9), Segment(one, 10..10, motion = Motion(holdUs = 1_000_000)), Segment(one, 11..20)))
+        val problems = mutableListOf<String>()
+        fun shown(layers: List<Layer>, timeline: Timeline = usual, lateUs: Long = 0): Int {
+            val pictures = object : EditPictures(ApplicationProvider.getApplicationContext(), object : Listener {
+                override fun onUnplayable(source: Footage) { problems += "unplayable" }
+                override fun onNotShown(what: String) { problems += what }
+            }) {
+                override fun nowUs(next: Long) = next + lateUs
+            }
+            try {
+                pictures.show(EditPictures.Scene(timeline, Draft(timeline).output(one) ?: OutputPicture(one as VideoSource, PictureSize(640, 360)), state.videos.mapValues { it.value.uri }, layers))
+                pictures.drawOn(Surface(SurfaceTexture(1)))
+                pictures.setClock(0, 0, true)
+                waitFor("end") { pictures.hasEnded }
+                assertEquals(lateUs > 0, pictures.leftOut > 0)
+                return pictures.shown
+            } finally {
+                pictures.release()
+            }
+        }
+        assertEquals("without layers", 21, shown(emptyList()))
+        // 30 pictures for the second that stays, instead of one.
+        assertEquals("with layers", 50, shown(layersOf(two, usual.durationUs).seen))
+        assertEquals("a layer that is over before it", 21, shown(listOf(Layer(LayerContent.Text("Text", 300_000)))))
+        assertEquals(emptyList<String>(), problems)
+        // More than the phone may have to play at once: the others stand still, and the app says so.
+        shown(List(EditPictures.AT_ONCE) { Layer(LayerContent.Video(Segment(two, 0..24))) })
+        assertEquals(setOf(EditPictures.ALL_MOVING), problems.toSet())
+        // Always 50 ms late, so at least every second picture is left out. Then the videos of layers need not keep up, but it goes on to the end.
+        problems.clear()
+        val whole = Segment(one, 0..one.index.lastFrame)
+        shown(listOf(Layer(LayerContent.Video(whole))), Timeline.of(listOf(whole, whole)), 50_000)
+        assertEquals(listOf(EditPictures.EACH_PICTURE), problems)
+    }
 }
 
 /** Without a GPU, nobody says that a picture has arrived in the texture. So all of them have. */
@@ -293,4 +394,15 @@ class HostSurfaceTexture : ShadowSurfaceTexture() {
     @Implementation
     protected fun setOnFrameAvailableListener(listener: SurfaceTexture.OnFrameAvailableListener, @Suppress("unused") handler: Handler?) =
         repeat(10_000) { listener.onFrameAvailable(null) }
+}
+
+/** Without a GPU, a surface has no memory to draw to. It extends the native one, as threads release surfaces when the next test may run already. */
+@Implements(Surface::class)
+class HostSurface : ShadowNativeSurface() {
+    @Implementation
+    @Suppress("unused")
+    fun lockCanvas(inOutDirty: Rect?): Canvas = Canvas(Bitmap.createBitmap(4096, 4096, Bitmap.Config.ALPHA_8))
+
+    @Implementation
+    override fun unlockCanvasAndPost(canvas: Canvas) = Unit
 }

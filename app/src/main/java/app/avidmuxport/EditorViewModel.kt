@@ -59,6 +59,7 @@ import app.avidmuxport.engine.examineShake
 import app.avidmuxport.engine.follow
 import app.avidmuxport.engine.findScenes
 import app.avidmuxport.engine.Scenes
+import app.avidmuxport.engine.seen
 import app.avidmuxport.engine.videos
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
@@ -124,8 +125,8 @@ data class EditorState(
     val unplayable: Set<Footage> = emptySet(),
     /** Why playing is silent although the edit has sound, or null. */
     val soundProblem: String? = null,
-    /** The phone cannot play two of these videos at once. */
-    val onlyOne: Boolean = false,
+    /** What the phone was not able to play of this edit, as [EditPictures] calls it. */
+    val notPlayed: Set<String> = emptySet(),
     /** Something that did not work, or that the user has to know. */
     val message: String? = null,
     /** Something that worked and needs no answer. */
@@ -167,7 +168,12 @@ data class EditorState(
     val output: OutputPicture? get() = draft?.output(main!!.source)
     /** What playing does not show of the effects, or null. The still picture shows all of them. */
     val playingNote: String?
-        get() = output?.let { PlayingEffects.notShown(draft!!.timeline.segments, it) + listOfNotNull("transitions".takeIf { onlyOne }, "all brightness of HDR video".takeIf { _ -> it.isHdr && draft!!.timeline.transitionCount > 0 }) }?.takeIf { it.isNotEmpty() }
+        get() = output?.let { o ->
+            draft!!.run {
+                PlayingEffects.notShown(timeline.segments + layers.filter { !it.hidden }.videos, o) + notPlayed +
+                    listOfNotNull("all brightness of HDR video".takeIf { o.isHdr && (timeline.transitionCount > 0 || layers.seen.isNotEmpty()) })
+            }
+        }?.takeIf { it.isNotEmpty() }
             ?.let { "Playing does not show ${listOfNames(it, "and")}. The still picture does." }
 
     /** Those for a file of this kind. A JPEG cannot hold HDR. */
@@ -249,10 +255,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (problem != null) log.add("Playing without sound: $problem")
             _state.update { it.copy(soundProblem = problem) }
         }
-        override fun onOnlyOne() {
-            if (state.value.onlyOne) return
-            log.add("This phone cannot play two of these videos at once")
-            _state.update { it.copy(onlyOne = true) }
+        override fun onNotShown(what: String) {
+            if (what in state.value.notPlayed) return
+            log.add("This phone cannot play $what")
+            _state.update { it.copy(notPlayed = it.notPlayed + what) }
         }
     })
     val player: Player get() = editPlayer.player
@@ -629,15 +635,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val now = history.present
         // A change shows its result.
         if (now.timeline != before?.timeline) _state.update { it.copy(showsBefore = false) }
-        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || state.value.heardTracks != heard) playNew()
-        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.frame != before.frame || pictureIsOld) {
+        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.layers != before.layers || state.value.heardTracks != heard) playNew()
+        if (now.timeline != before?.timeline || now.canvas != before.canvas || now.sdr != before.sdr || now.layers != before.layers || now.frame != before.frame || pictureIsOld) {
             pictureIsOld = false
             wantedFrame.trySend(state.value.wantedPicture!!)
         }
     }
 
     /** Hands the edit to the player as it is now. */
-    private fun playNew() = _state.updateAndGet { it.copy(onlyOne = false) }.run { editPlayer.show(draft!!.timeline, main!!.source, heardTracks, output) }
+    private fun playNew() = _state.updateAndGet { it.copy(notPlayed = emptySet()) }.run { editPlayer.show(draft!!.timeline, main!!.source, soundTracks, output, draft!!.layers, heardTrack) }
 
     /** Changes the timeline, the sound or the named markers. [operation] returns null if it is not possible. */
     private fun edit(saysLost: Boolean = true, operation: (Draft) -> Draft?): Boolean {

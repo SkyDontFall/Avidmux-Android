@@ -54,6 +54,13 @@ internal object Native {
     /** Layers over an edit, from what [NativeLayers] writes. The segments are those of their videos. */
     external fun openLayers(sources: LongArray, ranges: LongArray, effects: Array<String>, text: String): Long
     external fun closeLayers(layers: Long)
+    /** For [LayerPicture]. [text] is what [NativeLayers] writes for one layer without a video. */
+    external fun openLayerPicture(text: String, width: Int, height: Int, scale: Double): Long
+    external fun closeLayerPicture(picture: Long)
+    /** Width, height, and how long an animation is, or 0. */
+    external fun layerPictureFacts(picture: Long): LongArray
+    external fun layerPictureAt(picture: Long, timeUs: Long): Int
+    external fun drawLayerPicture(picture: Long, number: Int, bitmap: Bitmap)
 
     external fun joinProblem(first: Long, other: Long): String
     external fun needsSetsInStream(first: Long, other: Long): Boolean

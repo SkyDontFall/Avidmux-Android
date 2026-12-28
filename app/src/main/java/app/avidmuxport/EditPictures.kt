@@ -20,13 +20,18 @@ import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import app.avidmuxport.engine.Fill
 import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.Layer
+import app.avidmuxport.engine.LayerContent
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Timeline
 import java.io.IOException
+import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.min
 
 /**
  * Draws the frames of an edit with the GPU, each when it is due, also where two videos are seen at once. Frames that would be late are left out.
@@ -38,12 +43,12 @@ open class EditPictures(private val context: Context, private val listener: List
     interface Listener {
         /** This cannot be played at all. */
         fun onUnplayable(source: Footage)
-        /** Two videos at once are too much for the phone, so a cut takes the place of a transition. */
-        fun onOnlyOne()
+        /** The phone cannot do this, one of the texts below, in time or at all. The rest goes on. */
+        fun onNotShown(what: String)
     }
 
-    /** What to play. [uris] has all videos, but no single pictures. */
-    class Scene(val timeline: Timeline, val output: OutputPicture, val uris: Map<Footage, Uri>)
+    /** What to play, with these [layers] over it, the lowest first. [uris] has all videos, but no single pictures. */
+    class Scene(val timeline: Timeline, val output: OutputPicture, val uris: Map<Footage, Uri>, val layers: List<Layer> = emptyList())
 
     private class Clock(val us: Long, val atUs: Long, val runs: Boolean)
 
@@ -60,13 +65,25 @@ open class EditPictures(private val context: Context, private val listener: List
     private val open = sortedMapOf<Int, PlayedPicture>()
     /** Segments whose video could not be opened beside another one. */
     private val tooMany = mutableSetOf<Int>()
+    /** The pictures of the layers that are seen now or soon, by their number in the scene. */
+    private val over = sortedMapOf<Int, PlayedPicture>()
+    /** Layers whose video stands still, as the phone cannot play it too, and those that cannot be shown at all. */
+    private val standing = mutableSetOf<Int>()
+    private val broken = mutableSetOf<Int>()
+    /** Whether the videos of layers may be behind, so that the rest is in time. */
+    private var relaxed = false
+    /** Frames that were due and left out since this was decided last. */
+    private var due = 0
+    private var late = 0
     private var next = 0
+    /** The time of the edit that the next picture shows: the start of its frame, or later while layers move over a frame that stays. */
+    private var nextUs = 0L
     private var isDrawn = false
     private var isFirst = true
     private val display by lazy { GlUtil.getDefaultEglDisplay() }
     private val gl by lazy { GlUtil.createEglContext(display).also { GlUtil.createFocusedPlaceholderEglSurface(it, display) } }
     private val program by lazy { GlProgram(VERTICES, FRAGMENTS) }
-    private val corners by lazy { GlUtil.createBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)) }
+    private val layerProgram by lazy { LayerProgram() }
 
     /** Whether the frame at the place that was asked for is on the screen, or nothing can be. */
     @Volatile var isReady = false
@@ -82,7 +99,22 @@ open class EditPictures(private val context: Context, private val listener: List
     /** Where the edit is now. A measurement can make this as fast as frames come: [next] is due next. */
     protected open fun nowUs(next: Long): Long = clock.run { if (runs) us + SystemClock.elapsedRealtimeNanos() / 1000 - atUs else us }
 
-    fun show(scene: Scene?) { handler.post { closeAll(); tooMany.clear(); this.scene = scene; next = 0; isFirst = true; isDrawn = false } }
+    fun show(scene: Scene?) { handler.post { closeAll(); tooMany.clear(); standing.clear(); broken.clear(); relaxed = false; this.scene = scene; goTo(0); isFirst = true; isDrawn = false } }
+
+    /** The next picture is the one of this time. */
+    private fun goTo(us: Long) {
+        val scene = scene ?: return
+        // The player counts whole milliseconds.
+        next = scene.timeline.frameAt(us + 999)
+        nextUs = scene.timeline.startUs(next).let { if (scene.movesOver(next, it)) maxOf(it, us) else it }
+        due = 0
+        late = 0
+    }
+
+    private fun Scene.endUs(frame: Int) = if (frame == timeline.lastFrame) timeline.durationUs else timeline.startUs(frame + 1)
+
+    /** Whether layers need more pictures than one while this frame stays from this time on. */
+    private fun Scene.movesOver(frame: Int, us: Long) = endUs(frame).let { end -> end - us > STEP_US * 3 / 2 && layers.any { it.startUs < end && it.endUs > us } }
 
     /** Waits until the old surface is free. */
     fun drawOn(surface: Surface?) {
@@ -94,7 +126,7 @@ open class EditPictures(private val context: Context, private val listener: List
             hasEnded = false
             isDrawn = false
             // The edit may have gone on without pictures.
-            scene?.timeline?.let { if (surface != null) next = maxOf(next, it.frameAt(nowUs(it.startUs(next)))) }
+            if (surface != null && scene != null) nowUs(nextUs).let { if (it > nextUs) goTo(it) }
             done.countDown()
             step()
         }
@@ -106,9 +138,11 @@ open class EditPictures(private val context: Context, private val listener: List
         isReady = false
         hasEnded = false
         handler.post {
-            val timeline = scene?.timeline ?: return@post
-            // The player counts whole milliseconds.
-            next = timeline.frameAt(us + 999)
+            if (scene == null) return@post
+            goTo(us)
+            // Perhaps there is room for them now.
+            standing.forEach { over.remove(it)?.let(::close) }
+            standing.clear()
             isDrawn = false
             isFirst = true
             step()
@@ -139,8 +173,9 @@ open class EditPictures(private val context: Context, private val listener: List
     }
 
     private fun closeAll() {
-        open.values.forEach(::close)
+        (open.values + over.values).forEach(::close)
         open.clear()
+        over.clear()
     }
     private fun close(picture: PlayedPicture) = picture.close { handler.post(it) }
 
@@ -157,10 +192,11 @@ open class EditPictures(private val context: Context, private val listener: List
             if (window == null) window = windowOn(surface!!)
             if (!isDrawn) {
                 draw(scene, next)
+                drawLayers(scene)
                 isDrawn = true
             }
             if (!isFirst) {
-                val wait = t.startUs(next) - nowUs(t.startUs(next))
+                val wait = nextUs - nowUs(nextUs)
                 // It starts again with the clock.
                 if (wait > 0 && !clock.runs) return
                 if (wait > 1000) {
@@ -184,17 +220,39 @@ open class EditPictures(private val context: Context, private val listener: List
         isReady = true
         isFirst = false
         isDrawn = false
-        if (next == t.lastFrame) {
+        val moves = scene.movesOver(next, nextUs)
+        if (next == t.lastFrame && !moves) {
             hasEnded = true
             return
         }
-        val after = maxOf(next + 1, t.frameAt(nowUs(t.startUs(next + 1))))
-        leftOut += after - next - 1
+        val following = if (moves) nextUs + STEP_US else t.startUs(next + 1)
+        val now = nowUs(following).coerceIn(following, t.durationUs - 1)
+        val after = t.frameAt(now)
+        val out = maxOf(0, after - next - 1)
+        leftOut += out
         next = after
+        nextUs = t.startUs(after).let { if (scene.movesOver(after, it)) maxOf(it, now) else it }
+        relaxIfLate(out)
         // The decoders can work on it while this one is seen.
-        needs(scene, next).forEach { (segment, frame) -> open[segment]?.ask(frame) }
+        needs(scene, next).forEach { (segment, frame) -> open[segment]?.ask(frame.toLong()) }
+        if (!relaxed) over.forEach { (i, picture) -> if (scene.layers[i].isSeen(nextUs)) picture.ask(scene.frameOf(i, nextUs)) }
         prepare(scene, t.segmentAt(next) + 1)
+        prepareLayers(scene)
         handler.post(again)
+    }
+
+    /** One picture came, after so many that were [out]. If that happens too often, the videos of layers show fewer pictures, as the main video matters most. */
+    private fun relaxIfLate(out: Int) {
+        due += out + 1
+        late += out
+        // Two decoders for 4K take about 13 pictures to start, which is not a reason.
+        if (due < 100) return
+        if (!relaxed && late * 4 > due && over.values.any { it is PlayedVideo }) {
+            relaxed = true
+            listener.onNotShown(EACH_PICTURE)
+        }
+        due = 0
+        late = 0
     }
 
     /** The sound goes on without them, up to the end. */
@@ -230,7 +288,92 @@ open class EditPictures(private val context: Context, private val listener: List
         val t = scene.timeline
         if (segment > t.segments.lastIndex || segment in open || segment in tooMany || t.startUsOf(segment) - t.startUs(next) > SOON_US) return
         open.keys.filter { it < t.segmentAt(next) }.forEach { close(open.remove(it)!!) }
-        if (open.size < AT_ONCE) pictureOf(scene, segment).ask(t.segments[segment].run { played(shownAt(0)) })
+        if (hasRoom(t.segments[segment].source)) pictureOf(scene, segment).ask(t.segments[segment].run { played(shownAt(0)) }.toLong())
+    }
+
+    /** Whether this can be open beside what is open already. */
+    private fun hasRoom(source: Footage): Boolean {
+        val videos = (open.values + over.values).filterIsInstance<PlayedVideo>()
+        return source.info.isImages || videos.size < AT_ONCE && videos.sumOf { it.pixels } + source.info.area <= MOST_PIXELS
+    }
+
+    // Layers
+
+    private fun Layer.isSeen(us: Long) = us >= startUs && us < endUs
+
+    /** What the picture of a layer has to show at this time of the edit: a frame of its video, or for others a time. */
+    private fun Scene.frameOf(layer: Int, us: Long): Long = layers[layer].run {
+        when (val c = content) {
+            is LayerContent.Video -> c.segment.run { if (layer in standing) shownAt(0) else played(shownAt(indexAt(us - startUs + 1000))) }.toLong()
+            is LayerContent.Animation -> us - startUs
+            else -> 0
+        }
+    }
+
+    private fun layerPicture(scene: Scene, layer: Int) = over.getOrPut(layer) {
+        val source = (scene.layers[layer].content as? LayerContent.Video)?.segment?.source ?: return@getOrPut PlayedLayer(scene.layers[layer], scene.output.size, arrivals)
+        if (layer !in standing && !hasRoom(source)) stand(layer)
+        if (source.info.isImages || layer in standing) PlayedImage(source, arrivals) else PlayedVideo(context, source, scene.uris.getValue(source), decoders, arrivals)
+    }
+
+    private fun stand(layer: Int) {
+        standing += layer
+        listener.onNotShown(ALL_MOVING)
+    }
+
+    /** Opens the layers that come soon, and closes those that are over. */
+    private fun prepareLayers(scene: Scene) {
+        over.keys.filter { scene.layers[it].run { nextUs >= endUs || startUs > nextUs + SOON_US } }.forEach { close(over.remove(it)!!) }
+        scene.layers.forEachIndexed { i, layer ->
+            if (i in over || i in broken || layer.startUs <= nextUs || layer.startUs > nextUs + SOON_US) return@forEachIndexed
+            val video = (layer.content as? LayerContent.Video)?.segment?.source
+            // One that has no room yet may have it when it is seen.
+            if (video == null || hasRoom(video)) layerPicture(scene, i).ask(scene.frameOf(i, layer.startUs))
+        }
+    }
+
+    private fun drawLayers(scene: Scene) {
+        if (scene.layers.isEmpty()) return
+        prepareLayers(scene)
+        val seen = scene.layers.indices.filter { i -> i !in broken && scene.layers[i].run { isSeen(nextUs) && style.placing.opacity.at(nextUs - startUs) > 0 } }
+        // All decoders work at the same time.
+        if (!relaxed) seen.forEach { layerPicture(scene, it).ask(scene.frameOf(it, nextUs)) }
+        for (i in seen) {
+            val picture = taken(scene, i) ?: continue
+            val layer = scene.layers[i]
+            val (w, h) = sizeOf(EGL14.EGL_WIDTH) to sizeOf(EGL14.EGL_HEIGHT)
+            val time = nextUs - layer.startUs
+            if (picture is PlayedLayer) {
+                layerProgram.draw(picture, layer, time, picture.width, picture.height, scene.output.size, w, h)
+                continue
+            }
+            val s = (layer.content as LayerContent.Video).segment.run { copy(effects = effects.copy(fill = Fill.Stretch)) }
+            val own = s.effects.sizeOf(s.source.info)
+            val fit = layer.style.crop.run { min(scene.output.size.width / (own.width * width), scene.output.size.height / (own.height * height)) }
+            val place = placeOf(s, s.source.index.startUs(scene.frameOf(i, nextUs).toInt()), own)
+            layerProgram.draw(picture, layer, time, own.width * fit, own.height * fit, scene.output.size, w, h, place.visible.backwards(), place.colors)
+        }
+        GlUtil.checkGlError()
+    }
+
+    /** With its picture for now. If its video cannot be played, a still picture takes its place. Null if there is none either. */
+    private fun taken(scene: Scene, layer: Int): PlayedPicture? {
+        while (true) {
+            val picture = layerPicture(scene, layer)
+            try {
+                scene.frameOf(layer, nextUs).let { if (relaxed && picture is PlayedVideo) picture.follow(it) else picture.take(it) }
+                return picture
+            } catch (e: IOException) {
+                Log.w("EditPictures", e)
+                close(over.remove(layer)!!)
+                if (picture !is PlayedVideo) {
+                    broken += layer
+                    listener.onNotShown(SOME_LAYERS)
+                    return null
+                }
+                stand(layer)
+            }
+        }
     }
 
     private fun pictureOf(scene: Scene, segment: Int) = open.getOrPut(segment) {
@@ -244,28 +387,39 @@ open class EditPictures(private val context: Context, private val listener: List
         val t = scene.timeline
         val needs = needs(scene, frame)
         open.keys.filter { n -> n < needs.first().first || n > needs.first().first + 1 }.forEach { close(open.remove(it)!!) }
+        needs.getOrNull(1)?.first?.let { n ->
+            if (n in open || n in tooMany || needs.first().first in open && hasRoom(t.segments[n].source)) return@let
+            // The first one needs its place too.
+            pictureOf(scene, needs.first().first)
+            if (!hasRoom(t.segments[n].source)) {
+                tooMany += n
+                listener.onNotShown(TRANSITIONS)
+            }
+        }
         val second = needs.getOrNull(1)?.takeIf { it.first !in tooMany }?.let { (segment, at) ->
-            pictureOf(scene, segment).also { it.ask(at) }
+            pictureOf(scene, segment).also { it.ask(at.toLong()) }
         }
         val (segment, at) = needs.first()
         val first = try {
-            pictureOf(scene, segment).also { it.take(at) }
+            pictureOf(scene, segment).also { it.take(at.toLong()) }
         } catch (e: IOException) {
             // Perhaps only because another one is open. Then it can work alone.
-            val alone = open.size == 1
+            val others = open.size > 1
+            val playing = over.filterValues { it is PlayedVideo }.keys.toList()
             closeAll()
-            if (alone) throw Unplayable(t.segments[segment].source, e)
-            listener.onOnlyOne()
+            if (!others && playing.isEmpty()) throw Unplayable(t.segments[segment].source, e)
+            if (others) listener.onNotShown(TRANSITIONS)
             tooMany += segment + 1
+            playing.forEach(::stand)
             return draw(scene, frame)
         }
         var mix = t.sourceFrame(frame).mix
         try {
-            second?.take(needs[1].second)
+            second?.take(needs[1].second.toLong())
         } catch (_: IOException) {
             close(open.remove(needs[1].first)!!)
             tooMany += needs[1].first
-            listener.onOnlyOne()
+            listener.onNotShown(TRANSITIONS)
             mix = null
         }
         if (second == null) mix = null
@@ -287,7 +441,7 @@ open class EditPictures(private val context: Context, private val listener: List
         if (mix != null) use("Second", second!!, segment + 1, mix.other.frame, 1) else use("Second", first, segment, t.sourceFrame(frame).frame, 1)
         GLES20.glUniform1i(program.getUniformLocation("uKind"), mix?.transition?.kind?.ordinal ?: 0)
         GLES20.glUniform1f(program.getUniformLocation("uShare"), mix?.share?.toFloat() ?: 0f)
-        GLES20.glVertexAttribPointer(program.getAttributeArrayLocationAndEnable("aPlace"), 2, GLES20.GL_FLOAT, false, 0, corners)
+        GLES20.glVertexAttribPointer(program.getAttributeArrayLocationAndEnable("aPlace"), 2, GLES20.GL_FLOAT, false, 0, CORNERS)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GlUtil.checkGlError()
     }
@@ -302,8 +456,20 @@ open class EditPictures(private val context: Context, private val listener: List
     }
 
     companion object {
-        /** How many videos are decoded at the same time. */
-        const val AT_ONCE = 2
+        /** How many videos are decoded at the same time, and how many pixels their pictures may have together: those of two in 4K (decision 68). */
+        const val AT_ONCE = 4
+        const val MOST_PIXELS = 2L * 4096 * 2160
+        /** So long a picture stays while layers move over a frame that takes longer. */
+        private const val STEP_US = 33_333L
+
+        // What playing leaves out, as the user calls it.
+        const val TRANSITIONS = "transitions"
+        const val ALL_MOVING = "movement in all videos of layers"
+        const val EACH_PICTURE = "each picture of the videos in layers"
+        const val SOME_LAYERS = "some layers"
+
+        val CORNERS: FloatBuffer by lazy { GlUtil.createBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)) }
+
         /** So long before it is seen, a video is opened. */
         private const val SOON_US = 1_500_000L
 

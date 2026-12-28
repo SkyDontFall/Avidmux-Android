@@ -17,16 +17,28 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import app.avidmuxport.engine.Blend
 import app.avidmuxport.engine.Container
 import app.avidmuxport.engine.Draft
+import app.avidmuxport.engine.Easing
 import app.avidmuxport.engine.Edit
 import app.avidmuxport.engine.EditStills
 import app.avidmuxport.engine.Effort
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.Exporter
 import app.avidmuxport.engine.Footage
+import app.avidmuxport.engine.Layer
+import app.avidmuxport.engine.LayerContent
+import app.avidmuxport.engine.LayerStyle
+import app.avidmuxport.engine.LayerTrack
+import app.avidmuxport.engine.Mask
+import app.avidmuxport.engine.MaskShape
+import app.avidmuxport.engine.MovePoint
+import app.avidmuxport.engine.Moving
 import app.avidmuxport.engine.OutputPicture
+import app.avidmuxport.engine.Placing
 import app.avidmuxport.engine.Segment
+import app.avidmuxport.engine.TextFont
 import app.avidmuxport.engine.Timeline
 import app.avidmuxport.engine.Transition
 import app.avidmuxport.engine.TransitionKind
@@ -64,11 +76,11 @@ class TwoVideosTest {
     }
 
     /** Nearly always two at once: each segment is [frames] long and crossfades into the next one. */
-    private class Case(val source: VideoSource, val file: File, frames: Int, count: Int, lengthUs: Long) {
+    private class Case(val source: VideoSource, val file: File, frames: Int, count: Int, lengthUs: Long, val layers: List<Layer> = emptyList()) {
         val timeline = Timeline.of(List(count) { Segment(source, 0..<frames, transition = if (it == 0) null else Transition(TransitionKind.Crossfade, lengthUs)) })
-        val output: OutputPicture = Draft(timeline).output(source)!!
+        val output: OutputPicture = Draft(timeline, layers = layers.map { LayerTrack(listOf(it)) }).output(source)!!
         val seconds = timeline.durationUs / 1e6
-        val scene get() = EditPictures.Scene(timeline, output, mapOf<Footage, Uri>(source to Uri.fromFile(file)))
+        val scene get() = EditPictures.Scene(timeline, output, mapOf<Footage, Uri>(source to Uri.fromFile(file)), layers)
     }
 
     /** Runs [work], which returns the frames shown and left out, and notes that with the most memory used meanwhile. */
@@ -111,7 +123,7 @@ class TwoVideosTest {
     private class Problems : EditPictures.Listener {
         @Volatile var what: String? = null
         override fun onUnplayable(source: Footage) { what = "unplayable" }
-        override fun onOnlyOne() { what = "only one at once" }
+        override fun onNotShown(what: String) { this.what = "no $what" }
     }
 
     private fun EditPictures.playToEnd(case: Case, surface: Surface, seconds: Double, problems: Problems): Pair<Int, Int> {
@@ -228,6 +240,29 @@ class TwoVideosTest {
                 note("$clip, export, CPU, ${if (phones) "phone's" else "engine's"} decoder, ${encoder.label}") { exportByEngine(case, encoder, phones) }
         }
     }
+
+    /** This many videos at once, all but the first one as layers that move, and a text that moves over them. */
+    private fun layers(clip: String, frames: Int, videos: Int, mostLeftOut: Double?) {
+        TextFont.from(app)
+        val file = File(app.getExternalFilesDir("clips"), clip)
+        assertTrue("$file is missing. Run testclips/make.py and testclips/push.sh", file.exists())
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { VideoSource.open(it) }.use { source ->
+            val length = source.index.endUs(frames - 1)
+            fun moving(from: Double, to: Double) = Moving(listOf(MovePoint(0, from, Easing.Both), MovePoint(length, to)))
+            val over = List(videos - 1) { n ->
+                Layer(LayerContent.Video(Segment(source, 0..<frames)), 0, LayerStyle(Placing(moving(0.2 + 0.2 * n, 0.8 - 0.2 * n), moving(0.3, 0.7), Moving(0.4), moving(0.0, 30.0)), mask = Mask(MaskShape.Circle, softness = 20), blend = if (n == 0) Blend.Normal else Blend.Overlay))
+            } + Layer(LayerContent.Text("Layers", length), 0, LayerStyle(Placing(moving(0.3, 0.7), moving(0.8, 0.8))))
+            val case = Case(source, file, frames, 1, 0, over)
+            val on = screen()
+            val (shown, out) = note("$clip, $videos videos at once as layers, GPU, phone's decoders") { gpu(case, on, MediaCodecSelector.DEFAULT) }
+            if (mostLeftOut != null) assertTrue("$shown shown, $out left out", out <= frames * mostLeftOut)
+        }
+    }
+
+    @Test fun twoLayered() = layers("moving.mp4", 150, 2, 0.02)
+    @Test fun threeLayered() = layers("moving.mp4", 150, 3, null)
+    @Test fun fourLayered() = layers("moving.mp4", 150, 4, null)
+    @Test fun twoLayeredUltraHd() = layers("size_3840x2160.mp4", 50, 2, null)
 
     @Test fun fullHd() = measure("moving.mp4", 150, 2, 4_000_000, 0.02)
     /** Here, a new decoder has to open every second, which is harder than usual edits. */

@@ -59,6 +59,7 @@ import app.avidmuxport.engine.examineShake
 import app.avidmuxport.engine.follow
 import app.avidmuxport.engine.findScenes
 import app.avidmuxport.engine.Scenes
+import app.avidmuxport.engine.videos
 import app.avidmuxport.engine.whole
 import app.avidmuxport.engine.withAdded
 import java.io.ByteArrayOutputStream
@@ -150,7 +151,7 @@ data class EditorState(
     fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let { isOpen(it.edit) } == true
 
     /** Whether all of its videos are still open. */
-    fun isOpen(edit: Edit): Boolean = edit.segments.all { it.source in videos }
+    fun isOpen(edit: Edit): Boolean = (edit.segments + edit.layers?.tracks.orEmpty().videos).all { it.source in videos }
 
     val draft: Draft? get() = history?.present
 
@@ -173,7 +174,7 @@ data class EditorState(
     fun outputFor(format: PictureFormat): OutputPicture? = if (format == PictureFormat.Jpeg) output.withoutHdr(main!!.source) else output
 
     /** The current frame as an export has it before it is encoded. */
-    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output).let { if (showsBefore) it.withoutEffects() else it } }
+    val currentFrame: SourceFrame? get() = draft?.run { timeline.sourceFrame(frame, output, layers).let { if (showsBefore) it.withoutEffects() else it } }
 
     /** Whether the current frame has effects of its own that the user can compare with the frame before them. */
     val canCompare: Boolean get() = draft?.run { timeline.segments[timeline.segmentAt(frame)].effects != Effects() } == true && output != null
@@ -1273,7 +1274,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun save(job: ExportJob) = exports.start(job)
 
     fun saveCurrentFrame(format: PictureFormat) {
-        state.value.run { draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame, outputFor(format))), frame, exportName!!, format)) } }
+        state.value.run { draft?.run { save(ExportJob.Pictures(listOf(timeline.sourceFrame(frame, outputFor(format), layers)), frame, exportName!!, format)) } }
     }
 
     /** Shows this export beside its original. */
@@ -1291,7 +1292,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val original = Timeline.ofExport(edit.segments)
         if (state.value.canCompare(saved) && result.index.count == original.frameCount) {
-            _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result, edit.output)) }
+            _state.update { it.copy(comparison = Comparison(original, edit.main, if (container.storesLook) edit.look else Look(), result, edit.output, edit.layers)) }
         } else {
             result.close()
             say("The saved file or its original has changed since, so they cannot be compared.")

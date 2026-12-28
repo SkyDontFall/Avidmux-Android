@@ -137,7 +137,7 @@ fun ExportSheet(
             about = "Keeps exactly the frames you chose.",
             draft = draft,
             edit = remember(draft, look, video, rate) {
-                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = output, rate = rate)
+                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = output, rate = rate, layers = draft.exportLayers)
             },
             container = container,
             wanted = state.export.sound,
@@ -175,7 +175,7 @@ fun ExportSheet(
             problem = ("There are $count frames. Pictures can be saved for up to $MAX_PICTURES frames at a " +
                 "time; mark a shorter part.").takeIf { count > MAX_PICTURES },
             button = if (count == 1) "Save 1 picture" else "Save $count pictures",
-            onClick = { onSave(ExportJob.Pictures(exported.map { draft.timeline.sourceFrame(it, state.outputFor(format)) }, exported.first, state.exportName!!, format)) },
+            onClick = { onSave(ExportJob.Pictures(exported.map { draft.timeline.sourceFrame(it, state.outputFor(format), draft.layers) }, exported.first, state.exportName!!, format)) },
         ) {
             Chips(PictureFormat.entries, format, { it.label }) { format = it }
             when {
@@ -188,10 +188,11 @@ fun ExportSheet(
         }
         // Neither these files nor the sheet can hold HDR.
         val normal = output.withoutHdr(state.main!!.source)
-        AnimationChoice(info, segments, normal, output?.isHdr ?: info.isHdr) { onSave(ExportJob.Moving(segments, it, state.exportName!!, normal)) }
+        val layers = remember(draft) { draft.exportLayers }
+        AnimationChoice(info, segments, normal, layers, output?.isHdr ?: info.isHdr) { onSave(ExportJob.Moving(segments, it, state.exportName!!, normal, layers)) }
         val aspect = output?.size?.aspect ?: info.displayAspect
         ContactSheetChoice(aspect, draft.timeline, exported) { sheet, type ->
-            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, aspect, type, state.exportName!!, normal))
+            onSave(ExportJob.Sheet(sheet, draft.timeline, exported, aspect, type, state.exportName!!, normal, draft.layers))
         }
     }
 }
@@ -241,7 +242,7 @@ private fun CopyChoice(
 ) {
     val plan = remember(segments) { CopyPlan.of(segments) }
     val edit = remember(draft, plan, look) {
-        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.exportStartUs), look = look) }
+        plan?.let { Edit(main.source, it.segments, ExportMode.Copy, tracks = draft.sound, startUs = it.startUs(draft.exportStartUs), look = look, layers = draft.exportLayers) }
     }
     val check by produceState<CopyCheck?>(null, edit, container) {
         value = null

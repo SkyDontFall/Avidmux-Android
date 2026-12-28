@@ -28,30 +28,47 @@ constexpr int64_t SHORTEST = 2;
 struct Shown {
     SeenFrame frame;
     int64_t start, length;  // hundredths of a second
+    int64_t time = 0;       // in the edit, in microseconds, for the layers
 };
 
-/** Which frame is seen when. A frame that stays for several steps is there once and stays longer. */
-std::vector<Shown> framesOf(const std::vector<Segment>& segments, double rate) {
+/** How often layers move on while a frame stays, if there is no rate. */
+constexpr double LAYER_RATE = 30;
+
+/** Which frame is seen when. A frame that stays for several steps is there once and stays longer, unless layers change on it. */
+std::vector<Shown> framesOf(const std::vector<Segment>& segments, const Animation& a) {
+    const double rate = a.rate;
+    const LayerPlans* layers = a.overlay.plans.get();
+    const std::vector<int64_t>& times = a.overlay.times;
     std::vector<SeenFrame> all;
     for (auto& s : segments)
         if (s.first < 0 || s.last < s.first || s.last >= s.source->frameCount()) throw Error("The range is not valid.");
     eachSeen(segments, NANO, [&](const SeenFrame& f) { all.push_back(f); });
+    if (layers && times.size() != all.size()) throw Error("The times of the frames do not fit.");
     const auto timeOf = [](const SeenFrame& f) { return double(f.start) / 1e9; };
     const double length = double(all.back().end) / 1e9;
     std::vector<Shown> shown;
     const auto add = [&](const SeenFrame& at, double time) {
         const int64_t start = std::llround(time * CENTI.den);
-        if (shown.empty() || start - shown.back().start >= SHORTEST) shown.push_back({at, start, 0});
+        if (shown.empty() || start - shown.back().start >= SHORTEST) shown.push_back({at, start, 0, layers ? times[at.number] + std::max<int64_t>(0, std::llround((time - timeOf(at)) * 1e6)) : 0});
+    };
+    // Whether the layers are others at a time than when the last picture was made.
+    const auto changed = [&](const SeenFrame& at, double time) {
+        return layers && !shown.empty() && layers->changeWithin(shown.back().time, times[at.number] + std::llround((time - timeOf(at)) * 1e6) + 1);
     };
     if (rate <= 0) {
-        for (auto& at : all) add(at, timeOf(at));
+        for (auto& at : all) {
+            add(at, timeOf(at));
+            const double end = double(at.end) / 1e9;
+            for (int k = 1; layers && timeOf(at) + (k + 0.5) / LAYER_RATE < end; k++)
+                if (const double time = timeOf(at) + k / LAYER_RATE; changed(at, time)) add(at, time);
+        }
     } else {
         size_t now = 0;
         for (int64_t k = 0; !k || double(k) / rate < length - 0.0005; k++) {
             const double time = double(k) / rate;
             const size_t before = now;
             while (now + 1 < all.size() && timeOf(all[now + 1]) <= time + 0.0005) now++;
-            if (!k || now != before) add(all[now], time);
+            if (!k || now != before || changed(all[now], time)) add(all[now], time);
         }
     }
     for (size_t i = 0; i < shown.size(); i++) {
@@ -80,6 +97,7 @@ FramePtr blank(int w, int h) {
 class Painter {
 public:
     Painter(const Animation& a, const std::vector<Segment>& segments) : segments_(segments), width_(a.width), height_(a.height), picture_(a.picture), colors_(a.colors) {
+        if (a.overlay.plans) layers_.emplace(*a.overlay.plans, picture_, colors_);
         if (!picture_.width && std::any_of(segments.begin(), segments.end(), [](const Segment& s) { return s.transition.length > 0; })) throw Error("Transitions need a size of the picture.");
     }
 
@@ -97,6 +115,7 @@ public:
         } else {
             next_ = {};
         }
+        if (layers_) finished = layers_->put(std::move(finished), shown.time);
         const AVFrame* f = finished ? finished.get() : now_.decoder->get(segment.shownAt(at.k));
         const int rotation = finished ? 0 : s.rotation();
         double w = f->width * (finished ? 1 : av_q2d(pixelAspect(s))), h = f->height;
@@ -139,6 +158,7 @@ private:
     const Colors colors_;
     Maker now_, next_;  // the segment that is seen, and in a transition the one after it
     FramePool pool_;
+    std::optional<Compositor> layers_;
 };
 
 /** One of FFmpeg's filters between pictures of these sizes and one that leaves. */
@@ -338,7 +358,7 @@ void requireSize(const Animation& a) {
 
 void writeAnimation(const std::vector<Segment>& segments, const Animation& a, int fd, const Progress& progress) {
     requireSize(a);
-    const auto frames = framesOf(segments, a.rate);
+    const auto frames = framesOf(segments, a);
     const FramePtr palette = a.webp ? nullptr : paletteFor(frames, a, segments, within(progress, 0, 0.3));
     FdIo io(fd, true);
     encode(frames, a, segments, palette.get(), io, within(progress, a.webp ? 0 : 0.3, 1));
@@ -347,7 +367,7 @@ void writeAnimation(const std::vector<Segment>& segments, const Animation& a, in
 
 int64_t animationSize(const std::vector<Segment>& segments, const Animation& a, const Progress& progress) {
     requireSize(a);
-    const auto frames = framesOf(segments, a.rate);
+    const auto frames = framesOf(segments, a);
     constexpr size_t PARTS = 4, LENGTH = 8;
     const FramePtr palette = a.webp ? nullptr : paletteFor(frames, a, segments, within(progress, 0, 0.4));
     const auto sizeOf = [&](size_t first, size_t count, double from, double to) {

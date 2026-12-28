@@ -249,10 +249,11 @@ grep -q "USE_SSE2" build/build.ninja && die "vid.stab would use x86 code"
 # --- FFmpeg ---
 join() { local IFS=,; echo "$*"; }
 DEMUXERS=(mov matroska mpegts avi flv asf mpegps mxf mp3 aac flac wav ogg ac3 eac3 srt ass webvtt
+  gif apng webp_anim  # layers
   mpegvideo m4v h264 hevc dts truehd loas)  # MPG, VOB and TS files often do not name their codecs. FFmpeg recognizes them with these.
 MUXERS=(mp4 mov matroska matroska_audio flv mpegts mpeg2vob h264 hevc gif webp ipod mp3 ac3 eac3 flac ogg wav)
 VIDEO_DECODERS=(h264 hevc mpeg1video mpeg2video mpeg4 msmpeg4v2 msmpeg4v3 vp8 vp9 libdav1d
-  flv vp6 vp6a vp6f wmv1 wmv2 wmv3 vc1 mjpeg prores dnxhd png webp bmp tiff
+  flv vp6 vp6a vp6f wmv1 wmv2 wmv3 vc1 mjpeg prores dnxhd png webp bmp tiff gif apng webp_anim
   h264_mediacodec hevc_mediacodec mpeg2_mediacodec mpeg4_mediacodec vp9_mediacodec av1_mediacodec)
 AUDIO_DECODERS=(aac aac_latm ac3 eac3 mp1 mp2 mp3 opus vorbis flac alac dca mlp truehd
   wmav1 wmav2 wmapro speex nellymoser adpcm_swf

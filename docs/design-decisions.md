@@ -1162,3 +1162,52 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 - **Reason:** No change in the engine or the project format: transitions, stills, exports and projects treat it as any video. EXIF turning is that of the image series.
 - **Known limits:** with a slow zoom, the photo is decoded again for each frame, so exports of large photos are slow and playing may leave out frames. A zoom that is added later to a photo without one stands still.
 
+
+### 72. How a layer becomes part of the picture
+
+- **Files:** `compose.cpp` (`Compositor`), `LayersOnTop.kt`, `LayerPlans::parse`
+- **Decision:** The engine puts the layers on the finished frame, after its effects and the transition and before the encoder's format. The still picture, all picture exports and the video export call the same
+  `Compositor::put`. It works in the YUV 4:2:0 of the output, with 8 or 10 bits. Each layer is a sheet of samples multiplied with alpha, and alpha itself once for brightness and once for color.
+- **Order:** picture, key color, crop, mask, place with scale and turn, opacity, blend. So a mask turns with its layer, and its box counts after the crop.
+- **Reason for YUV:** What no layer covers keeps its exact samples, and a layer with full opacity gives its own. Going through RGB and back would change every sample a little.
+- **A layer that stays is not resampled.** If place, scale and turn never change and the turn is 0, its picture is made in the size in which it is seen, and goes to even pixels. All others are moved between pixels, or slow movements would tremble.
+- **Key color:** The distance counts in the plane of the colors, and brightness only as far as the key itself is gray. So shadows on a green wall disappear too, and a black key does not remove white. Up to `strength / 200` a color is gone, and over
+  `softness / 200` more it comes back.
+- **Masks:** The soft edge lies within the box and is as wide as `softness` percent of half its shorter side, with a slow start and end. A hard edge is one pixel wide. A vignette is `(1 - r²) ^ (0.5 + softness / 50)`.
+- **Blends:** calculated in R'G'B' as other editors do. `Normal` needs no RGB.
+- **Times come from Kotlin,** one for each frame of the export (`LayersOver.times`), from the timeline of the draft. Times counted again from the segments can be 1 µs off, and then a layer would come a frame late.
+- **Layers move on while a frame stays,** such as a photo or a frozen frame: at each step of the frame rate of an export, and 30 times a second in a GIF or WebP without a rate.
+- **Known limits:** at most 4 heights of the output for a text; no removal of the green light that a wall throws on a person. An edit with a visible layer always goes through the `Stage`; one without is made as before.
+- **Evidence:** `layer_test` calculates each sample in another way (blends, masks, keys, places, movement, HDR; at most about 0.6 of a step of 8 bits off for soft masks) and compares the still picture with what the encoder gets, without a difference. `LayersExportTest`.
+
+### 73. Layers and HDR
+
+- **Files:** `Compositor::Curves`, `hdrLevel` and `hdrLight` in `tone.cpp`
+- **Decision:** The rules of mixed edits hold for layers too. In a normal result, an HDR layer gets normal colors. In an HDR result, images and text get the white of paper (203 nits). A normal video in an HDR result looks wrong, as it does on the timeline, and
+  `reencodeWarnings` says so for layers as well.
+- **Blends in HDR** count light relative to that white, with a gamma of 2.4. So `Multiply` with white changes nothing, and light above white stays.
+
+### 74. FFmpeg reads GIF, APNG and WebP for layers
+
+- **Files:** `animated.cpp`, `engine/ffmpeg/build.sh` (`gif`, `apng`, `webp_anim`)
+- **Decision:** FFmpeg's own readers, with the times that browsers use: a picture of less than 11 ms stays 100 ms. Only the last picture is kept in memory. A file with one picture works as an image.
+- **Rejected:** `libwebpdemux`: it would be another library for something that this version of FFmpeg can do itself.
+- **Known limit:** going backwards in such a file reads it again from its start.
+
+### 75. The sound of layers is a part of the mix
+
+- **Files:** `withLayers` in `LayersOnTop.kt`, `Edit.soundTracks`, `piecesOf` in `sound.cpp`
+- **Decision:** `Edit.soundTracks` adds a mixed track for each video of a layer that has sound, with the volume of the layer, at its own time. If the edit has no mix yet, its first track becomes one. These tracks come last, so the numbers of the user's tracks stay.
+  They are never in a `Draft` or a project.
+- **Heard or seen:** a hidden layer is still heard and a muted one still seen. A layer is also heard if the user removed all other sound; its track can be muted.
+- **Known limit:** of a video with several audio tracks, the default one is heard.
+- **Evidence:** `sound_test layers`, `LayersExportTest.theSoundOfALayerIsInTheMixAtItsTime` (at most one step of 16 bits off in the file).
+
+### 76. Ducking is a volume curve
+
+- **Files:** `Ducked.kt`, `findSpeech` in `SoundAnalysis.kt`
+- **Decision:** Speech is looked for in the sum of the mixed tracks that have no ducking. Then the volume curve of each ducked track gets points: down from the start of the speech over the attack, back after its end over the release. If one is
+  interrupted, the volume turns around where it is. Exports and playing both do this before they open the sound, so the engine needs no new code and they give the same samples.
+- **Memory:** 5 minutes at a time are looked at. The last result is kept, as each seek and each try of an export asks again.
+- **Known limits:** the curve never goes below -40 dB, and what `findSpeech` misses is not ducked.
+- **Evidence:** `LayersExportTest.musicGetsQuieterWhileSomeoneSpeaks` (each level within 0.3 dB), `LayersTest.duckingFollowsTheSpeech`.

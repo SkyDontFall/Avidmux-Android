@@ -69,6 +69,15 @@ void AudioReader::feedSilence(int samples) {
     av_freep(&planes);
 }
 
+std::vector<double> mixingMatrix(const AVChannelLayout& in, const AVChannelLayout& out) {
+    // When it makes a mix quieter, FFmpeg divides 64 rows of 64 numbers, however many channels there are.
+    constexpr size_t MOST = 64;
+    std::vector<double> all(MOST * MOST), used;
+    check(swr_build_matrix2(&in, &out, M_SQRT1_2, M_SQRT1_2, 0, 1, 1, all.data(), MOST, AV_MATRIX_ENCODING_NONE, nullptr), "Converting audio");
+    for (int o = 0; o < out.nb_channels; o++) used.insert(used.end(), all.begin() + o * ptrdiff_t(MOST), all.begin() + o * ptrdiff_t(MOST) + in.nb_channels);
+    return used;
+}
+
 void AudioReader::openResampler(const AVFrame* f) {
     AVChannelLayout in{};
     if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
@@ -94,7 +103,7 @@ void AudioReader::openResampler(const AVFrame* f) {
         } else {
             AVChannelLayout model{};
             av_channel_layout_default(&model, inputs);
-            err = swr_build_matrix2(&in, &model, M_SQRT1_2, M_SQRT1_2, 0, 1, 1, mix.data(), have, AV_MATRIX_ENCODING_NONE, nullptr);
+            mix = mixingMatrix(in, model);
             av_channel_layout_uninit(&model);
         }
         std::vector<double> matrix(size_t(out) * have);

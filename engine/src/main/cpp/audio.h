@@ -79,6 +79,9 @@ private:
     int left_ = 0;  // of the block, read from its end
 };
 
+/** How FFmpeg mixes these channels to those: one number for each channel of out and in, row by row. */
+std::vector<double> mixingMatrix(const AVChannelLayout& in, const AVChannelLayout& out);
+
 class Mixer;
 
 /**

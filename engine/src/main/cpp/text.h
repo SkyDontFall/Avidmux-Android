@@ -17,9 +17,9 @@ void useFont(std::string data);
 bool hasFont();
 
 /** The font size in a line of ASS for a text of this size, in thousandths of the output's height. */
-double fontSizeOf(int size, int height);
-/** The script that libass reads for these texts in an output of this size. */
-std::string textScript(const std::vector<const Effects::Text*>& texts, Size output);
+double fontSizeOf(int size, double height);
+/** The script that libass reads for these texts in an output of this size. Letters are as large as in one of this height, or of its own if that is 0. */
+std::string textScript(const std::vector<const Effects::Text*>& texts, Size output, double height = 0);
 
 /** Texts and subtitles that libass draws onto the finished picture. */
 class TextLayer {
@@ -29,6 +29,12 @@ public:
     ~TextLayer();
     TextLayer(const TextLayer&) = delete;
     TextLayer& operator=(const TextLayer&) = delete;
+
+    /**
+     * This text as RGBA whose colors are multiplied with alpha, as it is in an output of this size that is made larger by scale. The middle of the picture is the
+     * place of the text, whose align must be 5, and everything that is drawn is in it.
+     */
+    static FramePtr picture(const Effects::Text& text, Size output, double scale);
 
     /** Whether it can draw anything at all. */
     bool any() const { return !texts_.empty() || subtitles_; }
@@ -40,6 +46,7 @@ public:
 
 private:
     struct Library;
+    static std::unique_ptr<Library> open();
     void putImages(AVFrame* f, const ass_image* images) const;
 
     const Size size_;

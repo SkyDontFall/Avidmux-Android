@@ -221,8 +221,8 @@ Target targetFor(const Source& main, Container container, const VideoEncoding& e
 class Job {
 public:
     Job(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks, int64_t start,
-        Container container, int fd, const Progress& progress, const Look& look, const Extras& extras, const VideoEncoding& encoding)
-        : segments_(segments), main_(main), tracks_(tracks), start_(start), look_(look), extras_(extras), encoding_(encoding),
+        Container container, int fd, const Progress& progress, const Look& look, const Extras& extras, const VideoEncoding& encoding, const Overlay& overlay)
+        : segments_(segments), main_(main), tracks_(tracks), start_(start), look_(look), extras_(extras), encoding_(encoding), overlay_(overlay),
           target_(targetFor(main, container, encoding)), twice_(takesTwoPasses(target_.encoder, encoding)), canvas_(canvasFor(main, container, encoding)),
           out_(fd, container, 0.05, progress) {
         if (auto problem = encodeProblem(main, container, encoding); !problem.empty()) throw Error(problem);
@@ -233,6 +233,7 @@ public:
             if (!isStaged() && !s.effects.none()) throw Error("Effects need a size of the picture.");
             if (!isStaged() && s.transition.length) throw Error("Transitions need a size of the picture.");
         }
+        if (!isStaged() && overlay_.plans) throw Error("Layers need a size of the picture.");
         if (encoding_.twoPasses && !twice_) throw Error("Two passes need a bitrate and one of the encoders x264, x265 and libvpx.");
         out_.add(extras, Layout::of(segments, NANO, start).length);
     }
@@ -240,6 +241,7 @@ public:
     SoundReport run() {
         for (auto& s : segments_) total_ += s.seconds() - double(s.transition.length + s.skip + s.drop) / 1e9;
         eachSeen(segments_, NANO, [&](const SeenFrame&) { count_++; });
+        if (overlay_.plans && overlay_.times.size() != size_t(count_)) throw Error("The times of the frames do not fit.");
         if (hasRate()) count_ = framesAt(encoding_.rate);
         format_ = describe();
         out_.requireSpace(static_cast<int64_t>(double(format_.bitrate) / 8 * total_));
@@ -461,13 +463,25 @@ private:
         makers_.erase(makers_.begin(), makers_.lower_bound(at.segment));
         Maker& m = makerOf(at.segment);
         const int n = segments_[at.segment].shownAt(at.k);
-        if (!m.stage) return m.fitter.fit(m.decoder.get(n), m.decoder.planes(), colors_.matrix, colors_.fullRange);
+        if (!m.stage) {
+            // First, as planes() is known only then.
+            const AVFrame* decoded = m.decoder.get(n);
+            return m.fitter.fit(decoded, m.decoder.planes(), colors_.matrix, colors_.fullRange);
+        }
         FramePtr f = m.stage->get(n);
         if (at.share > 0) {
             const FramePtr other = makerOf(at.segment + 1).stage->get(segments_[at.segment + 1].shownAt(at.other));
             f = between(std::move(f), other.get(), segments_[at.segment + 1].transition.kind, at.share, pool_);
         }
-        return packed(std::move(f), inputFormat(target_.encoder, target_.tenBit), pool_);
+        return f;
+    }
+
+    /** The time in the edit of frame n of a result with a rate of its own, which shows frame at: later ones of the same frame are later, as layers move on. */
+    int64_t timeOf(const SeenFrame& at, int64_t first, int64_t n) const {
+        const auto& times = overlay_.times;
+        if (n == first) return times[at.number];
+        const int64_t time = times[0] + av_rescale_q(n, timeBase_, {1, 1000000});
+        return std::clamp(time, times[at.number], at.last ? INT64_MAX : std::max(times[at.number], times[at.number + 1] - 1));
     }
 
     /** Hands out all frames of the result, with their times. */
@@ -475,14 +489,23 @@ private:
     void eachFrame(Use use) {
         int64_t made = 0;  // frames of the result, if it has a rate of its own
         makers_.clear();
+        std::optional<Compositor> layers;
+        if (overlay_.plans) layers.emplace(*overlay_.plans, Size{canvas_.width, canvas_.height}, colors_);
         eachSeen(segments_, cutBase_, [&](const SeenFrame& at) {
-            int64_t first = made;
+            const int64_t first = made;
             if (hasRate()) {
                 // The next frame does not count yet at the middle of the times of these.
                 while (made < count_ && (at.last || av_compare_ts(2 * at.end, cutBase_, 2 * made + 1, timeBase_) >= 0)) made++;
                 if (made == first) return;
             }
-            const FramePtr f = make(at);
+            FramePtr f = make(at);
+            // Without layers, for the next times that it is seen.
+            const FramePtr plain(layers && made > first + 1 ? av_frame_clone(f.get()) : nullptr);
+            const auto finish = [&](FramePtr picture, int64_t n) {
+                if (layers) picture = layers->put(std::move(picture), timeOf(at, first, n));
+                return isStaged() ? packed(std::move(picture), inputFormat(target_.encoder, target_.tenBit), pool_) : std::move(picture);
+            };
+            f = finish(std::move(f), first);
             f->pts = hasRate() ? first : at.start;
             f->duration = hasRate() ? 1 : at.end - at.start;
             f->color_range = format_.range;
@@ -492,11 +515,12 @@ private:
             f->sample_aspect_ratio = canvas_.aspect;
             if (encoding_.watch) encoding_.watch(f.get());
             use(f.get());
-            while (++first < made) {
+            for (int64_t n = first + 1; n < made; n++) {
                 // An encoder may still hold the one before.
-                const FramePtr again(av_frame_clone(f.get()));
+                FramePtr again(av_frame_clone(plain ? plain.get() : f.get()));
                 if (!again) throw std::bad_alloc();
-                again->pts = first;
+                if (plain) again = finish(std::move(again), n), check(av_frame_copy_props(again.get(), f.get()), "Video frame");
+                again->pts = n;
                 if (encoding_.watch) encoding_.watch(again.get());
                 use(again.get());
             }
@@ -547,6 +571,7 @@ private:
     const Look look_;
     const Extras& extras_;
     const VideoEncoding encoding_;
+    const Overlay& overlay_;
     const Target target_;
     const bool twice_;
     const Canvas canvas_;
@@ -643,6 +668,6 @@ std::vector<std::string> reencodeWarnings(const Source& main, const std::vector<
 
 SoundReport reencodeSegments(const Source& main, const std::vector<Segment>& segments, const std::vector<SoundTrack>& tracks,
                          int64_t start, Container container, int outFd, const Progress& progress, const Look& look,
-                         const Extras& extras, const VideoEncoding& encoding) {
-    return Job(main, segments, tracks, start, container, outFd, progress, look, extras, encoding).run();
+                         const Extras& extras, const VideoEncoding& encoding, const Overlay& overlay) {
+    return Job(main, segments, tracks, start, container, outFd, progress, look, extras, encoding, overlay).run();
 }

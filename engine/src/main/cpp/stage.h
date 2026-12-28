@@ -41,6 +41,7 @@ struct Colors {
     /** The same after such a conversion. A main video that is not HDR stays as it is. */
     Colors converted(Convert how) const;
 
+    bool operator==(const Colors&) const = default;
     bool isHdr() const { return ::isHdr(curve); }
     /** The samples that show this RGB color of a normal picture. HDR shows its white as bright as a sheet of paper. */
     std::array<int, 3> samplesOf(uint32_t rgb) const;

@@ -317,6 +317,13 @@ FramePtr Images::fit(FramePtr f) const {
     return f;
 }
 
+FramePtr rgbaOf(const AVFrame* f) {
+    const FramePtr same(av_frame_clone(f));
+    if (!same) throw std::bad_alloc();
+    stateRange(same.get());
+    return converted(same.get(), AV_PIX_FMT_RGBA, f->width, f->height);
+}
+
 FramePtr readPicture(const std::string& path) {
     const std::string name = path.substr(path.find_last_of("/\\") + 1);
     std::ifstream file(path, std::ios::binary);
@@ -335,8 +342,7 @@ FramePtr readPicture(const std::string& path) {
     FramePtr f = newFrame();
     if (avcodec_send_packet(c.get(), packet.get()) < 0 || (avcodec_send_packet(c.get(), nullptr), avcodec_receive_frame(c.get(), f.get())) < 0)
         throw Error("The picture “" + name + "” could not be decoded.");
-    stateRange(f.get());
-    FramePtr rgba = converted(f.get(), AV_PIX_FMT_RGBA, f->width, f->height);
+    FramePtr rgba = rgbaOf(f.get());
     if (const int32_t* m = directionOf(f.get()))
         if (FramePtr upright = turned(rgba.get(), m, 4)) rgba = std::move(upright);
     rgba->color_range = AVCOL_RANGE_JPEG;

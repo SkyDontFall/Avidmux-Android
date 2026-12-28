@@ -1570,8 +1570,43 @@ std::string mixes() {
     return notes;
 }
 
+/** The sound of a layer is that of its part of the video, at its own time in the edit, also if the export begins within it, and it is mixed with the rest. */
+std::string layerSounds() {
+    const auto s = load(CLIPS + "h264_nobf.mp4");
+    const auto layout = Layout::of({Segment{s, 0, 74}}, NANO);
+    Segment part{s, 30, 54};
+    std::string notes;
+    for (const bool reversed : {false, true}) {
+        part.motion.reversed = reversed;
+        SoundTrack own = converted(SoundCodec::Pcm), layer = own, mix = own;
+        SoundStream alone(own, Layout::of({part}, NANO)), below(own, layout);
+        const Decoded want = readAll(alone), rest = readAll(below);
+        const auto length = int64_t(want.ch[0].size());
+        require(length == 48000 && peak(want.ch[0]) > 0.05, "a bad part to test with");
+        layer.layer = part;
+        for (const int64_t begins : {SECOND / 2, int64_t(0), -SECOND / 4, SECOND * 5 / 2}) {
+            layer.begins = begins, layer.gain = 0.5;
+            mix.parts = {own, layer};
+            SoundStream one(layer, layout), both(mix, layout), seeking(layer, layout);
+            const Decoded got = readAll(one), sum = readAll(both);
+            require(int64_t(got.ch[0].size()) == layout.length * 48000 / SECOND, "the layer changes the length");
+            double worst = 0;
+            for (int64_t i = 0; i < int64_t(got.ch[0].size()); i++) {
+                const int64_t k = i - begins * 48000 / SECOND;
+                const double v = k >= 0 && k < length ? 0.5 * want.ch[0][size_t(k)] : 0;
+                worst = std::max({worst, std::abs(got.ch[0][size_t(i)] - v), std::abs(sum.ch[0][size_t(i)] - v - rest.ch[0][size_t(i)])});
+            }
+            require(worst < 1e-4, "a sample is off by " + std::to_string(worst) + (reversed ? ", reversed" : "") + ", from " + ms(double(begins) / 1e9));
+            const Decoded late = readAll(seeking, 40000, 9000);
+            for (size_t i = 0; i < 9000; i++) require(std::abs(late.ch[0][i] - got.ch[0][40000 + i]) < 1e-3, "another sample after a seek");
+            notes = "off by up to " + std::to_string(worst);
+        }
+    }
+    return notes;
+}
+
 const std::map<std::string, std::string (*)()> TESTS = {
-    {"crossfades", crossfades}, {"mixes", mixes},
+    {"crossfades", crossfades}, {"layers", layerSounds}, {"mixes", mixes},
     {"silences", silences}, {"pitches", pitches}, {"tempos", tempos}, {"envelopes", envelopes}, {"pitch_seeks", pitchSeeks},
     {"shapes", shapes}, {"shape_seeks", shapeSeeks},
     {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed}, {"motions", motions}, {"backwards", backwards}, {"motion_seeks", motionSeeks},

@@ -83,6 +83,60 @@ class LayersTest {
     }
 
     @Test
+    fun framesKnowTheLayersThatAreSeenThen() {
+        val hidden = LayerTrack(listOf(text(0, 100)), hidden = true)
+        val d = start.copy(layers = listOf(LayerTrack(listOf(video)), hidden), markers = Markers(20, 30))
+        val output = d.output(a)!!
+        fun at(frame: Int) = d.timeline.sourceFrame(frame, output, d.layers).layers
+        assertEquals("from its first frame to the one before its end", listOf(null, 1_000_000L, 1_360_000L, null), listOf(24, 25, 34, 35).map { at(it)?.timeUs })
+        assertNull("without an output there is nothing to draw on", d.timeline.sourceFrame(25, null, d.layers).layers)
+        val export = d.exportLayers!!
+        assertEquals("times of the edit, not of the export", List(10) { 800_000L + 40_000 * it }, export.times.toList())
+        assertEquals(at(25), export.at(5))
+        assertNull(start.exportLayers)
+        assertNull(start.copy(layers = listOf(LayerTrack())).exportLayers)
+    }
+
+    @Test
+    fun theSoundOfLayersIsMixedWithTheRest() {
+        val main = listOf(SoundTrack(SoundFrom.Videos(0)), SoundTrack(SoundFrom.Videos(1)))
+        val quiet = video.copy(style = LayerStyle(volumeDb = -6.0))
+        fun with(vararg tracks: LayerTrack, of: List<SoundTrack> = main, startUs: Long = 0, lengthUs: Long = 4_000_000) = of.withLayers(tracks.asList(), startUs, lengthUs)
+        val sound = SoundTrack(SoundFrom.Layer(Segment(b, 5..14), 1_000_000, 0), level = Level.Gain(-6.0), mixed = true)
+        assertEquals("the first track takes it", listOf(main[0].copy(mixed = true), main[1], sound), with(LayerTrack(listOf(quiet))))
+        val second = listOf(main[0], main[1].copy(mixed = true))
+        assertEquals("or the mix that is there", second + sound, with(LayerTrack(listOf(quiet)), of = second))
+        assertEquals("hidden is not muted", 3, with(LayerTrack(listOf(quiet), hidden = true)).size)
+        assertEquals("alone", listOf(sound), with(LayerTrack(listOf(quiet)), of = emptyList()))
+        val silent = Layer(LayerContent.Video(Segment(b, 5..14, motion = Motion(silent = true))), 1_000_000)
+        val mute = Layer(LayerContent.Video(Segment(FakeFootage("mute", 30, info = FakeFootage.info(audio = 0)), 5..14)), 1_000_000)
+        for (none in listOf(LayerTrack(listOf(quiet), muted = true), LayerTrack(listOf(silent)), LayerTrack(listOf(mute)), LayerTrack(listOf(text(0, 9))))) assertEquals(main, with(none))
+        assertEquals("over before the export", main, with(LayerTrack(listOf(quiet)), startUs = 1_400_000))
+        assertEquals("not yet there at its end", main, with(LayerTrack(listOf(quiet)), lengthUs = 1_000_000))
+        // The fade of its picture is at its time in the export.
+        val faded = sound.copy(from = SoundFrom.Layer(Segment(b, 5..14, Effects(fadeIn = Fade(200_000, 400_000))), 1_000_000, 0), level = Level.None)
+        assertEquals(listOf(1.0, 0.0, 1.0, 0.5, 0.9, 0.5, 0.7, -1.0), faded.nativeNumbers(listOf(a.whole()), 500_000).map { Math.round(it * 1e6) / 1e6 })
+    }
+
+    @Test
+    fun duckingFollowsTheSpeech() {
+        val by = Ducking(depthDb = 12, attackMs = 200, releaseMs = 800)
+        fun List<CurvePoint>.rounded() = map { it.atUs to Math.round(it.db * 1000) / 1000.0 }
+        val none = emptyList<CurvePoint>()
+        assertEquals(none, none.ducked(emptyList(), by))
+        assertEquals(listOf(1_000_000L to 0.0, 1_200_000L to -12.0, 3_000_000L to -12.0, 3_800_000L to 0.0), none.ducked(listOf(1_000_000L..3_000_000L), by).rounded().map { (t, db) -> t to db + 0.0 })
+        // A word shorter than the attack, and one that begins while the volume is still coming back.
+        assertEquals(listOf(-6.0, -3.0, -12.0, -12.0, 0.0), none.ducked(listOf(1_000_000L..1_100_000L, 1_300_000L..2_000_000L), by).rounded().map { it.second + 0.0 }.drop(1))
+        // Together with a curve of the user: at each time the sum.
+        val own = listOf(CurvePoint(500_000, 0.0), CurvePoint(1_500_000, -10.0), CurvePoint(5_000_000, -25.0))
+        val speech = listOf(1_000_000L..1_600_000L, 4_000_000L..4_500_000L)
+        val both = own.ducked(speech, by)
+        val alone = none.ducked(speech, by)
+        for (t in 0L..6_000_000L step 10_000) assertEquals("$t", own.at(t) + alone.at(t), both.at(t), 1e-3)
+        assertEquals("never below what a curve can be", -40.0, listOf(CurvePoint(0, -35.0)).ducked(speech, by).minOf { it.db }, 0.0)
+    }
+
+    @Test
     fun beatsComeFromTheMusicOrFromATempo() {
         assertEquals(listOf(50L, 600), Beats(listOf(50, 600, 1000)).within(1000))
         assertEquals(listOf(40L, 540), Beats(listOf(50, 100, 600), shiftUs = -60).within(1000))

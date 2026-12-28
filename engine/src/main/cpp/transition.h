@@ -12,6 +12,7 @@ struct SeenFrame {
     int other = -1;
     double share = 0;
     bool last = false;
+    int number = 0;  // in the result, from 0 on
 };
 
 /** Hands out all frames of the result in order. Everything that shows or stores an edit counts them like this. */

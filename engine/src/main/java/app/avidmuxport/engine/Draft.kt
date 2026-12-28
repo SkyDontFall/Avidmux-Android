@@ -273,6 +273,8 @@ data class Draft(
     val exportFrames: IntRange get() = if (markers.isEmpty) timeline.all else markers.frames
     val exportSegments: List<Segment> get() = timeline.part(exportFrames)
     val exportStartUs: Long get() = timeline.startUs(exportFrames.first)
+    /** The layers over it, or null if there are none. */
+    val exportLayers: LayersOver? get() = if (layers.all { it.layers.isEmpty() }) null else LayersOver(layers, timeline, exportFrames)
 
     /** The named markers in what an export holds, as chapters. With a [plan], its times count. */
     fun exportChapters(plan: CopyPlan? = null): List<Chapter> = named.filter { it.frame in exportFrames }.mapNotNull {

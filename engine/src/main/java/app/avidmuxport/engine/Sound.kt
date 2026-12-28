@@ -25,6 +25,8 @@ sealed interface SoundFrom {
     data class Videos(override val track: Int) : SoundFrom
     /** An added file. It starts with the edited video and runs on across cuts. */
     data class Added(val file: AddedSound, override val track: Int = 0) : SoundFrom
+    /** The sound of a layer that starts at [startUs] of the edit. Only [Edit.soundTracks] makes these, a [Draft] never has them. */
+    data class Layer(val segment: Segment, val startUs: Long, override val track: Int) : SoundFrom
 }
 
 /** The highest peak found in [part], in dBFS. Null means there is only silence. */
@@ -284,6 +286,7 @@ fun SoundTrack.channelsFor(source: AudioTrack): Int = when (channels) {
 /** What the file has that this track is made from, given the videos of the export. Null if none of those has sound. */
 fun SoundTrack.sourceTrack(main: Footage, segments: List<Segment>): AudioTrack? = when (from) {
     is SoundFrom.Added -> from.file.tracks.getOrNull(from.track)
+    is SoundFrom.Layer -> from.segment.source.info.audio[from.track]
     is SoundFrom.Videos -> soundModel(main, segments).run { trackFor(from.track)?.let { info.audio[it] } }
 }
 

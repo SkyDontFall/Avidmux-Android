@@ -54,3 +54,6 @@ private:
 
 /** A picture file, such as PNG, JPEG or WebP, as RGBA with 8 bits: upright as its Exif data says, with what is transparent. */
 FramePtr readPicture(const std::string& path);
+
+/** A decoded picture as RGBA with 8 bits, with what is transparent. */
+FramePtr rgbaOf(const AVFrame* f);

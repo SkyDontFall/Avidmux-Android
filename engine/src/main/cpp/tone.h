@@ -14,6 +14,10 @@ inline bool isHdr(AVColorTransferCharacteristic curve) { return curve == AVCOL_T
 /** The light of normal white in HDR, in nits, as ITU-R BT.2408 says. */
 constexpr double WHITE_NITS = 203;
 
+/** The level from 0 to 1 that shows this light in HDR10 or HLG, and back. Light of 1 is the white of a normal picture. */
+double hdrLevel(AVColorTransferCharacteristic curve, double light);
+double hdrLight(AVColorTransferCharacteristic curve, double level);
+
 /**
  * How bright an HDR video gets, in nits: one value for all of it, so that the picture does not flicker. For HDR10, what the
  * file says about its brightest pixel, else about the screen it was made on, else 1000. HLG is made for 1000 nits.

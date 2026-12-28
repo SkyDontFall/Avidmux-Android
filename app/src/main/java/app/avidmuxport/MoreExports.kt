@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.avidmuxport.engine.Animation
 import app.avidmuxport.engine.AnimationType
 import app.avidmuxport.engine.EngineException
+import app.avidmuxport.engine.LayersOver
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Segment
 import app.avidmuxport.engine.Timeline
@@ -32,7 +33,7 @@ import kotlinx.coroutines.withContext
 
 /** Saves the part as an image that plays by itself. */
 @Composable
-fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPicture?, isHdr: Boolean, onSave: (Animation) -> Unit) {
+fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPicture?, layers: LayersOver?, isHdr: Boolean, onSave: (Animation) -> Unit) {
     // Folded, as finding out the size takes work.
     var open by rememberSaveable { mutableStateOf(false) }
     val about = "Saves an image file that plays by itself in chats and on web pages, without sound."
@@ -50,12 +51,12 @@ fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPict
     val animation = Animation(type, width, height, rate?.takeIf { it < fps }, plays, quality)
     val context = LocalContext.current
     /** Null while it is being found out. */
-    val size by produceState<Result<Long>?>(null, animation, segments, output) {
+    val size by produceState<Result<Long>?>(null, animation, segments, output, layers) {
         value = null
         delay(300)
         value = withContext(Dispatchers.Default) {
             try {
-                Result.success(animation.expectedBytes(segments, { isActive }, output))
+                Result.success(animation.expectedBytes(segments, { isActive }, output, layers))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EngineException) {

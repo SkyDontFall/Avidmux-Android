@@ -102,18 +102,6 @@ void turnPlane(const AVFrame* f, AVFrame* out, int plane, const Turn& t, int w, 
 
 double toLinear(double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); }
 
-/** Light of 1 is the white of a normal picture, which HDR shows with 203 nits. */
-double toPq(double light) {
-    const double y = std::pow(std::max(0., light) * 203 / 10000, 2610. / 16384);
-    return std::pow((3424. / 4096 + 2413. / 128 * y) / (1 + 2392. / 128 * y), 2523. / 32);
-}
-
-double toHlg(double light) {
-    // White is 75 % of the signal, and screens raise what the camera saw to the power of 1.2.
-    const double e = 0.26496256 * std::pow(std::max(0., light), 1 / 1.2);
-    return e <= 1. / 12 ? std::sqrt(3 * e) : 0.17883277 * std::log(12 * e - 0.28466892) + 0.55991073;
-}
-
 template <typename T>
 void blend(AVFrame* f, const std::array<int, 3>& color, int share) {
     for (int p = 0; p < 3; p++) {
@@ -178,7 +166,7 @@ std::array<double, 3> Colors::levelsOf(double r, double g, double b) const {
         const double r2 = 0.627404 * c[0] + 0.329283 * c[1] + 0.043313 * c[2], g2 = 0.069097 * c[0] + 0.919540 * c[1] + 0.011362 * c[2],
                      b2 = 0.016391 * c[0] + 0.088013 * c[1] + 0.895595 * c[2];
         c[0] = r2, c[1] = g2, c[2] = b2;
-        for (double& v : c) v = curve == AVCOL_TRC_SMPTE2084 ? toPq(v) : toHlg(v);
+        for (double& v : c) v = hdrLevel(curve, v);
     }
     const AVLumaCoefficients* k = av_csp_luma_coeffs_from_avcsp(matrix);
     if (!k) k = av_csp_luma_coeffs_from_avcsp(AVCOL_SPC_BT709);

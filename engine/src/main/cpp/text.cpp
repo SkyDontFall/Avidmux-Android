@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <locale>
@@ -62,9 +63,9 @@ void useFont(std::string data) {
 
 bool hasFont() { return font() != nullptr; }
 
-double fontSizeOf(int size, int height) { return size * height / 1000.; }
+double fontSizeOf(int size, double height) { return size * height / 1000.; }
 
-std::string textScript(const std::vector<const Effects::Text*>& texts, Size output) {
+std::string textScript(const std::vector<const Effects::Text*>& texts, Size output, double height) {
     std::ostringstream s;
     s.imbue(std::locale::classic());
     s << "[Script Info]\nScriptType: v4.00+\nPlayResX: " << output.width << "\nPlayResY: " << output.height
@@ -77,7 +78,7 @@ std::string textScript(const std::vector<const Effects::Text*>& texts, Size outp
       << "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
     for (size_t i = 0; i < texts.size(); i++) {
         const Effects::Text& t = *texts[i];
-        const double size = fontSizeOf(t.size, output.height);
+        const double size = fontSizeOf(t.size, height ? height : output.height);
         const double edge = t.edge == Effects::Text::Edge::Outline ? std::max(1., size * 0.05) : t.edge == Effects::Text::Edge::Box ? size * 0.2 : 0;
         char color[16];
         snprintf(color, sizeof color, "%06X", bgr(t.color));
@@ -111,17 +112,55 @@ static ASS_Renderer* rendererFor(ASS_Library* library, Size size, double scale) 
     return r;
 }
 
+std::unique_ptr<TextLayer::Library> TextLayer::open() {
+    const auto data = font();
+    if (!data) throw Error("The font for text is missing.");
+    auto lib = std::make_unique<Library>();
+    lib->library = ass_library_init();
+    if (!lib->library) throw std::bad_alloc();
+    ass_set_message_cb(lib->library, [](int, const char*, va_list, void*) {}, nullptr);
+    ass_add_font(lib->library, FAMILY, data->data(), int(data->size()));
+    return lib;
+}
+
+FramePtr TextLayer::picture(const Effects::Text& text, Size output, double scale) {
+    // Lines break where they do in the output, but text may be higher than that, as it can move through it.
+    // shortcut: what is more than 4 outputs high is cut off, draw long texts in parts if somebody needs them.
+    const Size all{std::max(2, 2 * int(std::lround(output.width * scale / 2))), std::max(2, 4 * 2 * int(std::lround(output.height * scale / 2)))};
+    const auto lib = open();
+    lib->texts = rendererFor(lib->library, all, 1);
+    std::string script = textScript({&text}, all, output.height * scale);
+    const std::unique_ptr<ASS_Track, void (*)(ASS_Track*)> track(ass_read_memory(lib->library, script.data(), script.size(), nullptr), ass_free_track);
+    if (!track) throw Error("The text cannot be drawn.");
+    const ASS_Image* images = ass_render_frame(lib->texts, track.get(), 0, nullptr);
+    int w = 1, h = 1;  // from the middle
+    for (const ASS_Image* i = images; i; i = i->next)
+        if (i->w > 0 && i->h > 0)
+            w = std::max({w, all.width / 2 - i->dst_x, i->dst_x + i->w - all.width / 2}), h = std::max({h, all.height / 2 - i->dst_y, i->dst_y + i->h - all.height / 2});
+    // The middle of the output is at an even place, so the corner has to be at one too, or the text would move by a sample.
+    w += w % 2, h += h % 2;
+    FramePtr f = newFrame();
+    f->format = AV_PIX_FMT_RGBA, f->width = 2 * w, f->height = 2 * h, f->color_range = AVCOL_RANGE_JPEG, f->colorspace = AVCOL_SPC_RGB;
+    check(av_frame_get_buffer(f.get(), 0), "Text");
+    memset(f->data[0], 0, size_t(f->linesize[0]) * f->height);
+    for (const ASS_Image* i = images; i; i = i->next) {
+        const int color[4] = {int(i->color >> 24), int(i->color >> 16 & 255), int(i->color >> 8 & 255), 255}, opacity = 255 - int(i->color & 255);
+        for (int y = 0; y < i->h; y++) {
+            uint8_t* px = f->data[0] + int64_t(i->dst_y + y - (all.height / 2 - h)) * f->linesize[0] + 4 * int64_t(i->dst_x - (all.width / 2 - w));
+            for (int x = 0; x < i->w; x++, px += 4) {
+                const int share = i->bitmap[int64_t(y) * i->stride + x] * opacity;
+                for (int c = 0; c < 4; c++) px[c] = uint8_t((px[c] * (65025 - share) + color[c] * share + 32512) / 65025);
+            }
+        }
+    }
+    return f;
+}
+
 TextLayer::TextLayer(const Effects& effects, const Source& source, Size output, const Colors& colors)
     : size_(output), colors_(colors), texts_(effects.texts), shown_(effects.texts.size(), false) {
     if (texts_.empty() && !effects.subtitles.on()) return;
     if (effects.subtitles.on() && (effects.subtitles.size < 10 || effects.subtitles.size > 400)) throw Error("Subtitles can be from 10 to 400 percent large.");
-    const auto data = font();
-    if (!data) throw Error("The font for text is missing.");
-    lib_ = std::make_unique<Library>();
-    lib_->library = ass_library_init();
-    if (!lib_->library) throw std::bad_alloc();
-    ass_set_message_cb(lib_->library, [](int, const char*, va_list, void*) {}, nullptr);
-    ass_add_font(lib_->library, FAMILY, data->data(), int(data->size()));
+    lib_ = open();
     if (!texts_.empty()) lib_->texts = rendererFor(lib_->library, output, 1);
     if (!effects.subtitles.on()) return;
     std::shared_ptr<const TextTrack> track;

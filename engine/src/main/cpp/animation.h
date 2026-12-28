@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "sound.h"
-#include "stage.h"
+#include "compose.h"
 
 /** How a short video becomes an image file that plays, without sound: a GIF or an animated WebP. */
 struct Animation {
@@ -14,6 +13,7 @@ struct Animation {
     /** The size of the finished pictures before they become as small as the animation, and their colors. Zeros for segments without effects. */
     Size picture = {};
     Colors colors = {};
+    Overlay overlay = {};
 };
 
 /** Writes the segments one after the other. Those of another shape than the picture get black borders. */

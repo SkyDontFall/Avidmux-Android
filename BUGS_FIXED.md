@@ -425,6 +425,16 @@ From the git history. Each has a test that would fail if the bug came back.
 | Later parts of a copy could start on a keyframe that needs earlier frames | c1ad4a8 | `ManyCutsTest.copiesOfManyGroups` (open groups) |
 | Android's reader found no video in joined H.264 MP4 files (`avc3`) | 91d5c35 | `JoinTest.h264WithDifferentParameterSets` (phone's decoder) |
 
+## 37. Mixing channels could damage memory and crash the app
+
+- **Status:** fixed, 28 December 2026.
+- **Requirement:** an export or playing never crashes.
+- **Steps:** mix a mono track with a stereo one (new in Phase 6). Or choose each channel of a track, with a video that has another number of channels than the main one (older versions too).
+- **Expected:** the sound is mixed.
+- **Actual:** on the desktop, 5 to 12 of 100 runs of `sound_test mixes` crashed.
+- **Cause:** if a mix has to be made quieter, FFmpeg's `swr_build_matrix2` divides 64 rows of 64 numbers, but it got only as much memory as there are channels. So it changed memory of something else. Now `mixingMatrix()` gives it enough.
+- **Test:** `sound_test mixes`, 200 times.
+
 ## 36. With large text, the Effects panel broke words and cut off buttons
 
 - **Status:** fixed, 28 December 2026.

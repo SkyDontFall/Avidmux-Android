@@ -17,10 +17,7 @@ Mixer::Mixer(const std::vector<SoundTrack>& tracks, const Layout& layout, const 
         // What has a number of channels of its own is mixed to that first.
         p.sound = std::make_unique<SoundStream>(track, layout, track.channels == out ? &format.layout : nullptr, false);
         const AVChannelLayout& own = p.sound->format().layout;
-        if (own.nb_channels != out) {
-            p.matrix.resize(size_t(out) * size_t(own.nb_channels));
-            check(swr_build_matrix2(&own, &format.layout, M_SQRT1_2, M_SQRT1_2, 0, 1, 1, p.matrix.data(), own.nb_channels, AV_MATRIX_ENCODING_NONE, nullptr), "Converting audio");
-        }
+        if (own.nb_channels != out) p.matrix = mixingMatrix(own, format.layout);
         p.block.resize(size_t(own.nb_channels));
         parts_.push_back(std::move(p));
     }

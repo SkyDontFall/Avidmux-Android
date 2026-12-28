@@ -39,7 +39,25 @@ const uint8_t* sideData(const AVFrame* f, AVFrameSideDataType type) {
     return sd ? sd->data : nullptr;
 }
 
+/** White is 75 % of the signal of HLG, and screens raise what the camera saw to the power of 1.2. */
+constexpr double HLG_WHITE = 0.26496256;
+
 }  // namespace
+
+double hdrLevel(AVColorTransferCharacteristic curve, double light) {
+    light = std::max(0., light);
+    if (curve == AVCOL_TRC_SMPTE2084) {
+        const double y = std::pow(light * WHITE_NITS / 10000, 2610. / 16384);
+        return std::pow((3424. / 4096 + 2413. / 128 * y) / (1 + 2392. / 128 * y), 2523. / 32);
+    }
+    const double e = HLG_WHITE * std::pow(light, 1 / 1.2);
+    return e <= 1. / 12 ? std::sqrt(3 * e) : 0.17883277 * std::log(12 * e - 0.28466892) + 0.55991073;
+}
+
+double hdrLight(AVColorTransferCharacteristic curve, double level) {
+    level = std::clamp(level, 0., 1.);
+    return curve == AVCOL_TRC_SMPTE2084 ? fromPq(level) / WHITE_NITS : std::pow(fromHlg(level) / HLG_WHITE, 1.2);
+}
 
 double peakOf(const AVCodecParameters* par, const AVFrame* first) {
     constexpr double USUAL = 1000;

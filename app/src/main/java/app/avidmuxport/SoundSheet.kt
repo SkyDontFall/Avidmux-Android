@@ -192,6 +192,7 @@ private fun TrackCard(
 private fun sourceText(state: EditorState, track: SoundTrack, source: AudioTrack?): String = when (val from = track.from) {
     is SoundFrom.Videos -> "Track ${from.track + 1} of the video" + (source?.let { ": ${it.label}" } ?: "")
     is SoundFrom.Added -> "${state.sounds[from.file]?.name ?: "Added file"}: ${source?.label}, ${formatTime(from.file.durationUs)}"
+    is SoundFrom.Layer -> error("only in exports")
 }
 
 /** Where this track differs from what one would expect. */
@@ -216,6 +217,7 @@ private fun notes(state: EditorState, draft: Draft, track: SoundTrack): List<Str
             },
         )
     }
+    is SoundFrom.Layer -> emptyList()
 }
 
 /** What exports do with it, as far as the settings alone say. */
@@ -481,7 +483,7 @@ fun PlannedTrack.text(number: Int?): String =
 private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave: (Edit, SoundContainer) -> Unit, onDismiss: () -> Unit) {
     val segments: List<Segment> = remember(draft) { draft.exportSegments }
     val edit = remember(draft) {
-        Edit(state.mainOf(segments).source, segments, ExportMode.Copy, tracks = state.soundTracks, startUs = draft.exportStartUs)
+        Edit(state.mainOf(segments).source, segments, ExportMode.Copy, tracks = state.soundTracks, startUs = draft.exportStartUs, layers = draft.exportLayers)
     }
     val plan by produceState<Result<Pair<PlannedTrack, SoundContainer>>?>(null, edit) {
         value = withContext(Dispatchers.IO) {

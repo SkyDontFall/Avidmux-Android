@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <optional>
+
 #include "shaper.h"
 #include "effects.h"
 #include "motion.h"
@@ -100,6 +102,8 @@ enum class SoundCodec { Copy, Aac, Ac3, Flac, Pcm, Opus, Mp3 };
 struct SoundTrack {
     std::shared_ptr<const SoundFile> file;  // an added file, or null for the videos' own sound
     int track = 0;                          // of the added file, or of the videos
+    std::optional<Segment> layer = {};      // instead of both, the sound of this layer alone, which starts at
+    int64_t begins = 0;                     // this time of the export, in nanoseconds, maybe before it
     bool ownLanguage = true;                // else the one below
     std::string language;
     bool isDefault = false;

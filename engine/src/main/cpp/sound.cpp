@@ -291,7 +291,7 @@ std::vector<Piece> piecesOf(const SoundTrack& track, const Layout& layout) {
         return {p};
     }
     std::vector<Piece> v;
-    for (auto& p : layout.parts) {
+    const auto add = [&](const Layout::Part& p) {
         const Source& s = *p.segment.source;
         const int have = s.soundTracks();
         Piece piece{p.out, p.length, nullptr, 0, 0, p.segment.motion, p.segment.startPlace()};
@@ -302,6 +302,15 @@ std::vector<Piece> piecesOf(const SoundTrack& track, const Layout& layout) {
             piece.from = av_rescale_q(piece.motion.reversed ? s.frameEnd(p.segment.last) : s.frame(p.segment.first).pts, s.video()->time_base, NANO) - track.shift;
         }
         v.push_back(std::move(piece));
+    };
+    if (track.layer) {
+        const Layout alone = Layout::of({*track.layer}, NANO);
+        const int64_t end = track.begins + alone.length;
+        if (track.begins > 0) v.push_back({0, track.begins, nullptr, 0, 0});
+        add({*track.layer, track.begins, alone.length});
+        if (end < layout.length) v.push_back({end, layout.length - end, nullptr, 0, 0});
+    } else {
+        for (auto& p : layout.parts) add(p);
     }
     return v;
 }

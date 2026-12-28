@@ -20,6 +20,8 @@ import app.avidmuxport.engine.EngineException
 import app.avidmuxport.engine.ExportMode
 import app.avidmuxport.engine.ExportReport
 import app.avidmuxport.engine.Exporter
+import app.avidmuxport.engine.LayerTrack
+import app.avidmuxport.engine.LayersOver
 import app.avidmuxport.engine.PhoneDecoderException
 import app.avidmuxport.engine.OutputPicture
 import app.avidmuxport.engine.Progress
@@ -73,7 +75,7 @@ sealed interface ExportJob {
     }
 
     /** An image file that plays. */
-    data class Moving(val segments: List<Segment>, val animation: Animation, val name: String, val output: OutputPicture? = null) : ExportJob {
+    data class Moving(val segments: List<Segment>, val animation: Animation, val name: String, val output: OutputPicture? = null, val layers: LayersOver? = null) : ExportJob {
         override val title = "$name.${animation.type.extension}"
         override val summary = "${segments.size} segments as $animation"
     }
@@ -81,7 +83,7 @@ sealed interface ExportJob {
     /** [aspect] is the shape of its frames. */
     data class Sheet(
         val sheet: ContactSheet, val timeline: Timeline, val frames: IntRange, val aspect: Double, val format: PictureFormat, val name: String,
-        val output: OutputPicture? = null,
+        val output: OutputPicture? = null, val layers: List<LayerTrack> = emptyList(),
     ) : ExportJob {
         override val title = "${name}_sheet.${format.extension}"
         override val summary = "$sheet as $format"
@@ -173,7 +175,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                     }
                     is ExportJob.Audio -> saveAudio(work, created, progress)
                     is ExportJob.Pictures -> savePictures(work, created, progress)
-                    is ExportJob.Moving -> saveImage(work.title, work.animation.type.mimeType, created) { work.animation.write(work.segments, it, progress, work.output) }
+                    is ExportJob.Moving -> saveImage(work.title, work.animation.type.mimeType, created) { work.animation.write(work.segments, it, progress, work.output, work.layers) }
                     is ExportJob.Sheet -> saveImage(work.title, work.format.mimeType, created) { saveSheet(work, it, progress) }
                 }.also { log.add("Export finished"); _lastSaved.value = it }
             } catch (e: Exception) {
@@ -290,7 +292,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     private fun saveSheet(work: ExportJob.Sheet, file: ParcelFileDescriptor, progress: Progress) {
-        val picture = work.sheet.draw(work.timeline, work.frames, work.aspect, progress, work.output)
+        val picture = work.sheet.draw(work.timeline, work.frames, work.aspect, progress, work.output, work.layers)
         val type = if (work.format == PictureFormat.Png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         val saved = ParcelFileDescriptor.AutoCloseOutputStream(file.dup()).use { picture.compress(type, 92, it) }
         picture.recycle()

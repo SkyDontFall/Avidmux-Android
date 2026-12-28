@@ -59,8 +59,11 @@ class Timeline private constructor(val segments: List<Segment>, private val over
     /** When a segment begins, which is where the transition to it begins. */
     fun startUsOf(segment: Int): Long = firstTimes[segment]
 
-    /** Where a frame comes from, and if the edit has an [output] of its own, how its picture gets there. */
-    fun sourceFrame(frame: Int, output: OutputPicture? = null): SourceFrame {
+    /** Where a frame comes from, and if the edit has an [output] of its own, how its picture gets there, with what is seen of these [layers] over it. */
+    fun sourceFrame(frame: Int, output: OutputPicture? = null, layers: List<LayerTrack> = emptyList()): SourceFrame =
+        shownFrame(frame, output).let { if (output == null || layers.isEmpty()) it else it.copy(layers = layers.at(startUs(frame))) }
+
+    private fun shownFrame(frame: Int, output: OutputPicture?): SourceFrame {
         val i = segmentAt(frame)
         fun shown(segment: Int, k: Int, mix: Mix? = null) = segments[segment].run { SourceFrame(source, shownAt(k), output?.let { Finish(effects, it) }, mix) }
         val time = mixedAt(i, frame) ?: return shown(i, alone[i].first + frame - firstFrames[i])
@@ -304,8 +307,8 @@ class Timeline private constructor(val segments: List<Segment>, private val over
     }
 }
 
-/** A frame of a video. With a [finish], what the edit makes of it. In a transition, [mix] says what is seen with it. */
-data class SourceFrame(val source: Footage, val frame: Int, val finish: Finish? = null, val mix: Mix? = null) {
+/** A frame of a video. With a [finish], what the edit makes of it. In a transition, [mix] says what is seen with it. The [layers] lie over both. */
+data class SourceFrame(val source: Footage, val frame: Int, val finish: Finish? = null, val mix: Mix? = null, val layers: LayersAt? = null) {
     /** Width by height of the picture as it is seen. */
     val aspect: Double get() = finish?.output?.size?.aspect ?: source.info.displayAspect
 

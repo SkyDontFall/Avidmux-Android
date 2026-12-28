@@ -12,10 +12,11 @@ void eachSeen(const std::vector<Segment>& segments, AVRational base, const std::
     // When a frame ends is known only with the next one.
     SeenFrame waiting{};
     bool any = false;
+    int number = 0;
     const auto add = [&](SeenFrame next) {
         next.start = any ? next.start : 0;
         if (any) waiting.end = next.start, use(waiting);
-        waiting = next, any = true;
+        waiting = next, waiting.number = number++, any = true;
     };
     for (size_t i = 0; i < segments.size(); i++) {
         const Segment& s = segments[i];

@@ -85,7 +85,7 @@ def make_key(folder, *password):
     if not password:
         print("Choose a password for the key, with at least 6 characters. You do not see it while you type.\n", flush=True)
     run(java("keytool"), "-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-alias", ALIAS, "-keyalg", "RSA", "-keysize", "4096",
-        "-validity", "36500", "-dname", "CN=Reelseam", *storepass)
+        "-validity", "36500", "-dname", "CN=ReelSeam", *storepass)
     print(f"\nDone. Copy {key} to a second safe place, and keep the password there too.")
 
 
@@ -143,11 +143,11 @@ def sign(folder, *password):
             check(True, f"the {signed.stem} APK is aligned for 16 KB pages")
         DIST.mkdir(exist_ok=True)
         kind = "-throwaway-key" if password else ""
-        for apk, to in ((shipping, f"AvidmuxPort-{version}{kind}.apk"), (debug, f"AvidmuxPort-{version}{kind}-debug.apk")):
+        for apk, to in ((shipping, f"ReelSeam-{version}{kind}.apk"), (debug, f"ReelSeam-{version}{kind}-debug.apk")):
             shutil.copyfile(apk, DIST / to)
             print(f"dist/{to}: {apk.stat().st_size:,} bytes, SHA-256 {hashlib.sha256((DIST / to).read_bytes()).hexdigest()}")
         # Turns the line numbers of crash reports back into those of the source.
-        shutil.copyfile(outputs / "mapping/release/mapping.txt", DIST / f"AvidmuxPort-{version}{kind}-mapping.txt")
+        shutil.copyfile(outputs / "mapping/release/mapping.txt", DIST / f"ReelSeam-{version}{kind}-mapping.txt")
 
 
 def main():

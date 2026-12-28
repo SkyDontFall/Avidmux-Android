@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AvidmuxPort"
+rootProject.name = "ReelSeam"
 include(":app", ":engine")

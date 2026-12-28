@@ -6,13 +6,13 @@
 #        run.sh library     builds the engine for the app's desktop tests (app/src/test); needs a JDK
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-CPP=../main/cpp; OUT="${OUT:-/tmp/avidmux-host}"; mkdir -p "$OUT"
+CPP=../main/cpp; OUT="${OUT:-/tmp/reelseam-host}"; mkdir -p "$OUT"
 FLAGS="-std=c++20 -O2 -Wall -Wextra -Wno-deprecated-declarations -I$CPP -Icpp $(pkg-config --cflags libavformat libavcodec libavfilter libswscale libswresample libavutil)"
 LIBS="$(pkg-config --libs libavformat libavcodec libavfilter libswscale libswresample libavutil) -lass -lvidstab"  # the headers of libass and vid.stab are in the usual folder
 if [[ "$1" == library ]]; then
   LIBRARY=../../../app/src/test/jniLibs; mkdir -p $LIBRARY
   JDK="$(cygpath -u "$JAVA_HOME" 2>/dev/null || echo "$JAVA_HOME")"
-  LIB=libavidmux_engine.so; [[ "$OSTYPE" == linux* ]] || LIB=avidmux_engine.dll
+  LIB=libreelseam_engine.so; [[ "$OSTYPE" == linux* ]] || LIB=reelseam_engine.dll
   mkdir -p "$OUT/library"; pids=()
   for f in $CPP/*.cpp jni/host_jni.cpp; do
     o="$OUT/library/$(basename "$f").o"

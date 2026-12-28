@@ -13,7 +13,7 @@ are then joined like different videos, with parameter sets in front of every key
 - Desktop: `PRESET=veryfast engine/src/hostTest/run.sh smart_test`, with x264 instead of a phone's encoder.
 - Phone: `SmartCutTest`. It uses the phone's encoder, and checks the result with FFmpeg's and the phone's decoder:
 
-      adb shell am instrument -w -e class app.avidmuxport.engine.SmartCutTest app.avidmuxport.engine.test/androidx.test.runner.AndroidJUnitRunner
+      adb shell am instrument -w -e class app.reelseam.engine.SmartCutTest app.reelseam.engine.test/androidx.test.runner.AndroidJUnitRunner
 
 ## Desktop result (22 December 2026)
 

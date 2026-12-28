@@ -328,7 +328,7 @@ Measure each one on a phone before changing it.
   is enough.
 - **Making an empty frame** is written in several files, such as `reencode.cpp`, `images.cpp`, `grab.cpp` and `animation.cpp`. One function can
   replace them.
-- **`jni.cpp:227`** and `Edit.flat` and `class Flat` in Kotlin (`engine/src/main/java/app/avidmuxport/engine/Edit.kt:376`) must agree on the order of
+- **`jni.cpp:227`** and `Edit.flat` and `class Flat` in Kotlin (`engine/src/main/java/app/reelseam/engine/Edit.kt:376`) must agree on the order of
   3 long and 19 int values for each track. The same is true for the 11 numbers of each segment (`jni.cpp:217` and `nativeRanges`, `Speed.kt:103`).
   The flat arrays stay (decision 6), but give the places names on both sides, and add a desktop test in which
   every value is different.

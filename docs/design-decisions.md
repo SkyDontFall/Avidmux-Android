@@ -86,7 +86,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 1. The engine is C++ over the FFmpeg libraries, behind JNI
 
-- **Files:** `engine/src/main/cpp/jni.cpp`, `engine/src/main/cpp/common.h`, `engine/src/main/cpp/CMakeLists.txt`, `engine/src/main/java/app/avidmuxport/engine/Native.kt`
+- **Files:** `engine/src/main/cpp/jni.cpp`, `engine/src/main/cpp/common.h`, `engine/src/main/cpp/CMakeLists.txt`, `engine/src/main/java/app/reelseam/engine/Native.kt`
 - **Reason, and whether it holds:** `BUILD_PROMPT.md`, "Stack", requires it: "FFmpeg libraries through a small C/C++ JNI layer. Never run an ffmpeg binary." Frame-exact work needs single packets and frames. Still necessary.
 - **Strongest alternative:** Android's own `MediaExtractor`, `MediaCodec` and `MediaMuxer`. Gain: a much smaller app and no native build. Cost: fewer file types, and results that differ between phones.
 - **Verdict:** `keep`
@@ -122,7 +122,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 5. Kotlin holds a number for each open file, and work in progress shares ownership of it
 
-- **Files:** `engine/src/main/cpp/jni.cpp`, `engine/src/main/cpp/source.h`, `engine/src/main/java/app/avidmuxport/engine/Native.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSource.kt`, `engine/src/main/cpp/images.h`, `engine/src/main/java/app/avidmuxport/engine/Images.kt`
+- **Files:** `engine/src/main/cpp/jni.cpp`, `engine/src/main/cpp/source.h`, `engine/src/main/java/app/reelseam/engine/Native.kt`, `engine/src/main/java/app/reelseam/engine/VideoSource.kt`, `engine/src/main/cpp/images.h`, `engine/src/main/java/app/reelseam/engine/Images.kt`
 - **Reason, and whether it holds:** Closing a video during a search crashed the app (bug 1). Now the memory stays until the last work with it is done.
 - **Strongest alternative:** A lock that makes closing wait for the work. Gain: no table of handles. Cost: closing blocks, on the main thread too.
 - **Verdict:** `keep`
@@ -131,7 +131,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 6. An edit crosses JNI as flat arrays, and file information comes back as JSON
 
-- **Files:** `engine/src/main/cpp/jni.cpp`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/Native.kt`, `engine/src/main/java/app/avidmuxport/engine/Sound.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSource.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt`, `engine/src/hostTest/jni/host_jni.cpp`
+- **Files:** `engine/src/main/cpp/jni.cpp`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/Native.kt`, `engine/src/main/java/app/reelseam/engine/Sound.kt`, `engine/src/main/java/app/reelseam/engine/VideoSource.kt`, `engine/src/main/java/app/reelseam/engine/VideoSettings.kt`, `engine/src/hostTest/jni/host_jni.cpp`
 - **Reason, and whether it holds:** One call needs no look-up of Kotlin classes and fields from C++, so names on the Kotlin side can change freely. Phase 4 made the arrays longer: `exportReencode` has 25 parameters now, and `VideoSettings` crosses as 8 numbers. Checked again because of that.
 - **Strongest alternative:** Pass Kotlin objects and read their fields through JNI, or pass one JSON text. Gain: names instead of a fixed order. Cost: look-ups by name that fail only at run time, or a JSON reader in C++, which the engine does not have.
 - **Verdict:** `keep`
@@ -140,7 +140,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 7. Opening reads the whole file and inspects every video packet
 
-- **Files:** `engine/src/main/cpp/source.cpp`, `engine/src/main/cpp/source.h`, `engine/src/main/cpp/bitstream.cpp`, `engine/src/main/cpp/bitstream.h`, `engine/src/main/java/app/avidmuxport/engine/FrameIndex.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSource.kt`, `engine/src/main/cpp/describe.cpp`, `engine/src/main/cpp/describe.h`, `engine/src/main/java/app/avidmuxport/engine/Details.kt`
+- **Files:** `engine/src/main/cpp/source.cpp`, `engine/src/main/cpp/source.h`, `engine/src/main/cpp/bitstream.cpp`, `engine/src/main/cpp/bitstream.h`, `engine/src/main/java/app/reelseam/engine/FrameIndex.kt`, `engine/src/main/java/app/reelseam/engine/VideoSource.kt`, `engine/src/main/cpp/describe.cpp`, `engine/src/main/cpp/describe.h`, `engine/src/main/java/app/reelseam/engine/Details.kt`
 - **Reason, and whether it holds:** Frame numbers have to be exact, and the marks for keyframes in a file can be wrong or miss open groups of pictures. `bitstream.h` says: "read from the bitstream itself, not from container flags". Since Phase 4, opening also reads the text of subtitles, and refuses files that this app cannot decode.
 - **Strongest alternative:** Trust the table of an MP4 file and read others in the background. Gain: long files open sooner. Cost: two ways to index, wrong cut points when the flags are wrong, and MKV, TS and AVI have no such table.
 - **Verdict:** `keep`
@@ -158,7 +158,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 9. A lossless export cuts only at clean places and keeps parameter sets inside the stream
 
-- **Files:** `engine/src/main/cpp/remux.cpp`, `engine/src/main/cpp/remux.h`, `engine/src/main/cpp/join.cpp`, `engine/src/main/cpp/join.h`, `engine/src/main/cpp/bitstream.cpp`, `engine/src/main/cpp/source.cpp`, `engine/src/main/java/app/avidmuxport/engine/CopyPlan.kt`, `engine/src/main/java/app/avidmuxport/engine/FrameIndex.kt`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/Container.kt`
+- **Files:** `engine/src/main/cpp/remux.cpp`, `engine/src/main/cpp/remux.h`, `engine/src/main/cpp/join.cpp`, `engine/src/main/cpp/join.h`, `engine/src/main/cpp/bitstream.cpp`, `engine/src/main/cpp/source.cpp`, `engine/src/main/java/app/reelseam/engine/CopyPlan.kt`, `engine/src/main/java/app/reelseam/engine/FrameIndex.kt`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/Container.kt`
 - **Reason, and whether it holds:** Packets can only be copied from a picture that needs no earlier one. Joined videos can have different parameter sets, so these go in front of every keyframe. H.264 in MP4 is labelled `avc1`, because Android's reader does not know `avc3` (bug 6, decided by the user).
 - **Strongest alternative:** Smart cut: encode only the frames around a cut. Gain: exact cuts with almost no loss. Cost: it is proven on one phone only.
 - **Verdict:** `keep`
@@ -185,7 +185,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 12. One place turns cuts, shifts and added files into times
 
-- **Files:** `engine/src/main/cpp/sound.cpp`, `engine/src/main/cpp/sound.h`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`
+- **Files:** `engine/src/main/cpp/sound.cpp`, `engine/src/main/cpp/sound.h`, `engine/src/main/java/app/reelseam/engine/Edit.kt`
 - **Reason, and whether it holds:** The brief requires one time mapping for preview, normalizing and all exports (`piecesOf` and `Layout`).
 - **Strongest alternative:** None known.
 - **Verdict:** `keep`
@@ -194,7 +194,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 13. The preview, the search for the peak and every conversion read the same finished sound
 
-- **Files:** `engine/src/main/cpp/audio.cpp`, `engine/src/main/cpp/audio.h`, `engine/src/main/cpp/soundwrite.cpp`, `engine/src/main/cpp/jni.cpp`, `app/src/main/java/app/avidmuxport/PlayedSound.kt`, `engine/src/main/java/app/avidmuxport/engine/Loudness.kt`, `app/src/main/java/app/avidmuxport/TimelineArt.kt`
+- **Files:** `engine/src/main/cpp/audio.cpp`, `engine/src/main/cpp/audio.h`, `engine/src/main/cpp/soundwrite.cpp`, `engine/src/main/cpp/jni.cpp`, `app/src/main/java/app/reelseam/PlayedSound.kt`, `engine/src/main/java/app/reelseam/engine/Loudness.kt`, `app/src/main/java/app/reelseam/TimelineArt.kt`
 - **Reason, and whether it holds:** The brief prefers one implementation. What the user hears is then what is exported. The waveform of Phase 4 follows the same pieces of sound.
 - **Strongest alternative:** Audio processors of ExoPlayer for the preview. Gain: less data through JNI. Cost: gain, mixing, shift and added files would exist twice, and sound that the phone cannot decode would stay silent.
 - **Verdict:** `keep`
@@ -203,7 +203,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 14. Picture and sound are planned separately, and both exporters drive the same sound writers
 
-- **Files:** `engine/src/main/cpp/soundwrite.cpp`, `engine/src/main/cpp/soundwrite.h`, `engine/src/main/cpp/remux.cpp`, `engine/src/main/cpp/reencode.cpp`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/Sound.kt`, `engine/src/main/cpp/subtitles.cpp`
+- **Files:** `engine/src/main/cpp/soundwrite.cpp`, `engine/src/main/cpp/soundwrite.h`, `engine/src/main/cpp/remux.cpp`, `engine/src/main/cpp/reencode.cpp`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/Sound.kt`, `engine/src/main/cpp/subtitles.cpp`
 - **Reason, and whether it holds:** The brief requires it, so that each combination of copied and converted needs no exporter of its own.
 - **Strongest alternative:** None known.
 - **Verdict:** `keep`
@@ -212,7 +212,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 15. An added audio file is read once in full to note its real times
 
-- **Files:** `engine/src/main/cpp/sound.cpp`, `engine/src/main/cpp/sound.h`, `engine/src/main/java/app/avidmuxport/engine/VideoSource.kt`
+- **Files:** `engine/src/main/cpp/sound.cpp`, `engine/src/main/cpp/sound.h`, `engine/src/main/java/app/reelseam/engine/VideoSource.kt`
 - **Reason, and whether it holds:** The brief forbids seeking by an estimated bitrate, because MP3 with a changing bitrate would drift. WAV is read in pieces of 20 ms, as copies consist of whole pieces (bug 10).
 - **Strongest alternative:** Use FFmpeg's own seeking. Gain: files open sooner. Cost: FFmpeg guesses places in MP3, AAC and AC3 files.
 - **Verdict:** `keep`
@@ -230,7 +230,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 17. The engine alone says which file type fits copied sound
 
-- **Files:** `engine/src/main/cpp/soundwrite.cpp`, `engine/src/main/cpp/soundwrite.h`, `engine/src/main/cpp/jni.cpp`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/Native.kt`, `engine/src/hostTest/cpp/sound_test.cpp`
+- **Files:** `engine/src/main/cpp/soundwrite.cpp`, `engine/src/main/cpp/soundwrite.h`, `engine/src/main/cpp/jni.cpp`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/Native.kt`, `engine/src/hostTest/cpp/sound_test.cpp`
 - **Reason, and whether it holds:** Until Phase 3 the rule existed twice, and the desktop test checked the copy that the app did not use.
 - **Strongest alternative:** The rule in Kotlin only. Gain: one call through JNI less. Cost: the desktop test of the engine could not check it.
 - **Verdict:** `keep`
@@ -239,7 +239,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 18. What the user sees is decoded in software; only exports can use the phone's decoder, if the user wants
 
-- **Files:** `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`, `engine/src/main/cpp/black.cpp`, `engine/src/main/cpp/black.h`, `engine/src/main/cpp/render.cpp`, `engine/src/main/cpp/render.h`, `engine/src/main/java/app/avidmuxport/engine/BlackFrames.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSource.kt`, `engine/src/main/java/app/avidmuxport/engine/HardwareDecoding.kt`, `app/src/main/java/app/avidmuxport/PhoneDecoders.kt`, `app/src/main/java/app/avidmuxport/EncoderSettings.kt`
+- **Files:** `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`, `engine/src/main/cpp/black.cpp`, `engine/src/main/cpp/black.h`, `engine/src/main/cpp/render.cpp`, `engine/src/main/cpp/render.h`, `engine/src/main/java/app/reelseam/engine/BlackFrames.kt`, `engine/src/main/java/app/reelseam/engine/VideoSource.kt`, `engine/src/main/java/app/reelseam/engine/HardwareDecoding.kt`, `app/src/main/java/app/reelseam/PhoneDecoders.kt`, `app/src/main/java/app/reelseam/EncoderSettings.kt`
 - **Reason, and whether it holds:** Stills are the exact reference, so they must be the same on every phone. `ROADMAP.md`, Phase 4 Part D, asks for the phone's decoder as a choice for exports, with software as the default. Both reasons hold.
 - **Strongest alternative:** The phone's decoder as the default. Gain: less battery for everybody. Cost: `ROADMAP.md` wants software as the default, results would depend on the phone, and on the test phone H.264 and VP9 take longer.
 - **Verdict:** `keep`
@@ -248,7 +248,7 @@ Decisions 43 to 60 are new. The check of Phase 3, with all its measurements, is 
 
 ### 19. The phone's encoder is the automatic choice for re-encoding, and only it gets a constant bitrate of 1.3 times the source
 
-- **Files:** `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/reencode.h`, `engine/src/main/cpp/encoder.cpp`, `engine/src/main/cpp/encoder.h`, `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt`, `engine/ffmpeg/patches/0001-mediacodecenc-input-layout.patch`, `engine/ffmpeg/patches/0003-mediacodecenc-keep-keyframes.patch`
+- **Files:** `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/reencode.h`, `engine/src/main/cpp/encoder.cpp`, `engine/src/main/cpp/encoder.h`, `engine/src/main/java/app/reelseam/engine/VideoSettings.kt`, `engine/ffmpeg/patches/0001-mediacodecenc-input-layout.patch`, `engine/ffmpeg/patches/0003-mediacodecenc-keep-keyframes.patch`
 - **Reason, and whether it holds:** The phone's encoder is fast and saves battery. Phone encoders tend to stay below the rate they are given, so they get more. The encoder must return every frame, otherwise the export fails. Users who want more quality for the same size now have the encoders of decision 48.
 - **Strongest alternative:** x264 as the automatic choice. Gain: the same result on every phone. Cost: much slower, and more battery.
 - **Verdict:** `keep`
@@ -372,7 +372,7 @@ All runs, in ms:
 
 ### 22. Timeline, draft and undo steps never change; every operation returns a new one
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Timeline.kt`, `engine/src/main/java/app/avidmuxport/engine/Draft.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Timeline.kt`, `engine/src/main/java/app/reelseam/engine/Draft.kt`
 - **Reason, and whether it holds:** The brief requires pure functions with unit tests. Undo keeps up to 100 earlier drafts.
 - **Strongest alternative:** A list of commands that can be reversed. Gain: less memory. Cost: every operation needs a second one that takes it back.
 - **Verdict:** `keep`
@@ -381,7 +381,7 @@ All runs, in ms:
 
 ### 23. Until the user changes the audio, there is no list of tracks, and one older choice counts instead
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Draft.kt`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/Sound.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `app/src/main/java/app/avidmuxport/ExportSheet.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Draft.kt`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/Sound.kt`, `engine/src/main/java/app/reelseam/engine/Project.kt`, `app/src/main/java/app/reelseam/ExportSheet.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`
 - **Reason, and whether it holds:** The brief requires that untouched audio follows the main video and "must export as it does today". The older choice "original or AAC" for frame-exact exports therefore still counts.
 - **Strongest alternative:** Always keep a list and drop the older choice. Gain: one state less. Cost: the export sheet changes, projects of version 1 have to be translated, and the requirement would be broken.
 - **Verdict:** `keep`
@@ -390,7 +390,7 @@ All runs, in ms:
 
 ### 24. Projects are JSON files with a version number, and refer to files
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `app/src/main/java/app/avidmuxport/ProjectStore.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt`, `engine/src/main/java/app/avidmuxport/engine/Subtitles.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Project.kt`, `app/src/main/java/app/reelseam/ProjectStore.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`, `engine/src/main/java/app/reelseam/engine/VideoSettings.kt`, `engine/src/main/java/app/reelseam/engine/Subtitles.kt`
 - **Reason, and whether it holds:** The brief requires a version number, opening older versions and finding moved files again. Version 3 has markers at points in time. A newer version is refused, because unknown settings would be lost without a word.
 - **Strongest alternative:** A database or a copy of the videos inside the project. Gain: files cannot go missing. Cost: the size of the videos.
 - **Verdict:** `keep`
@@ -399,7 +399,7 @@ All runs, in ms:
 
 ### 25. The shift of a track is kept in whole milliseconds
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Sound.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `app/src/main/java/app/avidmuxport/SoundSheet.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Sound.kt`, `engine/src/main/java/app/reelseam/engine/Project.kt`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `app/src/main/java/app/reelseam/SoundSheet.kt`
 - **Reason, and whether it holds:** The brief says "Time shift in milliseconds".
 - **Strongest alternative:** Samples or nanoseconds. Gain: finer steps. Cost: numbers that nobody can type or hear; 1 ms is far below the 50 ms allowed for copies.
 - **Verdict:** `keep`
@@ -408,7 +408,7 @@ All runs, in ms:
 
 ### 26. The app offers only the sound formats that Android's own reader finds in each file type
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/Sound.kt`, `app/src/main/java/app/avidmuxport/SoundSheet.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/SoundTracksTest.kt`, `engine/src/main/java/app/avidmuxport/engine/Container.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/OutputsTest.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/Sound.kt`, `app/src/main/java/app/reelseam/SoundSheet.kt`, `engine/src/androidTest/java/app/reelseam/engine/SoundTracksTest.kt`, `engine/src/main/java/app/reelseam/engine/Container.kt`, `engine/src/androidTest/java/app/reelseam/engine/OutputsTest.kt`
 - **Reason, and whether it holds:** The brief requires a test for each pair. The first phone run of Phase 3 corrected the table (bug 8). FLV files are the exception, as Android finds nothing in them (see 47).
 - **Strongest alternative:** Offer all that FFmpeg can write. Gain: more choice. Cost: files that this phone cannot play.
 - **Verdict:** `keep`
@@ -417,7 +417,7 @@ All runs, in ms:
 
 ### 27. Sound can be saved as AC3 and E-AC3 files, with a warning
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `app/src/main/java/app/avidmuxport/SoundSheet.kt`, `app/src/main/java/app/avidmuxport/ExportSheet.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Edit.kt`, `app/src/main/java/app/reelseam/SoundSheet.kt`, `app/src/main/java/app/reelseam/ExportSheet.kt`
 - **Reason, and whether it holds:** The user decided it (bug 9). Android has no reader for these files, but other players do.
 - **Strongest alternative:** Put this sound into MKA files. Android's reader for Matroska does not know AC3 either (bug 8), so nothing is gained.
 - **Verdict:** `keep`
@@ -426,7 +426,7 @@ All runs, in ms:
 
 ### 28. The engine holds a few functions that only tests use
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/java/app/avidmuxport/engine/FrameIndex.kt`, `engine/src/main/java/app/avidmuxport/engine/Native.kt`, `engine/src/main/cpp/jni.cpp`, `engine/src/main/cpp/remux.cpp`, `engine/src/main/cpp/soundwrite.cpp`, `engine/src/androidTest/java/app/avidmuxport/engine/Sync.kt`, `engine/src/main/java/app/avidmuxport/engine/HardwareDecoding.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/java/app/reelseam/engine/FrameIndex.kt`, `engine/src/main/java/app/reelseam/engine/Native.kt`, `engine/src/main/cpp/jni.cpp`, `engine/src/main/cpp/remux.cpp`, `engine/src/main/cpp/soundwrite.cpp`, `engine/src/androidTest/java/app/reelseam/engine/Sync.kt`, `engine/src/main/java/app/reelseam/engine/HardwareDecoding.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`
 - **Reason, and whether it holds:** Tests of two modules use them: `Edit.exactTrim` and `losslessTrim` in `app/` and `engine/`. The hashes of packets and the reading of sound need the native library. New in Phase 4: `breakPhoneDecoder`, which makes the phone's decoder fail at one frame.
 - **Strongest alternative:** A separate module or library for tests. Gain: a little less in the app. Cost: a third module and a second native library, or the same helper written twice.
 - **Verdict:** `keep`
@@ -435,7 +435,7 @@ All runs, in ms:
 
 ### 29. One view model holds one state that never changes
 
-- **Files:** `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `app/src/main/java/app/avidmuxport/EditorScreen.kt`, `app/src/main/java/app/avidmuxport/SoundSheet.kt`, `app/src/main/java/app/avidmuxport/ExportSheet.kt`, `app/src/main/java/app/avidmuxport/TimelineView.kt`, `app/src/main/java/app/avidmuxport/Viewport.kt`, `app/src/main/java/app/avidmuxport/Format.kt`, `app/src/main/java/app/avidmuxport/Settings.kt`, `app/src/main/java/app/avidmuxport/GoToPanel.kt`, `app/src/main/java/app/avidmuxport/Messages.kt`, `app/src/main/java/app/avidmuxport/SubtitleSheet.kt`, `app/src/main/java/app/avidmuxport/EncoderSettings.kt`
+- **Files:** `app/src/main/java/app/reelseam/EditorViewModel.kt`, `app/src/main/java/app/reelseam/EditorScreen.kt`, `app/src/main/java/app/reelseam/SoundSheet.kt`, `app/src/main/java/app/reelseam/ExportSheet.kt`, `app/src/main/java/app/reelseam/TimelineView.kt`, `app/src/main/java/app/reelseam/Viewport.kt`, `app/src/main/java/app/reelseam/Format.kt`, `app/src/main/java/app/reelseam/Settings.kt`, `app/src/main/java/app/reelseam/GoToPanel.kt`, `app/src/main/java/app/reelseam/Messages.kt`, `app/src/main/java/app/reelseam/SubtitleSheet.kt`, `app/src/main/java/app/reelseam/EncoderSettings.kt`
 - **Reason, and whether it holds:** The brief requires a single activity, a view model and `StateFlow`. Timeline, sound, subtitles, playing and files depend on each other: undo must reach all of them. `EditorViewModel.kt` has about 900 lines now.
 - **Strongest alternative:** Several view models, for example one for sound. Gain: smaller files. Cost: two owners of one undo history.
 - **Verdict:** `keep`
@@ -444,7 +444,7 @@ All runs, in ms:
 
 ### 30. ExoPlayer plays one item per segment; its sound is a WAV file that does not exist
 
-- **Files:** `app/src/main/java/app/avidmuxport/EditPlayer.kt`, `app/src/main/java/app/avidmuxport/PlayedSound.kt`
+- **Files:** `app/src/main/java/app/reelseam/EditPlayer.kt`, `app/src/main/java/app/reelseam/PlayedSound.kt`
 - **Reason, and whether it holds:** The brief asks to hand the engine's samples to ExoPlayer through a media source of our own. A WAV file is the simplest form that ExoPlayer reads and can seek in. Lengths above 4 GB use RF64. `StopAfterPlay` works around a fault of Media3 1.11.2: sound that fits into the buffer completely never started (bug 18).
 - **Strongest alternative:** `CompositionPlayer` of Media3. Gain: made for edits with cuts. Cost: it decodes the sound with the phone, so the preview would differ from the export, and a new dependency.
 - **Verdict:** `keep`
@@ -453,7 +453,7 @@ All runs, in ms:
 
 ### 31. Still pictures come from one thread, with at most two decoders and a store of decoded frames
 
-- **Files:** `app/src/main/java/app/avidmuxport/Stills.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/jni.cpp`
+- **Files:** `app/src/main/java/app/reelseam/Stills.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/jni.cpp`
 - **Reason, and whether it holds:** The comment says why there are two: each decoder keeps many frames. The size of the store, 160 MB each, had no written reason. The measurement gives one: it is a middle way between the memory and the time of a step back.
 - **Strongest alternative:** A store of another size. Smaller: less memory, so Android stops the app less often, but stepping back decodes again more often. Larger: the opposite.
 - **Verdict:** `keep`
@@ -498,7 +498,7 @@ All runs:
 
 ### 32. Exports run apart from the screens, one at a time, with a foreground service
 
-- **Files:** `app/src/main/java/app/avidmuxport/ExportManager.kt`, `app/src/main/java/app/avidmuxport/ExportService.kt`, `app/src/main/java/app/avidmuxport/App.kt`, `app/src/main/AndroidManifest.xml`
+- **Files:** `app/src/main/java/app/reelseam/ExportManager.kt`, `app/src/main/java/app/reelseam/ExportService.kt`, `app/src/main/java/app/reelseam/App.kt`, `app/src/main/AndroidManifest.xml`
 - **Reason, and whether it holds:** Android stops work in the background without such a service. `ServiceCompat` is not used, because version 1.20.0 drops the service type (comment in the code, and the table in `BUGS_FIXED.md`). No reason is written down for one export at a time.
 - **Strongest alternative:** WorkManager. Gain: Android would restart the work. Cost: an export cannot continue from the middle, and it needs the same service for long work.
 - **Verdict:** `keep`
@@ -507,7 +507,7 @@ All runs:
 
 ### 33. Results are written as hidden files in the shared storage, and left-over ones are deleted at the start
 
-- **Files:** `app/src/main/java/app/avidmuxport/ExportManager.kt`, `app/src/main/java/app/avidmuxport/App.kt`
+- **Files:** `app/src/main/java/app/reelseam/ExportManager.kt`, `app/src/main/java/app/reelseam/App.kt`
 - **Reason, and whether it holds:** A half-finished file must not be seen. Android deletes hidden files only after a week, and one was left behind when Android stopped the app (95aae63). With access to all videos, Android also shows the unfinished files of other apps, so the clean-up asks only for the app's own.
 - **Strongest alternative:** Write to the app's own folder and copy at the end. Gain: nothing to clean up. Cost: twice the space and time for large videos.
 - **Verdict:** `keep`
@@ -516,7 +516,7 @@ All runs:
 
 ### 34. The edit is kept in a session file shortly after each change
 
-- **Files:** `app/src/main/java/app/avidmuxport/ProjectStore.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`
+- **Files:** `app/src/main/java/app/reelseam/ProjectStore.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`
 - **Reason, and whether it holds:** An edit must survive a crash or a stop by Android. The user is asked only if something would be lost (bug 2).
 - **Strongest alternative:** The saved state that Android offers. Gain: less code. Cost: it is lost when the app crashes or is swiped away.
 - **Verdict:** `keep`
@@ -525,7 +525,7 @@ All runs:
 
 ### 35. The app takes lasting permission to read chosen files and never gives it back
 
-- **Files:** `app/src/main/java/app/avidmuxport/Videos.kt`, `app/src/main/java/app/avidmuxport/ProjectStore.kt`, `app/src/main/java/app/avidmuxport/MediaPicker.kt`, `app/src/main/java/app/avidmuxport/ImageSeries.kt`
+- **Files:** `app/src/main/java/app/reelseam/Videos.kt`, `app/src/main/java/app/reelseam/ProjectStore.kt`, `app/src/main/java/app/reelseam/MediaPicker.kt`, `app/src/main/java/app/reelseam/ImageSeries.kt`
 - **Reason, and whether it holds:** Projects, recent files and the session must open the files again later.
 - **Strongest alternative:** Give a permission back when nothing refers to the file. Gain: the limit of 512 per app is reached later. Cost: the app cannot know every project the user saved elsewhere.
 - **Verdict:** `keep`
@@ -534,7 +534,7 @@ All runs:
 
 ### 36. The activity handles turning by itself
 
-- **Files:** `app/src/main/AndroidManifest.xml`, `app/src/main/java/app/avidmuxport/MainActivity.kt`, `app/src/main/java/app/avidmuxport/EditorScreen.kt`, `app/src/main/res/values/themes.xml`, `app/src/main/res/values/strings.xml`
+- **Files:** `app/src/main/AndroidManifest.xml`, `app/src/main/java/app/reelseam/MainActivity.kt`, `app/src/main/java/app/reelseam/EditorScreen.kt`, `app/src/main/res/values/themes.xml`, `app/src/main/res/values/strings.xml`
 - **Reason, and whether it holds:** Open sheets, typed text and a file being chosen were lost when Android started the screen again (bug 11).
 - **Strongest alternative:** Save the state of each sheet and field. Gain: it also survives a stop by Android. Cost: every new control has to save its own state.
 - **Verdict:** `keep`
@@ -543,7 +543,7 @@ All runs:
 
 ### 37. The diagnostic log never holds names, and nothing is sent
 
-- **Files:** `app/src/main/java/app/avidmuxport/DiagnosticLog.kt`, `app/src/main/java/app/avidmuxport/AboutScreen.kt`
+- **Files:** `app/src/main/java/app/reelseam/DiagnosticLog.kt`, `app/src/main/java/app/reelseam/AboutScreen.kt`
 - **Reason, and whether it holds:** The brief rules out network access and analytics. The user reads the log and decides whether to share it.
 - **Strongest alternative:** A crash service. Gain: reports come by themselves. Cost: needs the network, against the brief.
 - **Verdict:** `keep`
@@ -570,7 +570,7 @@ All runs:
 
 ### 40. Desktop tests use the same engine code, with FFmpeg in place of the phone's encoder and decoder
 
-- **Files:** `engine/src/hostTest/run.sh`, `engine/src/hostTest/cpp/animation_test.cpp`, `engine/src/hostTest/cpp/barcode.h`, `engine/src/hostTest/cpp/black_test.cpp`, `engine/src/hostTest/cpp/copy_test.cpp`, `engine/src/hostTest/cpp/decoder_test.cpp`, `engine/src/hostTest/cpp/encoder_test.cpp`, `engine/src/hostTest/cpp/extras_test.cpp`, `engine/src/hostTest/cpp/grab_test.cpp`, `engine/src/hostTest/cpp/helpers.h`, `engine/src/hostTest/cpp/images_test.cpp`, `engine/src/hostTest/cpp/index_test.cpp`, `engine/src/hostTest/cpp/join_test.cpp`, `engine/src/hostTest/cpp/output_test.cpp`, `engine/src/hostTest/cpp/pair_test.cpp`, `engine/src/hostTest/cpp/reencode_test.cpp`, `engine/src/hostTest/cpp/sample_test.cpp`, `engine/src/hostTest/cpp/smart_test.cpp`, `engine/src/hostTest/cpp/sound_test.cpp`, `engine/src/hostTest/cpp/sync.h`, `engine/src/hostTest/jni/android/bitmap.h`, `engine/src/hostTest/jni/android/log.h`, `engine/src/hostTest/jni/host_jni.cpp`, `app/src/test/java/app/avidmuxport/CompareTest.kt`, `app/src/test/java/app/avidmuxport/DecoderTest.kt`, `app/src/test/java/app/avidmuxport/EditingTest.kt`, `app/src/test/java/app/avidmuxport/EncoderTest.kt`, `app/src/test/java/app/avidmuxport/ExportingTest.kt`, `app/src/test/java/app/avidmuxport/FileSizeTest.kt`, `app/src/test/java/app/avidmuxport/FormatTest.kt`, `app/src/test/java/app/avidmuxport/Host.kt`, `app/src/test/java/app/avidmuxport/ImageSeriesTest.kt`, `app/src/test/java/app/avidmuxport/LayoutTest.kt`, `app/src/test/java/app/avidmuxport/MediaPickerTest.kt`, `app/src/test/java/app/avidmuxport/MoreExportsTest.kt`, `app/src/test/java/app/avidmuxport/NamedMarkerTest.kt`, `app/src/test/java/app/avidmuxport/PictureSizeTest.kt`, `app/src/test/java/app/avidmuxport/PictureViewTest.kt`, `app/src/test/java/app/avidmuxport/PlaybackTest.kt`, `app/src/test/java/app/avidmuxport/PrivateDataTest.kt`, `app/src/test/java/app/avidmuxport/ProjectsTest.kt`, `app/src/test/java/app/avidmuxport/ScreenTest.kt`, `app/src/test/java/app/avidmuxport/SoundScreenTest.kt`, `app/src/test/java/app/avidmuxport/SubtitleTest.kt`, `app/src/test/java/app/avidmuxport/TimelineArtTest.kt`, `app/src/test/resources/robolectric.properties`, `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/encoder.cpp`, `engine/src/main/cpp/decoder.cpp`
+- **Files:** `engine/src/hostTest/run.sh`, `engine/src/hostTest/cpp/animation_test.cpp`, `engine/src/hostTest/cpp/barcode.h`, `engine/src/hostTest/cpp/black_test.cpp`, `engine/src/hostTest/cpp/copy_test.cpp`, `engine/src/hostTest/cpp/decoder_test.cpp`, `engine/src/hostTest/cpp/encoder_test.cpp`, `engine/src/hostTest/cpp/extras_test.cpp`, `engine/src/hostTest/cpp/grab_test.cpp`, `engine/src/hostTest/cpp/helpers.h`, `engine/src/hostTest/cpp/images_test.cpp`, `engine/src/hostTest/cpp/index_test.cpp`, `engine/src/hostTest/cpp/join_test.cpp`, `engine/src/hostTest/cpp/output_test.cpp`, `engine/src/hostTest/cpp/pair_test.cpp`, `engine/src/hostTest/cpp/reencode_test.cpp`, `engine/src/hostTest/cpp/sample_test.cpp`, `engine/src/hostTest/cpp/smart_test.cpp`, `engine/src/hostTest/cpp/sound_test.cpp`, `engine/src/hostTest/cpp/sync.h`, `engine/src/hostTest/jni/android/bitmap.h`, `engine/src/hostTest/jni/android/log.h`, `engine/src/hostTest/jni/host_jni.cpp`, `app/src/test/java/app/reelseam/CompareTest.kt`, `app/src/test/java/app/reelseam/DecoderTest.kt`, `app/src/test/java/app/reelseam/EditingTest.kt`, `app/src/test/java/app/reelseam/EncoderTest.kt`, `app/src/test/java/app/reelseam/ExportingTest.kt`, `app/src/test/java/app/reelseam/FileSizeTest.kt`, `app/src/test/java/app/reelseam/FormatTest.kt`, `app/src/test/java/app/reelseam/Host.kt`, `app/src/test/java/app/reelseam/ImageSeriesTest.kt`, `app/src/test/java/app/reelseam/LayoutTest.kt`, `app/src/test/java/app/reelseam/MediaPickerTest.kt`, `app/src/test/java/app/reelseam/MoreExportsTest.kt`, `app/src/test/java/app/reelseam/NamedMarkerTest.kt`, `app/src/test/java/app/reelseam/PictureSizeTest.kt`, `app/src/test/java/app/reelseam/PictureViewTest.kt`, `app/src/test/java/app/reelseam/PlaybackTest.kt`, `app/src/test/java/app/reelseam/PrivateDataTest.kt`, `app/src/test/java/app/reelseam/ProjectsTest.kt`, `app/src/test/java/app/reelseam/ScreenTest.kt`, `app/src/test/java/app/reelseam/SoundScreenTest.kt`, `app/src/test/java/app/reelseam/SubtitleTest.kt`, `app/src/test/java/app/reelseam/TimelineArtTest.kt`, `app/src/test/resources/robolectric.properties`, `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/encoder.cpp`, `engine/src/main/cpp/decoder.cpp`
 - **Reason, and whether it holds:** Most faults can be found without a phone. The brief requires both kinds of test.
 - **Strongest alternative:** Test on a phone only. Gain: no `#ifndef __ANDROID__` in the engine. Cost: each test needs the phone, which is often not connected.
 - **Verdict:** `keep`
@@ -579,7 +579,7 @@ All runs:
 
 ### 41. A script runs the phone tests and proves which tests ran on which build
 
-- **Files:** `testclips/phone_tests.py`, `testclips/shipping_tests.py`, `testclips/push.sh`, `app/src/androidTest/java/app/avidmuxport/ExportTest.kt`, `app/src/androidTest/java/app/avidmuxport/PlayTest.kt`, `app/src/androidTest/java/app/avidmuxport/ReceiveTest.kt`, `app/src/androidTest/java/app/avidmuxport/ReopenTest.kt`, `app/src/androidTest/java/app/avidmuxport/TimelineSpeedTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/AnimationTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/BlackFramesTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/Clips.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/CopyTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/EncoderTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/GrabTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/HardwareDecodingTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/ImagesTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/IndexTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/JoinTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/ManyCutsTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/OutputsTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/PhoneDecoder.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/ReencodeTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/SmartCutTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/SoundTracksTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/Sync.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/VersionTest.kt`
+- **Files:** `testclips/phone_tests.py`, `testclips/shipping_tests.py`, `testclips/push.sh`, `app/src/androidTest/java/app/reelseam/ExportTest.kt`, `app/src/androidTest/java/app/reelseam/PlayTest.kt`, `app/src/androidTest/java/app/reelseam/ReceiveTest.kt`, `app/src/androidTest/java/app/reelseam/ReopenTest.kt`, `app/src/androidTest/java/app/reelseam/TimelineSpeedTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/AnimationTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/BlackFramesTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/Clips.kt`, `engine/src/androidTest/java/app/reelseam/engine/CopyTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/EncoderTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/GrabTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/HardwareDecodingTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/ImagesTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/IndexTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/JoinTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/ManyCutsTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/OutputsTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/PhoneDecoder.kt`, `engine/src/androidTest/java/app/reelseam/engine/ReencodeTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/SmartCutTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/SoundTracksTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/Sync.kt`, `engine/src/androidTest/java/app/reelseam/engine/VersionTest.kt`
 - **Reason, and whether it holds:** Earlier phone results could not be tied to a commit. The script compares the lists of tests and the content of the files (4a5b5a9, 1a25454).
 - **Strongest alternative:** `./gradlew connectedAndroidTest`. Gain: no script. Cost: it removes the app at the end, and with it the user's data, and it does not compare clips and APKs.
 - **Verdict:** `keep`
@@ -588,7 +588,7 @@ All runs:
 
 ### 42. Test clips are made by a script, with the frame number in each picture and a beep each second
 
-- **Files:** `testclips/make.py`, `engine/src/hostTest/cpp/barcode.h`, `engine/src/hostTest/cpp/sync.h`, `engine/src/androidTest/java/app/avidmuxport/engine/Clips.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/Sync.kt`, `.gitignore`, `.gitattributes`
+- **Files:** `testclips/make.py`, `engine/src/hostTest/cpp/barcode.h`, `engine/src/hostTest/cpp/sync.h`, `engine/src/androidTest/java/app/reelseam/engine/Clips.kt`, `engine/src/androidTest/java/app/reelseam/engine/Sync.kt`, `.gitignore`, `.gitattributes`
 - **Reason, and whether it holds:** A test can then read from the result which frame it sees and where each beep is.
 - **Strongest alternative:** Real videos. Gain: closer to use. Cost: no exact answer to compare with, large files and unclear rights.
 - **Verdict:** `keep`
@@ -597,7 +597,7 @@ All runs:
 
 ### 43. A folder of numbered pictures is read as if it were one MOV file
 
-- **Files:** `engine/src/main/cpp/images.cpp`, `engine/src/main/cpp/images.h`, `engine/src/main/java/app/avidmuxport/engine/Images.kt`, `app/src/main/java/app/avidmuxport/ImageSeries.kt`, `app/src/main/java/app/avidmuxport/ImagePicker.kt`, `engine/src/main/cpp/source.cpp`, `engine/src/main/cpp/jni.cpp`, `engine/src/hostTest/cpp/images_test.cpp`, `app/src/test/java/app/avidmuxport/ImageSeriesTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/ImagesTest.kt`
+- **Files:** `engine/src/main/cpp/images.cpp`, `engine/src/main/cpp/images.h`, `engine/src/main/java/app/reelseam/engine/Images.kt`, `app/src/main/java/app/reelseam/ImageSeries.kt`, `app/src/main/java/app/reelseam/ImagePicker.kt`, `engine/src/main/cpp/source.cpp`, `engine/src/main/cpp/jni.cpp`, `engine/src/hostTest/cpp/images_test.cpp`, `app/src/test/java/app/reelseam/ImageSeriesTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/ImagesTest.kt`
 - **Reason, and whether it holds:** `images.h`: "so that the rest of the engine needs to know little about them". Stepping, cutting, joining and exporting then work as with any video. One picture is open at a time. In the app, the address of a series is that of its folder with a note at its end, so it fits wherever that of a video fits, also in projects.
 - **Strongest alternative:** Turn the pictures into a real video file first. Gain: no code for a file that does not exist. Cost: time and storage before the user sees anything, and a loss of quality or a very large file.
 - **Verdict:** `keep`
@@ -606,7 +606,7 @@ All runs:
 
 ### 44. Subtitles made of text are read completely when a video opens, and the engine writes them anew for each cut
 
-- **Files:** `engine/src/main/cpp/subtitles.cpp`, `engine/src/main/cpp/subtitles.h`, `engine/src/main/java/app/avidmuxport/engine/Subtitles.kt`, `engine/src/main/cpp/source.cpp`, `engine/src/hostTest/cpp/extras_test.cpp`, `engine/src/test/java/app/avidmuxport/engine/SubtitlesTest.kt`, `app/src/test/java/app/avidmuxport/SubtitleTest.kt`, `app/src/main/java/app/avidmuxport/SubtitleSheet.kt`
+- **Files:** `engine/src/main/cpp/subtitles.cpp`, `engine/src/main/cpp/subtitles.h`, `engine/src/main/java/app/reelseam/engine/Subtitles.kt`, `engine/src/main/cpp/source.cpp`, `engine/src/hostTest/cpp/extras_test.cpp`, `engine/src/test/java/app/reelseam/engine/SubtitlesTest.kt`, `app/src/test/java/app/reelseam/SubtitleTest.kt`, `app/src/main/java/app/reelseam/SubtitleSheet.kt`
 - **Reason, and whether it holds:** Text is small. A line that a cut goes through must be shortened, and one that began before the cut must still be shown. That is only possible if all lines are known.
 - **Strongest alternative:** Copy the packets, as with sound. Gain: less code. Cost: lines at cuts start or end at the wrong time, and MKV and MP4 write them differently.
 - **Verdict:** `keep`
@@ -615,7 +615,7 @@ All runs:
 
 ### 45. The text of added subtitle files is kept in the project, and a project has a largest size
 
-- **Files:** `app/src/main/java/app/avidmuxport/ProjectStore.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `engine/src/main/java/app/avidmuxport/engine/Subtitles.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `app/src/test/java/app/avidmuxport/ProjectsTest.kt`
+- **Files:** `app/src/main/java/app/reelseam/ProjectStore.kt`, `engine/src/main/java/app/reelseam/engine/Project.kt`, `engine/src/main/java/app/reelseam/engine/Subtitles.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`, `app/src/test/java/app/reelseam/ProjectsTest.kt`
 - **Reason, and whether it holds:** The text is in the project, so that it cannot get lost and needs no permission. That reason holds. Reading stops at 10 MB (`MAX_PROJECT`), so that the app does not load a huge file that is no project. At the review, saving did not know this limit: the app saved a project that it could not open again. Before Phase 4, a project held only a few numbers and could not get so large.
 - **Strongest alternative:** Saving checks the same limit. If the project is too large, the app says so, names the subtitle files as the cause, and saves nothing. Reading says "This project is too large" instead of "This is not a video file".
 - **Verdict:** `change`
@@ -624,11 +624,11 @@ All runs:
 - **Behavior affected:** saving a project above 10 MB gives a message. Nothing else.
 - **Files to change:** `ProjectStore.kt`, `EditorViewModel.kt` (its error message for saving), a new test in `ProjectsTest.kt`, and bug 27 in `BUGS.md` and `BUGS_FIXED.md`.
 - **What happened:** The user first chose "Later". An open bug prevents the end of the phase, which the question had not said, so they were asked again and chose "Correct it now" (25 December 2026). Done in `3a25acd`. The new test `ProjectsTest.aProjectThatWouldBeTooLargeToOpenIsNotSaved` failed before the change. After it, `ProjectsTest` and `SubtitleTest` passed.
-- **Evidence:** Shown by a trial at `06df435` (desktop, temporary test, not committed). Three added SRT files of 3.9 MB each, which the app allows, gave a project of 12,218,237 bytes. The app said "Saved as much.avidmux." and had no unsaved changes. Opening it again gave "This is not a video file that this app can read, or it is damaged."
+- **Evidence:** Shown by a trial at `06df435` (desktop, temporary test, not committed). Three added SRT files of 3.9 MB each, which the app allows, gave a project of 12,218,237 bytes. The app said "Saved as much.reelseam." and had no unsaved changes. Opening it again gave "This is not a video file that this app can read, or it is damaged."
 
 ### 46. A new file says nothing about the original unless the app knows the kind of fact, and the place is left out by default
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Details.kt`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `engine/src/main/cpp/describe.cpp`, `engine/src/main/cpp/describe.h`, `engine/src/main/cpp/output.cpp`, `engine/src/main/cpp/output.h`, `app/src/main/java/app/avidmuxport/FactSettings.kt`, `app/src/main/java/app/avidmuxport/InfoSheet.kt`, `engine/src/hostTest/cpp/extras_test.cpp`, `engine/src/test/java/app/avidmuxport/engine/DetailsTest.kt`, `app/src/test/java/app/avidmuxport/PrivateDataTest.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Details.kt`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `engine/src/main/cpp/describe.cpp`, `engine/src/main/cpp/describe.h`, `engine/src/main/cpp/output.cpp`, `engine/src/main/cpp/output.h`, `app/src/main/java/app/reelseam/FactSettings.kt`, `app/src/main/java/app/reelseam/InfoSheet.kt`, `engine/src/hostTest/cpp/extras_test.cpp`, `engine/src/test/java/app/reelseam/engine/DetailsTest.kt`, `app/src/test/java/app/reelseam/PrivateDataTest.kt`
 - **Reason, and whether it holds:** `ROADMAP.md` asks that private data does not leave the phone by accident. A list of what is kept is safer than a list of what is removed: a new kind of tag that nobody knows stays out. The place is private for most users, also in subtitles of drones.
 - **Strongest alternative:** Copy all tags and remove the known private ones. Gain: nothing gets lost. Cost: what the app does not know leaks.
 - **Verdict:** `keep`
@@ -637,7 +637,7 @@ All runs:
 
 ### 47. The app also offers file types in which Android's own reader does not find everything, and says so before
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Container.kt`, `engine/src/main/java/app/avidmuxport/engine/Edit.kt`, `app/src/main/java/app/avidmuxport/ExportSheet.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/OutputsTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/SoundTracksTest.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Container.kt`, `engine/src/main/java/app/reelseam/engine/Edit.kt`, `app/src/main/java/app/reelseam/ExportSheet.kt`, `engine/src/androidTest/java/app/reelseam/engine/OutputsTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/SoundTracksTest.kt`
 - **Reason, and whether it holds:** The user decided it ("offer the warning"). Other players read these files. What Android finds is a table in `Container.kt`.
 - **Strongest alternative:** Offer only what Android finds. Gain: no table and no warnings. Cost: no FLV at all and no HEVC in TS files, although the brief asks for these file types.
 - **Verdict:** `keep`
@@ -646,7 +646,7 @@ All runs:
 
 ### 48. Four encoders in the app stand beside the phone's, and two of them always look at the whole video first if there is a bitrate
 
-- **Files:** `engine/src/main/cpp/encoder.cpp`, `engine/src/main/cpp/encoder.h`, `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt`, `app/src/main/java/app/avidmuxport/EncoderSettings.kt`, `engine/ffmpeg/build.sh`, `engine/src/hostTest/cpp/encoder_test.cpp`, `app/src/test/java/app/avidmuxport/EncoderTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/EncoderTest.kt`
+- **Files:** `engine/src/main/cpp/encoder.cpp`, `engine/src/main/cpp/encoder.h`, `engine/src/main/java/app/reelseam/engine/VideoSettings.kt`, `app/src/main/java/app/reelseam/EncoderSettings.kt`, `engine/ffmpeg/build.sh`, `engine/src/hostTest/cpp/encoder_test.cpp`, `app/src/test/java/app/reelseam/EncoderTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/EncoderTest.kt`
 - **Reason, and whether it holds:** The brief asks for x264, x265, SVT-AV1 and libvpx: the same result on every phone, 10 bits and HDR, and AV1 and VP9 on phones without a chip for them. `encoder.h` gives the reason for two passes: with one, x265 made a video of 12 seconds 22 % too large, and libvpx 12 % too small.
 - **Strongest alternative:** x264 and the phone's encoders only. Gain: smaller libraries and fewer settings. Cost: it breaks the brief, and phones without a chip for AV1 or VP9 could not make them.
 - **Verdict:** `keep`
@@ -655,7 +655,7 @@ All runs:
 
 ### 49. A file of a chosen size is made by trying again with fewer bits, at most three times
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/FileSize.kt`, `app/src/main/java/app/avidmuxport/ExportManager.kt`, `app/src/main/java/app/avidmuxport/EncoderSettings.kt`, `app/src/test/java/app/avidmuxport/FileSizeTest.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/FileSize.kt`, `app/src/main/java/app/reelseam/ExportManager.kt`, `app/src/main/java/app/reelseam/EncoderSettings.kt`, `app/src/test/java/app/reelseam/FileSizeTest.kt`
 - **Reason, and whether it holds:** No encoder meets a size exactly, and the user must never get a larger file than chosen. If the third try is too large as well, nothing is saved and the app says why.
 - **Strongest alternative:** One try with a large reserve. Gain: never a second export. Cost: every file is much smaller, and so worse, than it could be.
 - **Verdict:** `keep`
@@ -664,7 +664,7 @@ All runs:
 
 ### 50. Before an export with the phone's decoder, the app compares some frames with software, and a wrong decoder is not used again
 
-- **Files:** `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`, `engine/src/main/java/app/avidmuxport/engine/HardwareDecoding.kt`, `app/src/main/java/app/avidmuxport/PhoneDecoders.kt`, `app/src/main/java/app/avidmuxport/ExportManager.kt`, `app/src/test/java/app/avidmuxport/DecoderTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/HardwareDecodingTest.kt`
+- **Files:** `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`, `engine/src/main/java/app/reelseam/engine/HardwareDecoding.kt`, `app/src/main/java/app/reelseam/PhoneDecoders.kt`, `app/src/main/java/app/reelseam/ExportManager.kt`, `app/src/test/java/app/reelseam/DecoderTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/HardwareDecodingTest.kt`
 - **Reason, and whether it holds:** Decoders differ between phones, and the app was tested on two only. Up to 48 frames of each video are compared. If the decoder fails, no file stays and the app offers the same export with software. It never switches without a word, so the user knows what made the file.
 - **Strongest alternative:** Trust the decoder. Gain: exports start a moment earlier. Cost: a wrong picture in the file that nobody notices.
 - **Verdict:** `keep`
@@ -673,7 +673,7 @@ All runs:
 
 ### 51. A picture that keeps its size, bits and colors goes from the decoder to the encoder without a copy
 
-- **Files:** `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`, `engine/src/hostTest/cpp/decoder_test.cpp`, `engine/src/androidTest/java/app/avidmuxport/engine/HardwareDecodingTest.kt`
+- **Files:** `engine/src/main/cpp/reencode.cpp`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/cpp/decoder.h`, `engine/src/hostTest/cpp/decoder_test.cpp`, `engine/src/androidTest/java/app/reelseam/engine/HardwareDecodingTest.kt`
 - **Reason, and whether it holds:** The first version brought every picture into the layout of software and back. That cost much of the energy that the phone's decoder saves.
 - **Strongest alternative:** One layout for all pictures. Gain: one way instead of several. Cost: see the evidence.
 - **Verdict:** `keep`
@@ -682,7 +682,7 @@ All runs:
 
 ### 52. The engine writes GIF and WebP files and tells their size beforehand from a few frames
 
-- **Files:** `engine/src/main/cpp/animation.cpp`, `engine/src/main/cpp/animation.h`, `engine/src/main/java/app/avidmuxport/engine/Animation.kt`, `app/src/main/java/app/avidmuxport/MoreExports.kt`, `engine/src/hostTest/cpp/animation_test.cpp`, `engine/src/androidTest/java/app/avidmuxport/engine/AnimationTest.kt`, `app/src/test/java/app/avidmuxport/MoreExportsTest.kt`
+- **Files:** `engine/src/main/cpp/animation.cpp`, `engine/src/main/cpp/animation.h`, `engine/src/main/java/app/reelseam/engine/Animation.kt`, `app/src/main/java/app/reelseam/MoreExports.kt`, `engine/src/hostTest/cpp/animation_test.cpp`, `engine/src/androidTest/java/app/reelseam/engine/AnimationTest.kt`, `app/src/test/java/app/reelseam/MoreExportsTest.kt`
 - **Reason, and whether it holds:** A GIF file gets large quickly, so the user has to know the size before. FFmpeg does the encoding. Each frame is shown as long as in the video.
 - **Strongest alternative:** Android's own classes. They cannot write GIF or animated WebP files. For the size: make the whole file first. Cost: the user waits after each change of a setting.
 - **Verdict:** `keep`
@@ -691,7 +691,7 @@ All runs:
 
 ### 53. Small pictures and the waveform are made for the visible part only, on a slow thread of their own, and kept in at most 64 MB of files
 
-- **Files:** `app/src/main/java/app/avidmuxport/TimelineArt.kt`, `app/src/main/java/app/avidmuxport/ArtCache.kt`, `app/src/main/java/app/avidmuxport/TimelineView.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/java/app/avidmuxport/engine/Loudness.kt`, `app/src/test/java/app/avidmuxport/TimelineArtTest.kt`, `app/src/androidTest/java/app/avidmuxport/TimelineSpeedTest.kt`
+- **Files:** `app/src/main/java/app/reelseam/TimelineArt.kt`, `app/src/main/java/app/reelseam/ArtCache.kt`, `app/src/main/java/app/reelseam/TimelineView.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/main/java/app/reelseam/engine/Loudness.kt`, `app/src/test/java/app/reelseam/TimelineArtTest.kt`, `app/src/androidTest/java/app/reelseam/TimelineSpeedTest.kt`
 - **Reason, and whether it holds:** Playing and stepping come first. A small picture is a keyframe of the edit near its place, which needs no other frames. Only with fewer than 8 frames in each, or without a keyframe in the part, the frame itself is decoded, as a keyframe from elsewhere showed what was not there (bug 33). Files in the cache folder survive a restart, and Android may delete them. Their names say nothing about the video.
 - **Strongest alternative:** Make everything when a video opens. Gain: simpler code. Cost: minutes of work for long videos, most of it never seen.
 - **Verdict:** `keep`
@@ -700,7 +700,7 @@ All runs:
 
 ### 54. Markers are points between frames, and markers with a name are the chapters of the file
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/Draft.kt`, `engine/src/main/java/app/avidmuxport/engine/Timeline.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `app/src/main/java/app/avidmuxport/GoToPanel.kt`, `app/src/main/java/app/avidmuxport/Snapping.kt`, `engine/src/test/java/app/avidmuxport/engine/DraftTest.kt`, `app/src/test/java/app/avidmuxport/NamedMarkerTest.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/Draft.kt`, `engine/src/main/java/app/reelseam/engine/Timeline.kt`, `engine/src/main/java/app/reelseam/engine/Project.kt`, `app/src/main/java/app/reelseam/GoToPanel.kt`, `app/src/main/java/app/reelseam/Snapping.kt`, `engine/src/test/java/app/reelseam/engine/DraftTest.kt`, `app/src/test/java/app/reelseam/NamedMarkerTest.kt`
 - **Reason, and whether it holds:** The user decided the first part, as in Avidemux: "Set end" does not take the frame that is shown. Two markers at one place can then mark nothing. One kind of marker serves for finding places and for chapters, so that a cut moves both in the same way.
 - **Strongest alternative:** The end marker belongs to the marked part, as in Phase 3. Gain: no new project version. Cost: against the decision of the user.
 - **Verdict:** `keep`
@@ -709,7 +709,7 @@ All runs:
 
 ### 55. The app has its own list of the videos on the phone, beside the pickers of Android
 
-- **Files:** `app/src/main/java/app/avidmuxport/MediaPicker.kt`, `app/src/main/AndroidManifest.xml`, `app/src/test/java/app/avidmuxport/MediaPickerTest.kt`, `testclips/shipping_tests.py`
+- **Files:** `app/src/main/java/app/reelseam/MediaPicker.kt`, `app/src/main/AndroidManifest.xml`, `app/src/test/java/app/reelseam/MediaPickerTest.kt`, `testclips/shipping_tests.py`
 - **Reason, and whether it holds:** The user asked for it, with the choice between all videos, some, or none. The pickers of Android stay and need no permission. A version without the list only has to leave out the permissions in the manifest.
 - **Strongest alternative:** Only the photo picker of Android. Gain: no permission and one file less. Cost: against the wish of the user.
 - **Verdict:** `keep`
@@ -718,7 +718,7 @@ All runs:
 
 ### 56. What the user chooses for the app is in its settings, and what belongs to one edit is in the edit
 
-- **Files:** `app/src/main/java/app/avidmuxport/Settings.kt`, `engine/src/main/java/app/avidmuxport/engine/Draft.kt`, `engine/src/main/java/app/avidmuxport/engine/Project.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `app/src/main/java/app/avidmuxport/PhoneDecoders.kt`
+- **Files:** `app/src/main/java/app/reelseam/Settings.kt`, `engine/src/main/java/app/reelseam/engine/Draft.kt`, `engine/src/main/java/app/reelseam/engine/Project.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`, `app/src/main/java/app/reelseam/PhoneDecoders.kt`
 - **Reason, and whether it holds:** `Settings.kt`: "What belongs to an edit is in its draft instead". The way to encode can be both: the settings hold the usual way, and an edit can have its own. The phone's decoder is a matter of the phone, so projects do not hold it.
 - **Strongest alternative:** Everything in the settings. Gain: one place. Cost: opening an old project would export it in another way than before.
 - **Verdict:** `keep`
@@ -727,7 +727,7 @@ All runs:
 
 ### 57. Comparing an export with its original uses a second store of still pictures, and both decoders close with the comparison
 
-- **Files:** `app/src/main/java/app/avidmuxport/Comparison.kt`, `app/src/main/java/app/avidmuxport/CompareScreen.kt`, `app/src/main/java/app/avidmuxport/Stills.kt`, `app/src/main/java/app/avidmuxport/EditorViewModel.kt`, `app/src/test/java/app/avidmuxport/CompareTest.kt`
+- **Files:** `app/src/main/java/app/reelseam/Comparison.kt`, `app/src/main/java/app/reelseam/CompareScreen.kt`, `app/src/main/java/app/reelseam/Stills.kt`, `app/src/main/java/app/reelseam/EditorViewModel.kt`, `app/src/test/java/app/reelseam/CompareTest.kt`
 - **Reason, and whether it holds:** A second store is right: the editor keeps its pictures while the user compares, and both videos have a decoder. At the review, only the decoder of the new file was closed when the comparison ended (`endComparison`). That of the original stayed, with up to 160 MB of pictures, until its video was closed. No reason was written down.
 - **Strongest alternative:** Close both decoders when the comparison ends.
 - **Verdict:** `change`
@@ -740,7 +740,7 @@ All runs:
 
 ### 58. The app asks before it starts an encoder that needs more memory than is free
 
-- **Files:** `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt`, `app/src/main/java/app/avidmuxport/EncoderSettings.kt`, `app/src/test/java/app/avidmuxport/EncoderTest.kt`, `app/src/test/java/app/avidmuxport/FormatTest.kt`
+- **Files:** `engine/src/main/java/app/reelseam/engine/VideoSettings.kt`, `app/src/main/java/app/reelseam/EncoderSettings.kt`, `app/src/test/java/app/reelseam/EncoderTest.kt`, `app/src/test/java/app/reelseam/FormatTest.kt`
 - **Reason, and whether it holds:** Android stops an app that takes too much memory, and the export is lost. How much each encoder needs for each pixel was measured on a phone.
 - **Strongest alternative:** Refuse such an export. Gain: it never fails in this way. Cost: the numbers are only about right, and Android can often free memory.
 - **Verdict:** `keep`
@@ -749,7 +749,7 @@ All runs:
 
 ### 59. Messages and panels lie over the controls and never change the place or size of the picture
 
-- **Files:** `app/src/main/java/app/avidmuxport/Messages.kt`, `app/src/main/java/app/avidmuxport/GoToPanel.kt`, `app/src/main/java/app/avidmuxport/EditorScreen.kt`, `app/src/main/java/app/avidmuxport/Picture.kt`, `app/src/main/java/app/avidmuxport/PictureSize.kt`, `app/src/test/java/app/avidmuxport/LayoutTest.kt`, `app/src/test/java/app/avidmuxport/PictureSizeTest.kt`
+- **Files:** `app/src/main/java/app/reelseam/Messages.kt`, `app/src/main/java/app/reelseam/GoToPanel.kt`, `app/src/main/java/app/reelseam/EditorScreen.kt`, `app/src/main/java/app/reelseam/Picture.kt`, `app/src/main/java/app/reelseam/PictureSize.kt`, `app/src/test/java/app/reelseam/LayoutTest.kt`, `app/src/test/java/app/reelseam/PictureSizeTest.kt`
 - **Reason, and whether it holds:** The brief asks for more room for the picture. In 0.3.0 a message pushed it and made it smaller, while the user was looking at it.
 - **Strongest alternative:** The snackbar of Material. Gain: no code of our own. Cost: it shows one message at a time, but the progress of an export and a warning can be there together.
 - **Verdict:** `keep`
@@ -758,7 +758,7 @@ All runs:
 
 ### 60. A few small rules exist in C++ and in Kotlin
 
-- **Files:** `engine/src/main/cpp/output.h`, `engine/src/main/cpp/encoder.h`, `engine/src/main/java/app/avidmuxport/engine/Container.kt`, `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt`, `engine/src/main/java/app/avidmuxport/engine/HardwareDecoding.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/androidTest/java/app/avidmuxport/engine/OutputsTest.kt`, `engine/src/androidTest/java/app/avidmuxport/engine/HardwareDecodingTest.kt`
+- **Files:** `engine/src/main/cpp/output.h`, `engine/src/main/cpp/encoder.h`, `engine/src/main/java/app/reelseam/engine/Container.kt`, `engine/src/main/java/app/reelseam/engine/VideoSettings.kt`, `engine/src/main/java/app/reelseam/engine/HardwareDecoding.kt`, `engine/src/main/cpp/decoder.cpp`, `engine/src/androidTest/java/app/reelseam/engine/OutputsTest.kt`, `engine/src/androidTest/java/app/reelseam/engine/HardwareDecodingTest.kt`
 - **Reason, and whether it holds:** They are `isRaw` and `storesLook` (one line each), `takesTwoPasses`, and which decoder of the phone FFmpeg takes. The engine decides what is done. The screen needs the answer without waiting, or before a file is open. For the decoder, FFmpeg gives only an error, but the user has to read the reason.
 - **Strongest alternative:** Ask the engine through JNI each time, as in decision 17. Gain: each rule exists once. Cost: a native function for each line, and FFmpeg has none that tells which decoder it would take.
 - **Verdict:** `keep`
@@ -769,7 +769,7 @@ All runs:
 
 - Seven places in the engine make an empty picture with the same four lines. That is how a file is split into helpers, and no fault came from it.
 - Pictures are fitted between black borders in four places (exports, images, GIF and WebP, contact sheets). Each has another layout of the pixels and rounds in its own way, so one function would not be simpler.
-- The folders for exports and the names of the APKs still say "AvidmuxPort". The change to the new name is a task of its own.
+- The folders for exports and the names of the APKs still say "ReelSeam". The change to the new name is a task of its own.
 
 ## 4. Questions for the user
 
@@ -790,7 +790,7 @@ The review changed no code and ran none of the project's tests. Its trial ran on
 
 | Trial | Result |
 |---|---|
-| `./gradlew :app:testDebugUnitTest --tests 'app.avidmuxport.Trial*' -PrequireHostTests`, two temporary tests | Decisions 45 and 57 |
+| `./gradlew :app:testDebugUnitTest --tests 'app.reelseam.Trial*' -PrequireHostTests`, two temporary tests | Decisions 45 and 57 |
 
 ### After the improvement
 
@@ -832,80 +832,80 @@ No untracked files were left out, as there were none. No file in the scope had u
 | `.gitignore` | read |
 | `app/build.gradle.kts` | read |
 | `app/proguard-rules.pro` | read |
-| `app/src/androidTest/java/app/avidmuxport/ExportTest.kt` | read |
-| `app/src/androidTest/java/app/avidmuxport/PlayTest.kt` | read |
-| `app/src/androidTest/java/app/avidmuxport/ReceiveTest.kt` | read |
-| `app/src/androidTest/java/app/avidmuxport/ReopenTest.kt` | read |
-| `app/src/androidTest/java/app/avidmuxport/TimelineSpeedTest.kt` | read |
+| `app/src/androidTest/java/app/reelseam/ExportTest.kt` | read |
+| `app/src/androidTest/java/app/reelseam/PlayTest.kt` | read |
+| `app/src/androidTest/java/app/reelseam/ReceiveTest.kt` | read |
+| `app/src/androidTest/java/app/reelseam/ReopenTest.kt` | read |
+| `app/src/androidTest/java/app/reelseam/TimelineSpeedTest.kt` | read |
 | `app/src/check/res/drawable/ic_launcher_background.xml` | read |
 | `app/src/check/res/values/strings.xml` | read |
 | `app/src/main/AndroidManifest.xml` | read |
-| `app/src/main/java/app/avidmuxport/AboutScreen.kt` | read |
-| `app/src/main/java/app/avidmuxport/App.kt` | read |
-| `app/src/main/java/app/avidmuxport/ArtCache.kt` | read |
-| `app/src/main/java/app/avidmuxport/CompareScreen.kt` | read |
-| `app/src/main/java/app/avidmuxport/Comparison.kt` | read |
-| `app/src/main/java/app/avidmuxport/ContactSheet.kt` | read |
-| `app/src/main/java/app/avidmuxport/DiagnosticLog.kt` | read |
-| `app/src/main/java/app/avidmuxport/EditPlayer.kt` | read |
-| `app/src/main/java/app/avidmuxport/EditorScreen.kt` | read |
-| `app/src/main/java/app/avidmuxport/EditorViewModel.kt` | read |
-| `app/src/main/java/app/avidmuxport/EncoderSettings.kt` | read |
-| `app/src/main/java/app/avidmuxport/ExportManager.kt` | read |
-| `app/src/main/java/app/avidmuxport/ExportService.kt` | read |
-| `app/src/main/java/app/avidmuxport/ExportSheet.kt` | read |
-| `app/src/main/java/app/avidmuxport/FactSettings.kt` | read |
-| `app/src/main/java/app/avidmuxport/Format.kt` | read |
-| `app/src/main/java/app/avidmuxport/FullScreen.kt` | read |
-| `app/src/main/java/app/avidmuxport/GoToPanel.kt` | read |
-| `app/src/main/java/app/avidmuxport/ImagePicker.kt` | read |
-| `app/src/main/java/app/avidmuxport/ImageSeries.kt` | read |
-| `app/src/main/java/app/avidmuxport/InfoSheet.kt` | read |
-| `app/src/main/java/app/avidmuxport/LookSettings.kt` | read |
-| `app/src/main/java/app/avidmuxport/MainActivity.kt` | read |
-| `app/src/main/java/app/avidmuxport/MediaPicker.kt` | read |
-| `app/src/main/java/app/avidmuxport/Messages.kt` | read |
-| `app/src/main/java/app/avidmuxport/MoreExports.kt` | read |
-| `app/src/main/java/app/avidmuxport/PhoneDecoders.kt` | read |
-| `app/src/main/java/app/avidmuxport/Picture.kt` | read |
-| `app/src/main/java/app/avidmuxport/PictureSize.kt` | read |
-| `app/src/main/java/app/avidmuxport/PictureZoom.kt` | read |
-| `app/src/main/java/app/avidmuxport/PlayedSound.kt` | read |
-| `app/src/main/java/app/avidmuxport/ProjectStore.kt` | read |
-| `app/src/main/java/app/avidmuxport/Settings.kt` | read |
-| `app/src/main/java/app/avidmuxport/Snapping.kt` | read |
-| `app/src/main/java/app/avidmuxport/SoundSheet.kt` | read |
-| `app/src/main/java/app/avidmuxport/Stills.kt` | read |
-| `app/src/main/java/app/avidmuxport/SubtitleSheet.kt` | read |
-| `app/src/main/java/app/avidmuxport/Theme.kt` | read |
-| `app/src/main/java/app/avidmuxport/TimelineArt.kt` | read |
-| `app/src/main/java/app/avidmuxport/TimelineView.kt` | read |
-| `app/src/main/java/app/avidmuxport/Videos.kt` | read |
-| `app/src/main/java/app/avidmuxport/Viewport.kt` | read |
+| `app/src/main/java/app/reelseam/AboutScreen.kt` | read |
+| `app/src/main/java/app/reelseam/App.kt` | read |
+| `app/src/main/java/app/reelseam/ArtCache.kt` | read |
+| `app/src/main/java/app/reelseam/CompareScreen.kt` | read |
+| `app/src/main/java/app/reelseam/Comparison.kt` | read |
+| `app/src/main/java/app/reelseam/ContactSheet.kt` | read |
+| `app/src/main/java/app/reelseam/DiagnosticLog.kt` | read |
+| `app/src/main/java/app/reelseam/EditPlayer.kt` | read |
+| `app/src/main/java/app/reelseam/EditorScreen.kt` | read |
+| `app/src/main/java/app/reelseam/EditorViewModel.kt` | read |
+| `app/src/main/java/app/reelseam/EncoderSettings.kt` | read |
+| `app/src/main/java/app/reelseam/ExportManager.kt` | read |
+| `app/src/main/java/app/reelseam/ExportService.kt` | read |
+| `app/src/main/java/app/reelseam/ExportSheet.kt` | read |
+| `app/src/main/java/app/reelseam/FactSettings.kt` | read |
+| `app/src/main/java/app/reelseam/Format.kt` | read |
+| `app/src/main/java/app/reelseam/FullScreen.kt` | read |
+| `app/src/main/java/app/reelseam/GoToPanel.kt` | read |
+| `app/src/main/java/app/reelseam/ImagePicker.kt` | read |
+| `app/src/main/java/app/reelseam/ImageSeries.kt` | read |
+| `app/src/main/java/app/reelseam/InfoSheet.kt` | read |
+| `app/src/main/java/app/reelseam/LookSettings.kt` | read |
+| `app/src/main/java/app/reelseam/MainActivity.kt` | read |
+| `app/src/main/java/app/reelseam/MediaPicker.kt` | read |
+| `app/src/main/java/app/reelseam/Messages.kt` | read |
+| `app/src/main/java/app/reelseam/MoreExports.kt` | read |
+| `app/src/main/java/app/reelseam/PhoneDecoders.kt` | read |
+| `app/src/main/java/app/reelseam/Picture.kt` | read |
+| `app/src/main/java/app/reelseam/PictureSize.kt` | read |
+| `app/src/main/java/app/reelseam/PictureZoom.kt` | read |
+| `app/src/main/java/app/reelseam/PlayedSound.kt` | read |
+| `app/src/main/java/app/reelseam/ProjectStore.kt` | read |
+| `app/src/main/java/app/reelseam/Settings.kt` | read |
+| `app/src/main/java/app/reelseam/Snapping.kt` | read |
+| `app/src/main/java/app/reelseam/SoundSheet.kt` | read |
+| `app/src/main/java/app/reelseam/Stills.kt` | read |
+| `app/src/main/java/app/reelseam/SubtitleSheet.kt` | read |
+| `app/src/main/java/app/reelseam/Theme.kt` | read |
+| `app/src/main/java/app/reelseam/TimelineArt.kt` | read |
+| `app/src/main/java/app/reelseam/TimelineView.kt` | read |
+| `app/src/main/java/app/reelseam/Videos.kt` | read |
+| `app/src/main/java/app/reelseam/Viewport.kt` | read |
 | `app/src/main/res/values/strings.xml` | read |
 | `app/src/main/res/values/themes.xml` | read |
-| `app/src/test/java/app/avidmuxport/CompareTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/DecoderTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/EditingTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/EncoderTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/ExportingTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/FileSizeTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/FormatTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/Host.kt` | read |
-| `app/src/test/java/app/avidmuxport/ImageSeriesTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/LayoutTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/MediaPickerTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/MoreExportsTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/NamedMarkerTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/PictureSizeTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/PictureViewTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/PlaybackTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/PrivateDataTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/ProjectsTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/ScreenTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/SoundScreenTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/SubtitleTest.kt` | read |
-| `app/src/test/java/app/avidmuxport/TimelineArtTest.kt` | read |
+| `app/src/test/java/app/reelseam/CompareTest.kt` | read |
+| `app/src/test/java/app/reelseam/DecoderTest.kt` | read |
+| `app/src/test/java/app/reelseam/EditingTest.kt` | read |
+| `app/src/test/java/app/reelseam/EncoderTest.kt` | read |
+| `app/src/test/java/app/reelseam/ExportingTest.kt` | read |
+| `app/src/test/java/app/reelseam/FileSizeTest.kt` | read |
+| `app/src/test/java/app/reelseam/FormatTest.kt` | read |
+| `app/src/test/java/app/reelseam/Host.kt` | read |
+| `app/src/test/java/app/reelseam/ImageSeriesTest.kt` | read |
+| `app/src/test/java/app/reelseam/LayoutTest.kt` | read |
+| `app/src/test/java/app/reelseam/MediaPickerTest.kt` | read |
+| `app/src/test/java/app/reelseam/MoreExportsTest.kt` | read |
+| `app/src/test/java/app/reelseam/NamedMarkerTest.kt` | read |
+| `app/src/test/java/app/reelseam/PictureSizeTest.kt` | read |
+| `app/src/test/java/app/reelseam/PictureViewTest.kt` | read |
+| `app/src/test/java/app/reelseam/PlaybackTest.kt` | read |
+| `app/src/test/java/app/reelseam/PrivateDataTest.kt` | read |
+| `app/src/test/java/app/reelseam/ProjectsTest.kt` | read |
+| `app/src/test/java/app/reelseam/ScreenTest.kt` | read |
+| `app/src/test/java/app/reelseam/SoundScreenTest.kt` | read |
+| `app/src/test/java/app/reelseam/SubtitleTest.kt` | read |
+| `app/src/test/java/app/reelseam/TimelineArtTest.kt` | read |
 | `app/src/test/resources/robolectric.properties` | read |
 | `build.gradle.kts` | read |
 | `engine/build.gradle.kts` | read |
@@ -915,24 +915,24 @@ No untracked files were left out, as there were none. No file in the scope had u
 | `engine/ffmpeg/patches/0002-mediacodec-av1-ten-bits.patch` | read |
 | `engine/ffmpeg/patches/0003-mediacodecenc-keep-keyframes.patch` | read |
 | `engine/ffmpeg/patches/0004-mediacodecdec-ten-bits.patch` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/AnimationTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/BlackFramesTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/Clips.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/CopyTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/EncoderTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/GrabTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/HardwareDecodingTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/ImagesTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/IndexTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/JoinTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/ManyCutsTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/OutputsTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/PhoneDecoder.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/ReencodeTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/SmartCutTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/SoundTracksTest.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/Sync.kt` | read |
-| `engine/src/androidTest/java/app/avidmuxport/engine/VersionTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/AnimationTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/BlackFramesTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/Clips.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/CopyTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/EncoderTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/GrabTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/HardwareDecodingTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/ImagesTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/IndexTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/JoinTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/ManyCutsTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/OutputsTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/PhoneDecoder.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/ReencodeTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/SmartCutTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/SoundTracksTest.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/Sync.kt` | read |
+| `engine/src/androidTest/java/app/reelseam/engine/VersionTest.kt` | read |
 | `engine/src/hostTest/cpp/animation_test.cpp` | read |
 | `engine/src/hostTest/cpp/barcode.h` | read |
 | `engine/src/hostTest/cpp/black_test.cpp` | read |
@@ -999,36 +999,36 @@ No untracked files were left out, as there were none. No file in the scope had u
 | `engine/src/main/cpp/source.h` | read |
 | `engine/src/main/cpp/subtitles.cpp` | read |
 | `engine/src/main/cpp/subtitles.h` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Animation.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/BlackFrames.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Container.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/CopyPlan.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Details.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Draft.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Edit.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/FileSize.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/FrameIndex.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/HardwareDecoding.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Images.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Languages.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Loudness.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Native.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Project.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Sound.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Subtitles.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/Timeline.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/VideoSettings.kt` | read |
-| `engine/src/main/java/app/avidmuxport/engine/VideoSource.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/CopyPlanTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/DetailsTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/DraftTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/FakeFootage.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/FrameIndexTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/FrameRateTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/ProjectTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/SoundTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/SubtitlesTest.kt` | read |
-| `engine/src/test/java/app/avidmuxport/engine/TimelineTest.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Animation.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/BlackFrames.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Container.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/CopyPlan.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Details.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Draft.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Edit.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/FileSize.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/FrameIndex.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/HardwareDecoding.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Images.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Languages.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Loudness.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Native.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Project.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Sound.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Subtitles.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/Timeline.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/VideoSettings.kt` | read |
+| `engine/src/main/java/app/reelseam/engine/VideoSource.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/CopyPlanTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/DetailsTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/DraftTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/FakeFootage.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/FrameIndexTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/FrameRateTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/ProjectTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/SoundTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/SubtitlesTest.kt` | read |
+| `engine/src/test/java/app/reelseam/engine/TimelineTest.kt` | read |
 | `gradle.properties` | read |
 | `gradle/libs.versions.toml` | read |
 | `gradle/wrapper/gradle-wrapper.properties` | read |

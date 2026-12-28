@@ -8,7 +8,7 @@ plugins {
 val testCopy = providers.gradleProperty("checkId").isPresent
 
 android {
-    namespace = "app.avidmuxport"
+    namespace = "app.reelseam"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }

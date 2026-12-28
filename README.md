@@ -7,12 +7,12 @@
 
 **A fast, 100% offline Android video editor that stream-copies wherever it can and re-encodes only when you ask.**
 
-[Latest Release](https://github.com/SkyDontFall/Avidmux-Android/releases/latest)
+[Latest Release](https://github.com/SkyDontFall/ReelSeam/releases/latest)
 [License: GPL-3.0-or-later](LICENSE)
-[Android 10+ (arm64)](https://github.com/SkyDontFall/Avidmux-Android/releases)
+[Android 10+ (arm64)](https://github.com/SkyDontFall/ReelSeam/releases)
 [Offline Only](app/src/main/AndroidManifest.xml)
 
-[Download Latest APK](https://github.com/SkyDontFall/Avidmux-Android/releases/latest) · [Supported Formats](docs/formats.md) · [Roadmap](ROADMAP.md) · [Report a Bug](https://github.com/SkyDontFall/Avidmux-Android/issues)
+[Download Latest APK](https://github.com/SkyDontFall/ReelSeam/releases/latest) · [Supported Formats](docs/formats.md) · [Roadmap](ROADMAP.md) · [Report a Bug](https://github.com/SkyDontFall/ReelSeam/issues)
 
 </div>
 
@@ -80,7 +80,7 @@ See [docs/formats.md](docs/formats.md) for detailed container and codec compatib
 ## Installation
 
 ### Download the APK (Recommended)
-1. Open the [Releases page](https://github.com/SkyDontFall/Avidmux-Android/releases/latest) and download the latest `arm64-v8a` APK.
+1. Open the [Releases page](https://github.com/SkyDontFall/ReelSeam/releases/latest) and download the latest `arm64-v8a` APK.
 2. Install on any **Android 10+** (`arm64-v8a`) device.
 3. Open a clip directly inside ReelSeam or share any video from your gallery using **Open with → ReelSeam**.
 
@@ -89,8 +89,8 @@ See [docs/formats.md](docs/formats.md) for detailed container and codec compatib
 **Requirements:** Android SDK (compileSdk 37 / minSdk 29), NDK r30 (`30.0.16248370`), Java 17, and CMake.
 
 ```bash
-git clone https://github.com/SkyDontFall/Avidmux-Android.git
-cd Avidmux-Android
+git clone https://github.com/SkyDontFall/ReelSeam.git
+cd ReelSeam
 ./gradlew :app:assembleRelease
 ```
 

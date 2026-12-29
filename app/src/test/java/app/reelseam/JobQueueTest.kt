@@ -205,4 +205,18 @@ class JobQueueTest {
             assertTrue(!isStrike(then, updated, exit))
         }
     }
+
+    /** The budget of decision 81: what a start has to do for the queue before anything else can happen with it. */
+    @Test
+    fun recoveryOfAFullQueueIsQuick() {
+        val project = "x".repeat(4_000)
+        val full = queue()
+        repeat(100) { full.add(QueuedJob("$it.mp4", project, ExportMode.Copy)) }
+        val start = System.nanoTime()
+        queue().recover(FakeOutputs()) { true }
+        val ms = (System.nanoTime() - start) / 1_000_000
+        println("Recovery of 100 jobs: $ms ms")
+        assertTrue("$ms ms", ms < 1_000)
+        assertEquals(100, queue().jobs.value.size)
+    }
 }

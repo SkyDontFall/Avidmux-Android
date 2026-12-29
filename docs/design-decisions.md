@@ -1258,3 +1258,52 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 
 - **Decision:** `docs/media/icon.svg` is the design of the mark. The app icon and the banner of the README are made from it: white `#F3F3F5`, red `#B41620` to `#FF5254`, the overlap `#A80F1C`, on `#0D0E0D`. The icon leaves out the thin border of the tile, as each launcher cuts the icon to its own shape. The copy for tests has a blue background.
 - **Why:** one source, so that the icon and the banner cannot drift apart. The colours inside the app are not changed.
+
+## 8. Decisions of Phase 7
+
+Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked is in [phase-7-checks.md](phase-7-checks.md).
+
+### 81. Budgets for Phase 7
+
+| What | Budget | Measured |
+|---|---|---|
+| Start of the app: reading and recovering a queue of 100 jobs | at most 1 s | 13 ms on the desktop (`JobQueueTest`); the test phone not yet |
+| Looking at one video of a batch, a 10 minute 1080p clip | at most 2 s | not yet |
+| Collecting a project: copying | at least half of what the storage can do | not yet |
+| Memory of the app while the queue runs | as for one export (decision 69), as one job runs at a time | not yet |
+
+### 82. The memory of the queue
+
+- **Decision:** one JSON file in the app's storage, written beside itself and renamed over the old one. It keeps the last 20 finished jobs. A job holds its whole project, so it opens its files itself, and runs after a restart as it did before.
+- A death during a job counts as a strike against it only if the app is to blame. Android says why a process ended (Android 11 and later): a stop by the user, by an update or by Android to make room is no strike. Where Android does not say, it is one only if neither the phone nor the app was started anew in between. After **two** strikes a job is not started again by itself, as one that crashes the app each time would do so for ever.
+- **Why not AtomicFile:** its rename does not replace a file on Windows, where the tests run.
+
+### 83. The queue waits for a hot or empty phone
+
+- **Decision:** it waits from the thermal status "severe" on, and at 15 % battery or less without a charger. On by default, with a switch and "Go on now".
+- **Why:** nobody watches a queue. A hot phone slows the encoder down anyway, and an empty one ends the job.
+
+### 84. What a preset keeps
+
+- **Decision:** what fits any video: how the file is made, the output size, rate and colors, turn and mirroring, the grade with its LUT, denoise, sharpen, deinterlacing, and how each audio track is processed. No times, crop, places in the picture, channel maps or files of the user.
+- Applying one is one step that can be undone. What it cannot do is said, and the checks of the export sheet run on the result as on any edit.
+
+### 85. Templates and batches
+
+- **Decision:** a template is where one video was cut: each cut a time from the start or from the end, chosen per cut. It cuts at the first frame at or after that time (with half a millisecond of play, as other frame rates round differently). Speeds, effects and transitions are not part of it; an edit with several videos, layers or added sound is refused.
+- A batch looks at each video before anything is queued, with the same checks as the export sheet, and leaves out what cannot be done, with the reason. It decodes in software, which reads everything; the phone's decoder is not tried.
+
+### 86. Versions of projects
+
+- **Decision:** a copy of the project file when a project is saved, and while an unsaved edit changes at most one in five minutes for each video. The newest **30** are kept, of all edits together. They hold no media; a video that is gone is asked for, as for any project.
+- **Why:** a project is small (a few kilobytes, more with subtitle files), so the bound is for the list to stay readable more than for storage.
+
+### 87. Intro, outro and watermark
+
+- **Decision:** one of each, copied into the app's storage. Intro and outro are parts of the edit like any other. The watermark is a picture layer in the lower right corner, 20 % of what fits into the picture, 3 % from the edges, placed by shares of the result, over the edit as long as it is when added.
+- An older copy stays when a new one is chosen, as projects may show it. "Remove" deletes all.
+
+### 88. A collected project
+
+- **Decision:** a flat folder with the project file (`.reelseam`), the videos and sounds, the app's own files (LUTs, pictures of layers and effects) under their content names, and a subfolder for each series of pictures. The project is written last, so that a half collection does not open. Files are found by name and size; the project then checks frames and length, and asks for what does not fit.
+- The room is asked from the file system of the folder, where that can be done, and 50 MB are left free.

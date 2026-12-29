@@ -61,6 +61,11 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 - **Processing & cleanup:** Time shift, gain, loudness normalization, resampling, channel mix/remap, dynamic range compression (DRC), 3-band EQ, pitch shift, fades, volume curves, and automatic silence removal.
 - **Mixed sound:** Several sounds at once without clipping, ducking under speech, beat markers and tempo, lining up two recordings by their sound, and voice recording (the app asks for the microphone only when you press "Record voice").
 
+### Batch Work & Larger Projects
+- **Export queue:** Add more exports while one runs. The queue survives a crash, a restart and Android's limits, waits when the phone is hot or low on battery, and asks for a file that has moved.
+- **Presets, templates & batches:** Save export settings and where a video is cut, then run them over many videos, with a list of what each export will be before anything starts.
+- **Projects:** Earlier versions of an edit, your own intro, outro and watermark, and "collect into a folder": a project with all of its files, to move or to keep.
+
 ### Subtitles, Chapters & Utility Exports
 - **Subtitles & chapters:** SRT/ASS and embedded text subtitles that automatically follow your cuts, plus chapter generation from named markers.
 - **Quick exports:** Export PNG/JPEG frame sequences (up to 300 frames), animated GIFs and WebP clips, contact sheets (up to 200 frames), or import image sequences.

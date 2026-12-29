@@ -48,6 +48,7 @@ import app.reelseam.engine.Markers
 import app.reelseam.engine.NamedMarker
 import app.reelseam.engine.PictureSize
 import app.reelseam.engine.Preset
+import app.reelseam.engine.Template
 import app.reelseam.engine.Project
 import app.reelseam.engine.ProjectSound
 import app.reelseam.engine.ProjectSource
@@ -173,6 +174,8 @@ data class EditorState(
     val showsBefore: Boolean = false,
     /** Whether the list of exports is open. */
     val showsQueue: Boolean = false,
+    /** Whether the sheet for templates and batches is open. */
+    val showsBatch: Boolean = false,
 ) {
     /** All that this was made from must still be open. */
     fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let(::exportOf) != null
@@ -952,6 +955,39 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removePreset(preset: Preset) = presetStore.remove(preset)
 
+    // Templates and batches
+
+    private val templateStore = (getApplication<Application>() as App).templates
+    val templates: StateFlow<List<Template>> get() = templateStore.all
+    val batch = Batch(getApplication<Application>() as App)
+
+    fun showBatch(on: Boolean) {
+        if (!on) batch.clear()
+        _state.update { it.copy(showsBatch = on) }
+    }
+
+    /** [Template.refusal] must be null for the edit. */
+    fun saveTemplate(name: String, fromEnd: List<Boolean>) {
+        val draft = state.value.draft?.takeIf { Template.refusal(it) == null } ?: return
+        templateStore.save(Template.of(name, draft, fromEnd))
+        batch.change { it.copy(template = name) }
+    }
+
+    fun removeTemplate(template: Template) {
+        templateStore.remove(template)
+        batch.change { it.copy(template = null) }
+    }
+
+    fun addBatch() {
+        try {
+            batch.add()
+            showQueue(true)
+        } catch (e: IOException) {
+            log.error("Adding a batch", e)
+            say("The exports could not all be added, as the list of exports could not be written. Is the storage full?")
+        }
+    }
+
     // Effects
 
     /** Changes what is done to the pictures of these frames, as far as they come from the video [only]. */
@@ -1675,6 +1711,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissMessage() = _state.update { it.copy(message = null, done = null) }
 
     override fun onCleared() {
+        batch.clear()
         editPlayer.release()
         endComparison()
         state.value.videos.values.forEach { close(it.source) }

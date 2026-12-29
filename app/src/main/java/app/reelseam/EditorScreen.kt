@@ -150,6 +150,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
     if (state.showsQueue) QueueSheet(model) { model.showQueue(false) }
+    if (state.showsBatch) BatchSheet(model, state.draft) { model.showBatch(false) }
     state.comparison?.let { return CompareScreen(it, { frame, detail -> model.compared(it, frame, detail) }, model::endComparison) }
     val draft = state.draft
     if (fullScreen && draft != null && timelineZoom != null) return FullScreen(state, draft, settings, timelineZoom, model, { fullScreen = false }) { modifier, onTap ->
@@ -622,6 +623,7 @@ private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, ex
             val presets by model.presets.collectAsStateWithLifecycle()
             val needs = draft.canvas != null || draft.rate != null || draft.sdr || state.output != null
             PresetSettings(presets, needs, { model.applyPreset(it).also { applied() } }, model::savePreset, model::removePreset)
+            TextButton({ sheet = false; model.showBatch(true) }) { Text("Templates and batch export…") }
         },
     )
 }

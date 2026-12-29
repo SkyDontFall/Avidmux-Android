@@ -550,7 +550,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return "Android lets this app read $name only for now, so it may have to be chosen again after the app was closed.".takeUnless { lasting }
     }
 
-    private fun releaseGrants() = grants.release(
+    fun releaseGrants() = grants.release(
         queue.jobs.value.filter { it.state != JobState.Done }.flatMap { job ->
             runCatching { job.parsed.run { sources.map { it.uri } + sounds.map { it.uri } } }.getOrDefault(emptyList()).map(::permissionOf)
         }.toSet(),

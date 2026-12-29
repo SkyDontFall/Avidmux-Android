@@ -263,7 +263,7 @@ class ExportingTest : ScreenTest() {
         picture("hidden_sound")
         open("two_audio.mp4")
         openSheet()
-        choose("FLV")
+        screen.onNodeWithText("FLV").performScrollTo().performClick()
         says(2, "FLV files hold only one audio track, and this edit has 2.")
         open("rot90.mp4")
         openSheet()

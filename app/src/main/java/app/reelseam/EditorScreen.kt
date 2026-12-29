@@ -618,6 +618,11 @@ private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, ex
         onSave = { sheet = false; model.save(it) },
         onGoTo = { frame -> sheet = false; model.goTo(frame) },
         onDismiss = { sheet = false },
+        presets = { applied ->
+            val presets by model.presets.collectAsStateWithLifecycle()
+            val needs = draft.canvas != null || draft.rate != null || draft.sdr || state.output != null
+            PresetSettings(presets, needs, { model.applyPreset(it).also { applied() } }, model::savePreset, model::removePreset)
+        },
     )
 }
 

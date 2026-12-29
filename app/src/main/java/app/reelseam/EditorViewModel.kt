@@ -47,6 +47,7 @@ import app.reelseam.engine.Motion
 import app.reelseam.engine.Markers
 import app.reelseam.engine.NamedMarker
 import app.reelseam.engine.PictureSize
+import app.reelseam.engine.Preset
 import app.reelseam.engine.Project
 import app.reelseam.engine.ProjectSound
 import app.reelseam.engine.ProjectSource
@@ -274,6 +275,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val lastSaved: StateFlow<ExportState.Saved?> = exports.lastSaved
 
     private val settingsStore = (app as App).settings
+    private val presetStore = (app as App).presets
+    val presets: StateFlow<List<Preset>> = presetStore.all
     val settings: StateFlow<Settings> = settingsStore.settings
     fun change(settings: (Settings) -> Settings) = settingsStore.change(settings)
 
@@ -923,6 +926,31 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (lost > 0 && saysLost) say(if (lost == 1) "A transition was removed, as its two parts have changed." else "$lost transitions were removed, as their parts have changed.")
         return true
     }
+
+    // Presets
+
+    /** Gives the edit and its export the settings of [preset], as one step that can be undone. Returns what could not be done. */
+    fun applyPreset(preset: Preset): List<String> {
+        val main = state.value.main ?: return emptyList()
+        var applied: Preset.Applied? = null
+        edit { draft -> preset.applyTo(draft, main.source).also { applied = it }.draft }
+        val result = applied ?: return emptyList()
+        choose(result.export.copy(name = nameFrom(preset.pattern, main.name.substringBeforeLast('.'))))
+        return result.problems
+    }
+
+    /** Saves the settings that an export of the edit would have now. */
+    fun savePreset(name: String, pattern: String, reencodes: Boolean) {
+        val main = state.value.main ?: return
+        val draft = state.value.draft ?: return
+        val export = state.value.export
+        val effective = export.copy(
+            container = export.container ?: Container.defaultFor(main.source.info), video = export.video ?: settingsStore.settings.value.video,
+        )
+        presetStore.save(Preset.of(name, pattern, draft, main.source, effective, reencodes))
+    }
+
+    fun removePreset(preset: Preset) = presetStore.remove(preset)
 
     // Effects
 

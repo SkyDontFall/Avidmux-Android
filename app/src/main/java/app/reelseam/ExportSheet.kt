@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -92,6 +93,8 @@ fun ExportSheet(
     onSave: (ExportJob) -> Unit,
     onGoTo: (Int) -> Unit,
     onDismiss: () -> Unit,
+    /** The saved presets. It calls what it is given when one was applied. */
+    presets: @Composable (applied: () -> Unit) -> Unit = {},
 ) {
     val exported = draft.exportFrames
     val segments = remember(draft) { draft.exportSegments }
@@ -105,7 +108,10 @@ fun ExportSheet(
     fun extras(plan: CopyPlan? = null) = Extras(
         state.export.leaveOut, if (state.export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles,
     )
+    /** Counts the presets that were applied. Fields then start again with what they set. */
+    var applied by remember { mutableIntStateOf(0) }
     OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
+        presets { applied++ }
         if (container.isRaw) Text(rawLimits(segments, draft.exportRate(main.source)), style = MaterialTheme.typography.bodyMedium)
         LookSettings(state.export.look, container, state.picture) { onChoose(state.export.copy(look = it)) }
         if (container.storesLook && !container.androidTurns && (info.rotation + look.turn) % 360 != 0) Warning(
@@ -118,7 +124,7 @@ fun ExportSheet(
                 if (segments.size > 1) " in ${segments.size} segments" else "",
         )
         // Another app can send a video while this is open.
-        key(state.main) { NameField(state.exportName!!) { onChoose(state.export.copy(name = it)) } }
+        key(state.main, applied) { NameField(state.exportName!!) { onChoose(state.export.copy(name = it)) } }
         val texts = remember(draft) { draft.subtitleTracks.flatMap { it.infoIn(segments.map { s -> s.source }.distinct()).values } }
         FactSettings(info, container, texts, state.export.leaveOut) { onChoose(state.export.copy(leaveOut = it)) }
         if (names > 0 && !container.isRaw) SwitchRow(

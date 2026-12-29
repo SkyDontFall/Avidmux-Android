@@ -258,6 +258,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val loader = VideoLoader(app)
     private val store = ProjectStore(app)
+    val versions = Versions(File(app.filesDir, "versions"))
     private val log = (app as App).log
     private val stills = Stills()
     /** Of its own, so that the editor keeps its decoders. */
@@ -340,7 +341,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             return@whileOpening say(explain(e))
         }
         if (project != null) {
-            openProject(project, ProjectFile(uris[0], loader.displayName(uris[0])), unsaved = false)
+            // An earlier version is no file of the user's, so what it opens is not saved yet.
+            if (versions.holds(uris[0])) openProject(project, null, unsaved = true)
+            else openProject(project, ProjectFile(uris[0], loader.displayName(uris[0])), unsaved = false)
         } else {
             val parts = loadAll(uris)
             if (parts.isNotEmpty()) startWith(asOpened(parts))
@@ -825,6 +828,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val name = withContext(Dispatchers.IO) {
                     store.write(project, target)
+                    keepVersion(project, onlyIfDue = false)
                     loader.displayName(target)
                 }
                 _state.update { it.copy(projectFile = ProjectFile(target, name), saved = draft) }
@@ -848,6 +852,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A version that cannot be kept must not get in the way of the work itself. */
+    private fun keepVersion(project: Project, onlyIfDue: Boolean) {
+        try {
+            versions.add(project, onlyIfDue)
+        } catch (e: IOException) {
+            log.error("Keeping a version", e)
+        }
+    }
+
     fun choose(export: ExportChoices) = _state.update { it.copy(export = export) }
 
     /** Keeps the edit in a file, in case the app crashes or Android stops it. */
@@ -865,6 +878,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: IOException) {
                     log.error("Keeping the session", e)
                 }
+                if (session.unsaved) keepVersion(session.project, onlyIfDue = true)
             }
         }
 

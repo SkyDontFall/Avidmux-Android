@@ -284,6 +284,8 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
     var photos by rememberSaveable { mutableStateOf<ArrayList<Uri>?>(null) }
     val pictures = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) photos = ArrayList(it) }
     photos?.let { SlideshowSheet(it, state, model) { photos = null } }
+    var earlier by rememberSaveable { mutableStateOf(false) }
+    if (earlier) VersionsSheet(model.versions, { earlier = false; model.open(listOf(it.uri)) }) { earlier = false }
     val list = LocalMediaPicker.current
     val images = LocalImagePicker.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(onPicked) }
@@ -302,6 +304,7 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
             })
             DropdownMenuItem(text = { Text("Image sequence from a folder…") }, onClick = { menu = false; images(Picking.Open) })
             DropdownMenuItem(text = { Text("Slideshow from photos…") }, onClick = { menu = false; pictures.launch(arrayOf("image/jpeg", "image/png", "image/webp")) })
+            DropdownMenuItem(text = { Text("Earlier versions of edits…") }, onClick = { menu = false; earlier = true })
         }
     }
 }

@@ -123,9 +123,9 @@ ReelSeam is split cleanly into two Gradle modules:
 ---
 
 <details>
-<summary><strong>Current Status &amp; Known Limitations (v0.6.0)</strong></summary>
+<summary><strong>Current Status &amp; Known Limitations (v0.7.0)</strong></summary>
 
-ReelSeam is under active development (Phases 1–6 built). A few checks by hand are still open; [docs/phase-6-checks.md](docs/phase-6-checks.md) lists them. Please keep the following current constraints in mind:
+ReelSeam is under active development (Phases 1–7 built). Checks on a phone are still open, those of the export queue and collected projects among them; [docs/phase-7-checks.md](docs/phase-7-checks.md) lists them. Please keep the following current constraints in mind:
 
 - **Device coverage:** Primarily tested so far on one Android 16 phone (`arm64-v8a`, Android 10+ supported). Bug reports from other devices and Android versions are welcome.
 - **Smart-cut:** Pure stream-copy cuts snap to keyframes; hybrid smart-cut (re-encoding only boundary GOPs) is not yet enabled in the app UI (see [docs/smart-cut.md](docs/smart-cut.md)).
@@ -135,6 +135,7 @@ ReelSeam is under active development (Phases 1–6 built). A few checks by hand 
 - **Android 15+ background processing:** Android 15+ enforces a 6-hour/day foreground media-processing quota on long background exports.
 - **Playing an edit:** Not every effect is shown while playing (the app names them; the still picture is exact). Up to four videos play at once in 1080p and two in 4K. A layer that goes backwards shows its first picture, and turned layers have hard edges.
 - **Project files:** 0.6.0 opens projects from older versions, but version 0.5.0 cannot open a project that 0.6.0 saves.
+- **Export queue:** One export runs at a time, and only videos and sound files go through it. A batch decodes in software, which is slower than the phone's decoder.
 - **Sound:** Lining up two recordings listens to the first 30 minutes of each and does not correct drift. Ducking goes down to -40 dB at most. A voice recording that no edit uses stays in the app's storage until the app's data is cleared.
 
 </details>

@@ -4,7 +4,7 @@
 
 # ReelSeam
 
-**A fast, 100% offline Android video editor that stream-copies wherever it can and re-encodes only when you ask.**
+**A fast, 100% offline Android video editor that cuts and joins without quality loss, and re-encodes only when you ask.**
 
 [Latest Release](https://github.com/SkyDontFall/ReelSeam/releases/latest)
 [License: GPL-3.0-or-later](LICENSE)

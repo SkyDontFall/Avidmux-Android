@@ -328,7 +328,7 @@ for lib in avutil swresample swscale avcodec avformat avfilter; do
   done < <("$BIN/llvm-readelf$EXE" -lW "$so" | awk '$1=="LOAD"{sub(/\r$/,"",$NF); print $NF}')
   "$BIN/llvm-strip$EXE" --strip-unneeded -o "$WORK/lib$lib.so" "$so"
   # A release is public. Only on Windows: on Linux, FFmpeg notes its own command line, with the folder of the NDK.
-  [[ -z "$EXE" ]] || ! grep -qaiF "$(native "$USERPROFILE")" "$WORK/lib$lib.so" || die "lib$lib.so names the folder of the user"
+  [[ -z "$EXE" ]] || ! grep -qaiF "$(cygpath -m -F 40)" "$WORK/lib$lib.so" || die "lib$lib.so names the folder of the user"
   cp "$WORK/lib$lib.so" "$JNILIBS/"
 done
 { echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "libwebp $WEBP_VERSION"

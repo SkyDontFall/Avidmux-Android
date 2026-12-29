@@ -465,3 +465,13 @@ From the git history. Each has a test that would fail if the bug came back.
 - **Actual:** only a few lines of it, and its length is wrong (29.3 s for a GIF of 4 s).
 - **Cause:** the phone's FFmpeg was built without the GIF parser, so the reader handed out blocks of 1,024 bytes instead of pictures. The desktop's FFmpeg has all parsers, so no desktop test could see it.
 - **Test:** `LayersPhoneTest#animationsAreReadAndExported`.
+
+### 40. The APKs hold the name of the user who built them
+
+- **Status:** fixed (after Phase 6, before the release of 0.6.0). Versions 0.4.0 and 0.5.0 have it.
+- **Requirement:** a release says nothing about the computer that built it.
+- **Steps:** build FFmpeg on Windows, then search `libavcodec.so` for the user's folder.
+- **Actual:** 58 full source paths, with the name of the user in them.
+- **Cause:** CMake hands the compiler full paths, and `__FILE__` keeps them in the library.
+- **Test:** `engine/ffmpeg/build.sh` stops on Windows if a library names the user's folder.
+

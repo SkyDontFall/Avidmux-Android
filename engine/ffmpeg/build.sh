@@ -196,11 +196,14 @@ native() { if [[ -n "$EXE" ]]; then cygpath -m "$1"; else echo "$1"; fi; }
 NINJA="$(dirname "$CMAKE")/ninja$EXE"
 cmake_static() { # source build options...
   local from="$1" to="$2"; shift 2
+  # CMake hands the compiler full paths, which end up in the libraries (__FILE__) with the name of the user in them.
+  local map="\"-ffile-prefix-map=$(native "$WORK")=.\" \"-ffile-prefix-map=$(native "$ANDROID_NDK")=ndk\""
   # llvm-ar: SVT-AV1 looks for it in PATH.
   PATH="$PATH:$BIN" "$CMAKE" -S "$from" -B "$to" -G Ninja -DCMAKE_MAKE_PROGRAM="$(native "$NINJA")" \
     -DCMAKE_TOOLCHAIN_FILE="$(native "$ANDROID_NDK/build/cmake/android.toolchain.cmake")" -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM="$API" -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-    -DCMAKE_INSTALL_PREFIX="$(native "$STAGE")" -DCMAKE_INSTALL_LIBDIR=lib "$@"
+    -DCMAKE_INSTALL_PREFIX="$(native "$STAGE")" -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map" "$@"
   PATH="$PATH:$BIN" "$NINJA" -C "$to" -j "$JOBS"
 }
 cd "$WORK/src/x265_$X265_VERSION"
@@ -324,6 +327,8 @@ for lib in avutil swresample swscale avcodec avformat avfilter; do
     (( align >= 0x4000 )) || die "$so is not 16 KB aligned ($align)"
   done < <("$BIN/llvm-readelf$EXE" -lW "$so" | awk '$1=="LOAD"{sub(/\r$/,"",$NF); print $NF}')
   "$BIN/llvm-strip$EXE" --strip-unneeded -o "$WORK/lib$lib.so" "$so"
+  # A release is public. Only on Windows: on Linux, FFmpeg notes its own command line, with the folder of the NDK.
+  [[ -z "$EXE" ]] || ! grep -qaiF "$(native "$USERPROFILE")" "$WORK/lib$lib.so" || die "lib$lib.so names the folder of the user"
   cp "$WORK/lib$lib.so" "$JNILIBS/"
 done
 { echo "FFmpeg $FFMPEG_VERSION"; echo "dav1d $DAV1D_VERSION"; echo "Opus $OPUS_VERSION"; echo "LAME $LAME_VERSION"; echo "libwebp $WEBP_VERSION"

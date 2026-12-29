@@ -149,6 +149,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
     }
     if (state.received.isNotEmpty()) ReceivedQuestion(state.received.size, state.draft != null, model::answerReceived)
     state.missing?.let { LocateQuestion(it, model::locate) }
+    if (state.showsQueue) QueueSheet(model) { model.showQueue(false) }
     state.comparison?.let { return CompareScreen(it, { frame, detail -> model.compared(it, frame, detail) }, model::endComparison) }
     val draft = state.draft
     if (fullScreen && draft != null && timelineZoom != null) return FullScreen(state, draft, settings, timelineZoom, model, { fullScreen = false }) { modifier, onTap ->
@@ -266,6 +267,8 @@ private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Un
                 )
             }
         }
+        val jobs by model.jobs.collectAsStateWithLifecycle()
+        if (jobs.isNotEmpty()) IconButton({ model.showQueue(true) }) { Icon(painterResource(R.drawable.ic_export), "Exports") }
         IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
         if (state.draft != null) SaveProjectButton(state, model)
         if (state.draft != null) OpenButton(state, model) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
@@ -598,12 +601,13 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
 @Composable
 private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, export: ExportState, model: EditorViewModel) {
     var sheet by remember { mutableStateOf(false) }
-    val idle = export !is ExportState.Running
+    // More exports can be queued while one runs, but pictures are saved one set at a time.
+    val idle = export !is ExportState.Running || export.queued
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info
         SaveFrameButton(info, state.output, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
-        Button({ model.pause(); sheet = true }, Modifier.weight(1f), idle, contentPadding = Narrow) { Text("Export…") }
+        Button({ model.pause(); sheet = true }, Modifier.weight(1f), contentPadding = Narrow) { Text("Export…") }
     }
     if (sheet) ExportSheet(
         state, draft, settings,

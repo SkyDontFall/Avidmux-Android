@@ -107,7 +107,11 @@ sealed interface ExportState {
      * [attempt] counts from 1. More than one is needed only to meet the size of a file. [waiting] jobs follow. With [paused],
      * nothing runs for that reason, and the queue goes on by itself once it is over.
      */
-    data class Running(val title: String, val progress: Float, val attempt: Int = 1, val waiting: Int = 0, val paused: String? = null) : ExportState
+    data class Running(
+        val title: String, val progress: Float, val attempt: Int = 1, val waiting: Int = 0, val paused: String? = null,
+        /** Whether it is a job of the queue, to which more can be added. */
+        val queued: Boolean = false,
+    ) : ExportState
     /** [note] says anything the user should know about the result. [encoded] is the job of a video that can be compared with it. */
     data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String, val encoded: QueuedJob? = null) : ExportState
     /** [software] is the job that can be done without the phone's decoder, if that was what failed. A job that [waits] has not failed. */
@@ -291,13 +295,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             return
         }
         working = true
-        queueState = ExportState.Running(next.title, 0f, waiting = waiting() - 1)
+        queueState = ExportState.Running(next.title, 0f, waiting = waiting() - 1, queued = true)
         update()
         scope.launch {
             cleanUp.join()
             while (true) {
                 guard.untilSafe({ halted || queue.next(appVisible) == null }) { why ->
-                    setQueue(ExportState.Running(queue.next(appVisible)?.title.orEmpty(), 0f, waiting = waiting() - 1, paused = why))
+                    setQueue(ExportState.Running(queue.next(appVisible)?.title.orEmpty(), 0f, waiting = waiting() - 1, paused = why, queued = true))
                 }
                 val id = take() ?: break
                 coroutineScope {
@@ -353,14 +357,14 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         var attempt = 1
         var looked = 0L
         val progress = Progress { value ->
-            setQueue(ExportState.Running(job.title, value.toFloat(), attempt, waiting()))
+            setQueue(ExportState.Running(job.title, value.toFloat(), attempt, waiting(), queued = true))
             if (System.nanoTime() - looked > LOOK_EVERY_NS) {
                 looked = System.nanoTime()
                 if (guard.reason() != null) pauseForPhone()
             }
             isActive
         }
-        setQueue(ExportState.Running(job.title, 0f, waiting = waiting()))
+        setQueue(ExportState.Running(job.title, 0f, waiting = waiting(), queued = true))
         val opened = mutableListOf<AutoCloseable>()
         val result = try {
             val project = job.parsed

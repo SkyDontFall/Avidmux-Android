@@ -113,6 +113,7 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
                     Text("Exporting ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%$waiting", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
                 }
+                if (state.queued) TextButton({ model.showQueue(true) }) { Text("List") }
                 TextButton(model::cancelExport) { Text("Cancel") }
             }
         }

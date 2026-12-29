@@ -10,6 +10,7 @@ import java.io.File
 import kotlin.math.roundToLong
 import app.reelseam.engine.SoundFrom
 import android.app.Application
+import android.content.Context
 import app.reelseam.engine.LayerTrack
 import app.reelseam.engine.LayerPicture
 import app.reelseam.engine.LayerContent
@@ -169,6 +170,8 @@ data class EditorState(
     val comparison: Comparison? = null,
     /** Whether the still picture shows the current frame without its effects, for a comparison (G1). */
     val showsBefore: Boolean = false,
+    /** Whether the list of exports is open. */
+    val showsQueue: Boolean = false,
 ) {
     /** All that this was made from must still be open. */
     fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let(::exportOf) != null
@@ -1569,6 +1572,35 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Lets the queue run although the phone is hot or its battery low. */
     fun goOnAnyway() = exports.guard.overrule()
+
+    val jobs: StateFlow<List<QueuedJob>> = exports.queue.jobs
+    val busy: StateFlow<ExportState.Running?> = exports.busy
+
+    fun showQueue(on: Boolean) = _state.update { it.copy(showsQueue = on) }
+
+    fun removeJob(id: Long) = exports.remove(id)
+
+    fun tryAgain(id: Long) = exports.tryAgain(id)
+
+    fun clearFinished() = jobs.value.filter { it.state == JobState.Done }.forEach { exports.remove(it.id) }
+
+    fun pauseWhenHot(on: Boolean) {
+        change { it.copy(pauseWhenHot = on) }
+        exports.guard.recheck()
+    }
+
+    /** [uri] is the file, or the folder of pictures, that job [id] misses. */
+    fun relink(id: Long, uri: Uri) {
+        val missing = exports.queue[id]?.missing?.let(Uri::parse) ?: return
+        val address = Photo.of(missing)?.let { Photo(uri, it.frames).address } ?: ImageSeries.of(missing)?.copy(folder = uri)?.uri ?: uri
+        viewModelScope.launch { exports.relink(id, address)?.let(::say) }
+    }
+
+    fun view(context: Context, job: QueuedJob) {
+        val uri = Uri.parse(job.output ?: return)
+        val saved = ExportState.Saved("${job.folder}/${job.saved}", null, uri, context.contentResolver.getType(uri) ?: "*/*")
+        if (!context.view(saved)) cannotView(saved)
+    }
 
     /** Saves something else than a video or sound. */
     fun save(job: ExportJob) = exports.start(job)

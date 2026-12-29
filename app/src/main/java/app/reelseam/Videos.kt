@@ -23,7 +23,8 @@ class Opened<T>(val name: String, val uri: Uri, val size: Long, val temporary: B
 typealias OpenVideo = Opened<VideoSource>
 typealias OpenSound = Opened<SoundSource>
 
-class VideoLoader(private val context: Context) {
+/** With [claims], what is opened stays readable for good, as far as Android allows, even if the queue chose it first. */
+class VideoLoader(private val context: Context, private val claims: Boolean = true) {
     private val library = MediaLibrary(context)
     private val folders = ImageFolders(context)
 
@@ -88,6 +89,7 @@ class VideoLoader(private val context: Context) {
     /** Only files the user picked can be opened again after a restart; shared ones usually cannot. */
     fun keepPermission(uri: Uri): Boolean = try {
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (claims) Grants(context).claim(uri)
         true
     } catch (_: SecurityException) {
         false

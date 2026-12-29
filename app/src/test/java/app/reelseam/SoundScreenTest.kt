@@ -553,7 +553,8 @@ class SoundScreenTest : ScreenTest() {
         open("h264_bf.mp4")
         val long = List(400) { draft.markedSegments[0] }
         model.changeSound { all -> all.changed(0) { it.copy(encoding = Encoding(SoundCodec.Opus)) } }
-        model.exportSound(Edit(state.main!!.source, long, ExportMode.Copy, tracks = draft.sound), 0, app.reelseam.engine.SoundContainer.Ogg)
+        // Longer than the edit, so that it lasts long enough to be cancelled.
+        model.save(ExportJob.Audio(Edit(state.main!!.source, long, ExportMode.Copy, tracks = draft.sound), 0, app.reelseam.engine.SoundContainer.Ogg, "long"))
         waitFor("running") { (model.exportState.value as? ExportState.Running)?.progress?.let { it > 0 } == true }
         model.cancelExport()
         waitFor("cancelled") { model.exportState.value == ExportState.Idle }

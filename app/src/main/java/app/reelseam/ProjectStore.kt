@@ -87,6 +87,7 @@ class ProjectStore(private val context: Context) {
     private fun keepAccess(uri: Uri) {
         for (access in listOf(Intent.FLAG_GRANT_READ_URI_PERMISSION, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) try {
             context.contentResolver.takePersistableUriPermission(uri, access)
+            Grants(context).claim(uri)
         } catch (_: SecurityException) {
             // Not every app that offers files allows this.
         }

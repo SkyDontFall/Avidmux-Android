@@ -97,7 +97,7 @@ class DecoderTest : ScreenTest() {
         says("Automatic, decoded by the phone")
         val result = export()
         assertEquals(150 to 640, saved(result))
-        assertTrue((result as ExportState.Saved).encoded!!.edit.phoneDecoder)
+        assertTrue((result as ExportState.Saved).encoded!!.phoneDecoder)
         assertTrue("Decoding h264 640×360, 8-bit with chip.avc" in (RuntimeEnvironment.getApplication() as App).log.text())
     }
 
@@ -115,7 +115,7 @@ class DecoderTest : ScreenTest() {
         waitFor("message") { screen.onAllNodesWithText("Nothing was saved.", substring = true).fetchSemanticsNodes().isNotEmpty() }
         picture("decoder_failed")
         val result = export("Export with software")
-        assertFalse((result as ExportState.Saved).encoded!!.edit.phoneDecoder)
+        assertFalse((result as ExportState.Saved).encoded!!.phoneDecoder)
         assertEquals(150 to 640, saved(result))
         assertTrue("only this export uses software", model.settings.value.phoneDecoder)
     }
@@ -134,7 +134,7 @@ class DecoderTest : ScreenTest() {
         model.dismissExport()
         openSheet()
         says("Decodes in software, as the phone's decoder cannot be used here. It showed some frames wrong")
-        assertFalse((export() as ExportState.Saved).encoded!!.edit.phoneDecoder)
+        assertFalse((export() as ExportState.Saved).encoded!!.phoneDecoder)
     }
 
     @Test

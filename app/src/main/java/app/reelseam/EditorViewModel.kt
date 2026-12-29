@@ -171,10 +171,17 @@ data class EditorState(
     val showsBefore: Boolean = false,
 ) {
     /** All that this was made from must still be open. */
-    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let { isOpen(it.edit) } == true
+    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let(::exportOf) != null
 
-    /** Whether all of its videos are still open. */
-    fun isOpen(edit: Edit): Boolean = (edit.segments + edit.layers?.tracks.orEmpty().videos).all { it.source in videos }
+    /** The video that this job made, from the files that are open, or null if one of them is not. */
+    fun exportOf(job: QueuedJob): ExportJob.Video? {
+        val project = job.parsed
+        val found = project.sources.map { wanted ->
+            videos.values.find { it.uri.toString() == wanted.uri && it.size == wanted.size && it.source.index.count == wanted.frames }?.source ?: return null
+        }
+        val added = project.sounds.map { wanted -> sounds.values.find { it.uri.toString() == wanted.uri && it.size == wanted.size }?.source ?: return null }
+        return job.work(project.toDraft(found, added), found[0]) as? ExportJob.Video
+    }
 
     val draft: Draft? get() = history?.present
 
@@ -792,8 +799,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         state.value.missing?.answer?.complete(uri)
     }
 
-    private fun currentProject(): Project? = state.value.run {
-        val draft = draft ?: return null
+    private fun currentProject(export: ExportChoices = state.value.export, draft: Draft? = state.value.draft): Project? = state.value.run {
+        if (draft == null) return null
         val describeSound = { sound: AddedSound -> sounds.getValue(sound).run { ProjectSound(uri.toString(), name, size, source.durationUs) } }
         Project.of(draft, main!!.source, export, describeSound) { source ->
             videos.getValue(source).run { ProjectSource(uri.toString(), name, size, source.index.count) }
@@ -1525,14 +1532,43 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // Exporting
 
-    fun export(edit: Edit, container: Container) {
-        exports.start(ExportJob.Video(edit, container, state.value.exportName ?: return))
+    /** Queues the marked part of [draft], which is made of the open files, with the choices that [edit] holds. */
+    fun export(edit: Edit, container: Container, draft: Draft? = state.value.draft) {
+        val choices = state.value.export.copy(
+            container = container, sound = edit.sound, name = state.value.exportName ?: return, look = edit.look,
+            leaveOut = edit.extras.leaveOut, chapters = edit.extras.chapters.isNotEmpty(), video = edit.video,
+        )
+        val project = currentProject(choices, draft?.copy(sound = edit.tracks)) ?: return
+        enqueue(QueuedJob("${choices.name}.${container.extension}", project.toJson(), edit.mode, phoneDecoder = edit.phoneDecoder))
     }
 
     /** Saves only the audio track number [track] of this edit. */
     fun exportSound(edit: Edit, track: Int, container: SoundContainer) {
-        exports.start(ExportJob.Audio(edit, track, container, "${state.value.exportName ?: return}_audio"))
+        val choices = state.value.export.copy(name = "${state.value.exportName ?: return}_audio")
+        val project = currentProject(choices) ?: return
+        enqueue(QueuedJob("${choices.name}.${container.extension}", project.toJson(), mode = null, track = track, sound = container))
     }
+
+    private fun enqueue(job: QueuedJob) {
+        val wasBusy = exports.isRunning
+        try {
+            exports.enqueue(job)
+        } catch (e: IOException) {
+            log.error("Adding a job", e)
+            return say("The export could not be added, as the list of exports could not be written. Is the storage full?")
+        }
+        val addresses = job.parsed.run { sources.map { it.uri } + sounds.map { it.uri } }
+        val temporary = state.value.run { (videos.values + sounds.values).filter { it.temporary && it.uri.toString() in addresses }.map { it.name }.distinct() }
+        if (temporary.isNotEmpty()) say(
+            "Android lets this app read ${temporary.joinToString()} only for now, because another app shared it. " +
+                "If the app is closed before the export is done, you have to choose the file again.",
+        ) else if (wasBusy) _state.update { it.copy(done = "Added to the queue.") }
+    }
+
+    fun tryInSoftware(id: Long) = exports.tryInSoftware(id)
+
+    /** Lets the queue run although the phone is hot or its battery low. */
+    fun goOnAnyway() = exports.guard.overrule()
 
     /** Saves something else than a video or sound. */
     fun save(job: ExportJob) = exports.start(job)
@@ -1543,7 +1579,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows this export beside its original. */
     fun compare(saved: ExportState.Saved) = whileOpening {
-        val (edit, container) = saved.encoded ?: return@whileOpening
+        val (edit, container) = saved.encoded?.let(state.value::exportOf) ?: return@whileOpening
         var opened: OpenVideo? = null
         val result = try {
             loader.load(saved.uri, { p -> _state.update { it.copy(opening = p) } }) { opened = it }.source

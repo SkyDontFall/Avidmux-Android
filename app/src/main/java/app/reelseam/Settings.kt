@@ -30,6 +30,8 @@ data class Settings(
     val video: VideoSettings = VideoSettings(),
     /** Whether the phone's decoder reads videos that are re-encoded, wherever it can. */
     val phoneDecoder: Boolean = false,
+    /** Whether the queue of exports waits while the phone is hot or its battery low. */
+    val pauseWhenHot: Boolean = true,
 )
 
 /** Keeps the [Settings] when the app ends. */
@@ -41,6 +43,7 @@ class SettingsStore(context: Context) {
             file.getFloat("barX", barX), file.getFloat("barY", barY),
             file.getBoolean("smallPictures", smallPictures), file.getBoolean("waveform", waveform), file.getBoolean("snap", snap),
             file.getString("video", null)?.let(::readVideo) ?: video, file.getBoolean("phoneDecoder", phoneDecoder),
+            file.getBoolean("pauseWhenHot", pauseWhenHot),
         )
     })
     val settings: StateFlow<Settings> = _settings.asStateFlow()
@@ -52,7 +55,7 @@ class SettingsStore(context: Context) {
             putBoolean("showAll", new.showAll).putFloat("pictureHeight", new.pictureHeight).putFloat("pictureWidth", new.pictureWidth)
                 .putFloat("barX", new.barX).putFloat("barY", new.barY)
                 .putBoolean("smallPictures", new.smallPictures).putBoolean("waveform", new.waveform).putBoolean("snap", new.snap)
-                .putString("video", new.video.toJson().toString()).putBoolean("phoneDecoder", new.phoneDecoder)
+                .putString("video", new.video.toJson().toString()).putBoolean("phoneDecoder", new.phoneDecoder).putBoolean("pauseWhenHot", new.pauseWhenHot)
         }
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.reelseam
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.Process
 import android.provider.Settings.Global
 import app.reelseam.engine.ExportMode
+import app.reelseam.engine.Project
 import app.reelseam.engine.SoundContainer
 import java.io.File
 import java.io.FileOutputStream
@@ -72,16 +74,21 @@ data class QueuedJob(
     val run: Run? = null,
     /** It used up a whole time limit of Android alone, so it only runs while the app is seen. */
     val needsForeground: Boolean = false,
+    /** The address of the file that a job in [JobState.NeedsFile] could not use. */
+    val missing: String? = null,
 ) {
     init {
         require((mode == null) == (sound != null)) { "bad kind of job" }
     }
 
+    /** [project], read once. */
+    val parsed: Project by lazy { Project.fromJson(project) }
+
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("project", project)
         .put("mode", mode?.name).put("track", track).put("sound", sound?.name).put("phoneDecoder", phoneDecoder)
         .put("state", state.name).put("strikes", strikes).put("note", note).put("output", output).put("folder", folder).put("saved", saved)
         .put("run", run?.let { JSONObject().put("pid", it.pid).put("boot", it.boot).put("updated", it.updated).put("startedAt", it.startedAt) })
-        .put("needsForeground", needsForeground)
+        .put("needsForeground", needsForeground).put("missing", missing)
 
     companion object {
         fun fromJson(json: JSONObject) = json.run {
@@ -91,7 +98,7 @@ data class QueuedJob(
                 text("sound")?.let(SoundContainer::valueOf), getBoolean("phoneDecoder"), getLong("id"), JobState.valueOf(getString("state")),
                 getInt("strikes"), text("note"), text("output"), text("folder"), text("saved"),
                 optJSONObject("run")?.run { Run(getInt("pid"), getInt("boot"), getLong("updated"), getLong("startedAt")) },
-                getBoolean("needsForeground"),
+                getBoolean("needsForeground"), text("missing"),
             )
         }
     }
@@ -178,7 +185,7 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
     fun next(seen: Boolean): QueuedJob? = jobs.value.firstOrNull { it.state == JobState.Waiting && (seen || !it.needsForeground) }
 
     fun tryAgain(id: Long) = change(id) {
-        if (!it.state.canTryAgain) it else it.copy(state = JobState.Waiting, strikes = 0, note = null, needsForeground = false, saved = null)
+        if (!it.state.canTryAgain) it else it.copy(state = JobState.Waiting, strikes = 0, note = null, needsForeground = false, saved = null, missing = null)
     }
 
     /**
@@ -231,11 +238,13 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
 }
 
 /** Ends of a process that are not the app's fault: the user, or Android changing the app. */
+@SuppressLint("InlinedApi") // plain numbers, which Android 10 does not report
 private val BLAMELESS = setOf(
     ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED, ApplicationExitInfo.REASON_PERMISSION_CHANGE,
     15 /* PACKAGE_STATE_CHANGE, Android 14 */, 16 /* PACKAGE_UPDATED */,
 )
 
+@SuppressLint("InlinedApi")
 private val BLAMED = setOf(
     ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_LOW_MEMORY,
     ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE, ApplicationExitInfo.REASON_INITIALIZATION_FAILURE, ApplicationExitInfo.REASON_DEPENDENCY_DIED,

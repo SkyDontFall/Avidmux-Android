@@ -39,12 +39,20 @@ class ExportService : Service() {
         }
         // Android requires this call after every start, even if the export is already over.
         // ServiceCompat cannot be used: core 1.20.0 drops the mediaProcessing type, and Android then refuses.
-        startForeground(PROGRESS_ID, progress(exports.state.value), TYPE)
+        try {
+            startForeground(PROGRESS_ID, progress(exports.busy.value), TYPE)
+        } catch (e: IllegalStateException) {
+            // The time for work in the background is used up already.
+            exports.timeLimit()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (wakeLock == null) {
             notifications.cancel(RESULT_ID)
             wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:export").apply { acquire(MAX_RUN_MS) }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:export").apply { setReferenceCounted(false) }
         }
+        keepAwake(exports.busy.value?.paused == null)
         watch(startId)
         return START_NOT_STICKY
     }
@@ -56,32 +64,34 @@ class ExportService : Service() {
     private fun watch(startId: Int) {
         watching?.cancel()
         watching = scope.launch {
-            exports.state
-                .map { if (it is ExportState.Running) it.copy(progress = (it.progress * 100).toInt() / 100f) else it }
+            exports.busy
+                .map { it?.copy(progress = (it.progress * 100).toInt() / 100f) }
                 .distinctUntilChanged()
                 .collect {
-                    if (it is ExportState.Running) notifications.notify(PROGRESS_ID, progress(it)) else finish(it, startId)
+                    if (it != null) {
+                        keepAwake(it.paused == null)
+                        notifications.notify(PROGRESS_ID, progress(it))
+                    } else end(startId)
                 }
         }
     }
 
-    /** Android limits how long this kind of service may run, usually to 6 hours a day. */
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        exports.fail("Android stopped the export because it ran for too long in the background. Keep the app open.")
+    /** While the queue waits for the phone to cool down or to be charged, the processor may sleep. */
+    private fun keepAwake(on: Boolean) {
+        val lock = wakeLock ?: return
+        if (on) lock.acquire(MAX_RUN_MS) else if (lock.isHeld) lock.release()
     }
 
-    private fun finish(state: ExportState, startId: Int) {
-        if (!exports.appVisible) {
-            val text = when (state) {
-                is ExportState.Saved -> "Saved to ${state.place}"
-                is ExportState.Failed -> "Export failed. ${state.message}"
-                else -> null
-            }
-            if (text != null) notifications.notify(
-                RESULT_ID,
-                base().setContentTitle(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build(),
-            )
-        }
+    /** Android limits how long this kind of service may run, usually to 6 hours a day. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        exports.timeLimit()
+        // Android ends the app if the service is still there a few seconds from now.
+        watching?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun end(startId: Int) {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
@@ -91,32 +101,24 @@ class ExportService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
     }
 
-    private fun progress(state: ExportState): Notification {
-        val running = state as? ExportState.Running
+    private fun progress(running: ExportState.Running?): Notification {
+        running?.paused?.let {
+            return base(this).setContentTitle("Exports wait, as $it").setContentText("They go on by themselves.").setOngoing(true).setOnlyAlertOnce(true).build()
+        }
         val percent = ((running?.progress ?: 0f) * 100).toInt()
         val cancel = PendingIntent.getService(
             this, 1, Intent(this, ExportService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE,
         )
-        return base()
+        val waiting = running?.waiting?.takeIf { it > 0 }?.let { ", $it more waiting" }.orEmpty()
+        return base(this)
             .setContentTitle("Exporting ${running?.title.orEmpty()}")
-            .setContentText("${running?.tryText.orEmpty()}$percent%")
+            .setContentText("${running?.tryText.orEmpty()}$percent%$waiting")
             .setProgress(100, percent, false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(0, "Cancel", cancel)
             .build()
-    }
-
-    private fun base(): NotificationCompat.Builder {
-        notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Exports", NotificationManager.IMPORTANCE_LOW),
-        )
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_export).setContentIntent(open)
     }
 
     companion object {
@@ -133,6 +135,30 @@ class ExportService : Service() {
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, ExportService::class.java))
+        }
+
+        /** Says in a notification how job [id] ended, for a user who does not see the app. */
+        fun tell(context: Context, state: ExportState, id: Long) {
+            val text = when (state) {
+                is ExportState.Saved -> "Saved to ${state.place}"
+                is ExportState.Failed -> if (state.waits) state.message else "Export failed. ${state.message}"
+                else -> return
+            }
+            context.getSystemService(NotificationManager::class.java).notify(
+                RESULT_ID + (id % 1000).toInt(),
+                base(context).setContentTitle(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build(),
+            )
+        }
+
+        private fun base(context: Context): NotificationCompat.Builder {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, "Exports", NotificationManager.IMPORTANCE_LOW),
+            )
+            val open = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+            return NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_export).setContentIntent(open)
         }
     }
 }

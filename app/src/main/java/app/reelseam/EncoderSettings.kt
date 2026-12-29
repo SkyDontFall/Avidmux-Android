@@ -69,7 +69,7 @@ private fun seconds(n: Int) = if (n == 1) "second" else "$n seconds"
 
 fun bitrateLabel(kbps: Int) = "${plain(kbps / 1000.0)} Mbit/s"
 
-private fun megabytes(bytes: Long) = "${plain(bytes / 1000 / 1000.0)} MB"
+fun megabytes(bytes: Long) = "${plain(bytes / 1000 / 1000.0)} MB"
 
 /** Reads megabytes, which have 1,000,000 bytes. */
 fun parseFileSize(text: String): Long? =

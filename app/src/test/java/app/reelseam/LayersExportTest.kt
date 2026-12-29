@@ -112,7 +112,7 @@ class LayersExportTest : ScreenTest() {
 
             // One that begins within the transition.
             val short = edited.copy(markers = Markers(45, 70))
-            model.export(Edit(main, short.exportSegments, ExportMode.Reencode, startUs = short.exportStartUs, output = output, video = VideoSettings(VideoEncoder.X264, kbps = 20_000), layers = short.exportLayers), Container.Mp4)
+            model.export(Edit(main, short.exportSegments, ExportMode.Reencode, startUs = short.exportStartUs, output = output, video = VideoSettings(VideoEncoder.X264, kbps = 20_000), layers = short.exportLayers), Container.Mp4, short)
             saved().opened { result ->
                 assertEquals(25, result.index.count)
                 StillDecoder(result).use { new -> for (n in listOf(0, 4, 5, 24)) difference(stills.render(shown(45 + n), 4096), new.render(n)).let { assertTrue("short, frame $n: $it", it < 3) } }
@@ -120,7 +120,7 @@ class LayersExportTest : ScreenTest() {
 
             val edit = Edit(main, edited.exportSegments, ExportMode.Reencode, startUs = edited.exportStartUs, output = output, video = VideoSettings(VideoEncoder.X264, kbps = 20_000), layers = edited.exportLayers)
             assertEquals(emptyList<String>(), Exporter.reencodeWarnings(edit, Container.Mp4))
-            model.export(edit, Container.Mp4)
+            model.export(edit, Container.Mp4, edited)
             saved().opened { result ->
                 assertEquals(70, result.index.count)
                 StillDecoder(result).use { new ->
@@ -163,7 +163,7 @@ class LayersExportTest : ScreenTest() {
         val off = mixed.indices.maxOf { abs(mixed[it] - alone[it] - gain * (layer.getOrNull(it - from) ?: 0)) }
         assertTrue("at most $off off", off <= 2)
         assertTrue("there is something to hear", layer.maxOf { abs(it.toInt()) } > 500)
-        model.export(edit, Container.Mkv)
+        model.export(edit, Container.Mkv, edited)
         saved().opened { result ->
             assertEquals(listOf("eng"), result.info.audio.map { it.language })
             val exported = samples(Edit(result, listOf(result.whole()), ExportMode.Reencode), SoundTrack(SoundFrom.Videos(0)), count)
@@ -199,7 +199,8 @@ class LayersExportTest : ScreenTest() {
                 }
                 val levels = listOf(0.3, 1.4, 1.7, 3.0, 3.7).map(::level)
                 for ((is_, want) in levels.zip(listOf(0.0, -12.0, -12.0, 0.0, 0.0))) assertEquals("$levels", want, is_, 0.3)
-                model.export(edit, Container.Mkv)
+                // Its sounds are not open in the editor, so it cannot wait in the queue.
+                model.save(ExportJob.Video(edit, Container.Mkv, "ducked"))
                 saved().opened { result ->
                     val exported = samples(Edit(result, listOf(result.whole()), ExportMode.Reencode), SoundTrack(SoundFrom.Videos(0)), count)
                     val wrong = mix.indices.maxOf { abs(mix[it] - exported[it]) }

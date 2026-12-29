@@ -5,6 +5,7 @@ import android.net.Uri
 import app.reelseam.engine.Container
 import app.reelseam.engine.CopyPlan
 import app.reelseam.engine.Draft
+import app.reelseam.engine.EffectFile
 import app.reelseam.engine.EngineException
 import app.reelseam.engine.ExportChoices
 import app.reelseam.engine.ExportMode
@@ -45,6 +46,8 @@ data class BatchState(
     val pattern: String = "{name}",
     /** Without a preset: whether the picture is encoded anew. */
     val reencodes: Boolean = false,
+    /** Which of the intro, outro and watermark each result gets. */
+    val added: Set<Branding> = emptySet(),
     /** Null while the videos are looked at. */
     val items: List<BatchItem>? = emptyList(),
 )
@@ -71,16 +74,27 @@ class Batch(private val app: App) {
         _state.update { it.copy(items = null) }
         check = scope.launch {
             val items = lock.withLock {
-                wanted.videos.mapIndexed { i, uri -> look(uri, wanted, i + 1) }
+                val files = app.brand.files.value.filterKeys { it in wanted.added }
+                val joined = listOf(Branding.Intro, Branding.Outro).associateWith { kind -> files[kind]?.let { open(Uri.fromFile(it)) } }
+                val broken = joined.values.firstNotNullOfOrNull { it?.exceptionOrNull() }
+                val added = Added(
+                    joined[Branding.Intro]?.getOrNull(), joined[Branding.Outro]?.getOrNull(),
+                    files[Branding.Watermark]?.let { file -> withContext(Dispatchers.IO) { file.inputStream().use { EffectFile.store(it, file.name) } } },
+                )
+                wanted.videos.mapIndexed { i, uri ->
+                    if (broken == null) look(uri, wanted, i + 1, added)
+                    else BatchItem(VideoLoader(app).displayName(uri), "", broken.message, null)
+                }
             }
             _state.update { it.copy(items = items) }
         }
     }
 
-    private suspend fun look(uri: Uri, wanted: BatchState, index: Int): BatchItem {
-        val video = opened[uri] ?: try {
+    /** Only while [lock] is held. */
+    private suspend fun open(uri: Uri): Result<OpenVideo> =
+        opened[uri] ?: try {
             // Kept for as long as a job needs it, and given back otherwise.
-            app.exports.grants.take(uri)
+            if (uri.scheme != "file") app.exports.grants.take(uri)
             var found: OpenVideo? = null
             try {
                 VideoLoader(app, claims = false).load(uri, {}) { found = it }
@@ -95,6 +109,9 @@ class Batch(private val app: App) {
             app.log.error("Looking at a video of a batch", e)
             Result.failure<OpenVideo>(EngineException(explain(e))).also { opened[uri] = it }
         }
+
+    private suspend fun look(uri: Uri, wanted: BatchState, index: Int, added: Added): BatchItem {
+        val video = open(uri)
         val open = video.getOrElse { return BatchItem(VideoLoader(app).displayName(uri), "", it.message, null) }
         val presets = app.presets.all.value
         val templates = app.templates.all.value
@@ -103,7 +120,7 @@ class Batch(private val app: App) {
             ensureActive()
             batchItem(
                 open, templates.find { it.name == wanted.template }, presets.find { it.name == wanted.preset },
-                wanted, index, wanted.videos.size, usual,
+                wanted, index, wanted.videos.size, usual, added,
             )
         }
     }
@@ -129,8 +146,13 @@ class Batch(private val app: App) {
     }
 }
 
+/** The opened intro and outro, and the watermark, that each result of a batch gets. */
+class Added(val intro: OpenVideo? = null, val outro: OpenVideo? = null, val watermark: EffectFile? = null)
+
 /** The export of [video], cut by [template] and set by [preset], as the [index]th of [of] videos. */
-fun batchItem(video: OpenVideo, template: Template?, preset: Preset?, wanted: BatchState, index: Int, of: Int, usual: Settings): BatchItem {
+fun batchItem(
+    video: OpenVideo, template: Template?, preset: Preset?, wanted: BatchState, index: Int, of: Int, usual: Settings, added: Added = Added(),
+): BatchItem {
     val source: VideoSource = video.source
     val length = formatTime(source.index.durationUs)
     return try {
@@ -142,11 +164,17 @@ fun batchItem(video: OpenVideo, template: Template?, preset: Preset?, wanted: Ba
             export = it.export
             notes += it.problems
         }
+        added.intro?.let { draft = draft.insert(listOf(it.source.whole())) }
+        added.outro?.let { draft = draft.append(listOf(it.source.whole())) }
+        added.watermark?.let { draft = draft.watermarked(it, source) ?: throw EngineException("There is no room for the watermark.") }
         val name = nameFrom(wanted.pattern, video.name.substringBeforeLast('.'), index, of)
         val container = export.container ?: Container.defaultFor(source.info)
         export = export.copy(name = name, container = container, video = export.video ?: usual.video, look = if (container.storesLook) export.look else Look())
         val reencodes = preset?.reencodes ?: wanted.reencodes
-        val project = Project.of(draft, source, export) { ProjectSource(video.uri.toString(), video.name, video.size, source.index.count) }
+        val project = Project.of(draft, source, export) { footage ->
+            val of = listOfNotNull(video, added.intro, added.outro).first { it.source == footage }
+            ProjectSource(of.uri.toString(), of.name, of.size, of.source.index.count)
+        }
         // shortcut: the phone's decoder is not tried in a batch, only the software one, which reads everything. When batches are too slow.
         val job = QueuedJob("$name.${container.extension}", project.toJson(), if (reencodes) ExportMode.Reencode else ExportMode.Copy)
         val segments = draft.exportSegments
@@ -156,7 +184,8 @@ fun batchItem(video: OpenVideo, template: Template?, preset: Preset?, wanted: Ba
             val problem = Exporter.encodeProblem(edit, container)
                 ?: edit.video.fileSize?.let { Exporter.planSize(edit, container)?.problem(it) }
             if (problem != null) throw EngineException(problem)
-        } else Exporter.joinProblem(segments, container) { video.name }?.let { throw EngineException(it) }
+        } else Exporter.joinProblem(segments, container) { footage -> listOfNotNull(video, added.intro, added.outro).first { it.source == footage }.name }
+            ?.let { throw EngineException(it) }
         Exporter.planSound(edit, container)
         var detail = "$length, exported ${formatTime(edit.segments.lengthUs)}, as ${job.title}"
         if (!reencodes) {

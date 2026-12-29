@@ -644,6 +644,9 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
     val images = LocalImagePicker.current
     val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia()) { onPicked(it) }
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { onPicked(it) }
+    val branded by model.brand.files.collectAsStateWithLifecycle()
+    var branding by rememberSaveable { mutableStateOf(false) }
+    if (branding) BrandingSheet(model) { branding = false }
     Box(modifier) {
         FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text("Add video") }
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -663,6 +666,10 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
                 })
                 DropdownMenuItem(text = { Text("$place, image sequence…") }, onClick = { menu = false; images(picking) })
             }
+            for (kind in Branding.entries) if (kind in branded) DropdownMenuItem(
+                text = { Text("Add the ${kind.label.lowercase()}") }, onClick = { menu = false; model.addBrand(kind) },
+            )
+            DropdownMenuItem(text = { Text("Intro, outro, watermark…") }, onClick = { menu = false; branding = true })
         }
     }
 }

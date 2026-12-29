@@ -638,6 +638,49 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Intro, outro and watermark
+
+    val brand: BrandStore get() = getApplication<App>().brand
+
+    fun setBrand(kind: Branding, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val input = getApplication<App>().contentResolver.openInputStream(uri) ?: throw IOException("no stream")
+                    input.use { brand.set(kind, loader.displayName(uri), it) }
+                }
+            } catch (e: Exception) {
+                if (e !is IOException && e !is SecurityException) throw e
+                log.error("Keeping a ${kind.label}", e)
+                say("${kind.label}: the file could not be copied. Is the storage full?")
+            }
+        }
+    }
+
+    /** Adds it in one step, and says if the videos can then no longer be joined as they are. */
+    fun addBrand(kind: Branding) {
+        val file = brand.files.value[kind] ?: return
+        if (kind == Branding.Watermark) return keepFile(Uri.fromFile(file), { it.pictureSize(); null }) { picture ->
+            val main = state.value.main?.source ?: return@keepFile
+            if (!edit { it.watermarked(picture, main) }) say("There is no room for another layer.")
+        }
+        whileOpening {
+            val parts = loadAll(listOf(Uri.fromFile(file)))
+            if (parts.isEmpty()) return@whileOpening
+            edit { if (kind == Branding.Intro) it.copy(frame = 0, atEnd = false).insert(parts) else it.append(parts) }
+            val draft = state.value.draft ?: return@whileOpening
+            val container = state.value.export.container ?: Container.defaultFor(state.value.main!!.source.info)
+            val problem = withContext(Dispatchers.IO) {
+                try {
+                    Exporter.joinProblem(draft.exportSegments, container) { state.value.videos.getValue(it).name }
+                } catch (e: EngineException) {
+                    e.message
+                }
+            }
+            if (problem != null) say("The ${kind.label.lowercase()} cannot be joined as it is, so the export has to re-encode. $problem")
+        }
+    }
+
     private fun say(message: String) = _state.update { it.copy(message = message) }
 
     fun cannotView(saved: ExportState.Saved) = say("No app on this phone can open ${saved.place}.")

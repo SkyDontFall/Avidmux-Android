@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="ReelSeam">
+  <rect width="1280" height="320" rx="24" fill="#0E1416"/>
+  <!-- the app icon: app/src/main/res/drawable/ic_launcher_foreground.xml -->
+  <rect x="96" y="60" width="200" height="200" rx="44" fill="#12343B"/>
+  <g transform="translate(196 160) scale(3.4) translate(-54 -54)">
+    <path fill="#FFFFFF" d="M34,40h40v4h-40zM34,64h40v4h-40zM34,47h12v14h-12zM62,47h12v14h-12z"/>
+    <path fill="#FFC857" d="M52,34h4v40h-4z"/>
+  </g>
+  <g font-family="'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="348" y="170" font-size="96" font-weight="700" fill="#FFFFFF">ReelSeam</text>
+    <text x="352" y="228" font-size="32" fill="#FFC857">Offline Android video editor that copies wherever it can</text>
+  </g>
+</svg>

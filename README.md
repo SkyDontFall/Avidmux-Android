@@ -1,7 +1,6 @@
 <div align="center">
 
-<!-- Replace this path after saving the hero banner to docs/media/banner.png -->
-<img src="docs/media/banner.png" alt="ReelSeam — Lossless Android Video Editor" width="100%" />
+<img src="docs/media/banner.svg" alt="ReelSeam — Lossless Android Video Editor" width="100%" />
 
 # ReelSeam
 

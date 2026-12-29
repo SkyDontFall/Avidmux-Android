@@ -4,6 +4,7 @@ package app.reelseam
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import app.reelseam.engine.EngineException
@@ -92,7 +93,10 @@ class VideoLoader(private val context: Context, private val claims: Boolean = tr
         if (claims) Grants(context).claim(uri)
         true
     } catch (_: SecurityException) {
-        false
+        // A file in a folder that was given to the app for good is there for good, too.
+        context.contentResolver.persistedUriPermissions.any {
+            it.isReadPermission && DocumentsContract.isTreeUri(it.uri) && uri.toString().startsWith("${it.uri}/")
+        }
     }
 
     fun displayName(uri: Uri): String =

@@ -16,6 +16,8 @@ import app.reelseam.engine.LayerPicture
 import app.reelseam.engine.LayerContent
 import app.reelseam.engine.Layer
 import android.graphics.Bitmap
+import android.content.Intent
+import android.provider.DocumentsContract
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
@@ -333,7 +335,47 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Collections
+
+    /** Copies the project and every file that it needs into the folder [tree]. */
+    fun collect(tree: Uri) = whileOpening {
+        val project = currentProject() ?: return@whileOpening
+        val name = state.value.run { projectFile?.name?.substringBeforeLast('.') ?: exportName } ?: return@whileOpening
+        try {
+            val files = withContext(Dispatchers.IO) { Collector(getApplication()).collect(project, tree, name) { p -> _state.update { it.copy(opening = p) } } }
+            _state.update { it.copy(done = "The project and ${if (files == 1) "1 file" else "$files files"} are in the folder.") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.error("Collecting a project", e)
+            say(explain(e))
+        }
+    }
+
+    /** A folder that was chosen as a whole, to open the collection in it. */
+    private suspend fun openCollected(tree: Uri) {
+        val resolver = getApplication<App>().contentResolver
+        try {
+            val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            resolver.takePersistableUriPermission(tree, access)
+        } catch (e: SecurityException) {
+            log.error("Keeping access to a folder", e)
+        }
+        val collected = try {
+            withContext(Dispatchers.IO) { Collector(getApplication()).open(tree) }
+        } catch (e: Exception) {
+            log.error("Opening a collected project", e)
+            return say(explain(e))
+        }
+        openProject(collected.project, ProjectFile(collected.file, collected.name), unsaved = false)
+        if (state.value.draft != null) discardSession()
+    }
+
     private fun replaceWith(uris: List<Uri>) = whileOpening {
+        // A folder as a whole, not a file in it.
+        if (uris.size == 1 && ImageSeries.of(uris[0]) == null && DocumentsContract.isTreeUri(uris[0]) && uris[0].pathSegments.size == 2) {
+            return@whileOpening openCollected(uris[0])
+        }
         val project = try {
             if (uris.size == 1 && ImageSeries.of(uris[0]) == null && Photo.of(uris[0]) == null) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
         } catch (e: Exception) {

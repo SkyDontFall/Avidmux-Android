@@ -284,6 +284,7 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
     var photos by rememberSaveable { mutableStateOf<ArrayList<Uri>?>(null) }
     val pictures = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) photos = ArrayList(it) }
     photos?.let { SlideshowSheet(it, state, model) { photos = null } }
+    val collected = rememberLauncherForActivityResult(OpenDocumentTree()) { it?.let(onPicked) }
     var earlier by rememberSaveable { mutableStateOf(false) }
     if (earlier) VersionsSheet(model.versions, { earlier = false; model.open(listOf(it.uri)) }) { earlier = false }
     val list = LocalMediaPicker.current
@@ -305,6 +306,7 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
             DropdownMenuItem(text = { Text("Image sequence from a folder…") }, onClick = { menu = false; images(Picking.Open) })
             DropdownMenuItem(text = { Text("Slideshow from photos…") }, onClick = { menu = false; pictures.launch(arrayOf("image/jpeg", "image/png", "image/webp")) })
             DropdownMenuItem(text = { Text("Earlier versions of edits…") }, onClick = { menu = false; earlier = true })
+            DropdownMenuItem(text = { Text("A collected project, from its folder…") }, onClick = { menu = false; collected.launch(null) })
         }
     }
 }
@@ -364,7 +366,6 @@ private fun AskForNotifications(exporting: Boolean) {
 }
 
 /** What the file name of a project ends with. */
-private const val PROJECT_ENDING = ".reelseam"
 
 @Composable
 private fun SaveProjectButton(state: EditorState, model: EditorViewModel) {
@@ -627,6 +628,8 @@ private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, ex
             val needs = draft.canvas != null || draft.rate != null || draft.sdr || state.output != null
             PresetSettings(presets, needs, { model.applyPreset(it).also { applied() } }, model::savePreset, model::removePreset)
             TextButton({ sheet = false; model.showBatch(true) }) { Text("Templates and batch export…") }
+            val folder = rememberLauncherForActivityResult(OpenDocumentTree()) { if (it != null) { sheet = false; model.collect(it) } }
+            TextButton({ folder.launch(null) }) { Text("Collect the project into a folder…") }
         },
     )
 }

@@ -117,8 +117,28 @@ class TreeProvider(private val root: File) : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
     override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
 
+    /** What DocumentsContract asks for to make and to delete files. */
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        @Suppress("DEPRECATION") val uri = extras?.getParcelable<Uri>("uri") ?: return null
+        val id = DocumentsContract.getDocumentId(uri)
+        if (method == "android:deleteDocument") File(root, id).delete()
+        if (method != "android:createDocument") return Bundle()
+        val wanted = extras.getString(Document.COLUMN_DISPLAY_NAME)!!
+        // As Android does, a name that is taken gets a number.
+        var name = wanted
+        var n = 1
+        while (File(root, "$id/$name").exists()) name = "${wanted.substringBeforeLast('.')} (${n++}).${wanted.substringAfterLast('.')}"
+        if (extras.getString(Document.COLUMN_MIME_TYPE) == Document.MIME_TYPE_DIR) File(root, "$id/$name").mkdirs() else File(root, "$id/$name").createNewFile()
+        return Bundle().apply { putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(uri, "$id/$name")) }
+    }
+
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, order: String?): Cursor {
-        val folder = DocumentsContract.getDocumentId(uri)
+        // One file, to be told its name, or a folder, to be told what is in it.
+        val id = DocumentsContract.getDocumentId(uri)
+        if (uri.lastPathSegment != "children") return MatrixCursor(columns ?: arrayOf(OpenableColumns.DISPLAY_NAME)).apply {
+            addRow(columnNames.map { if (it == OpenableColumns.DISPLAY_NAME) File(root, id).name else if (it == OpenableColumns.SIZE) File(root, id).length() else null })
+        }
+        val folder = id
         // No order, as Android promises none.
         val files = File(root, folder).listFiles()?.sortedBy { it.name.reversed() } ?: throw IllegalArgumentException("Missing file for $folder")
         return MatrixCursor(columns!!).apply {
@@ -127,6 +147,7 @@ class TreeProvider(private val root: File) : ContentProvider() {
                     Document.COLUMN_DOCUMENT_ID -> "$folder/${file.name}"
                     Document.COLUMN_DISPLAY_NAME -> file.name
                     Document.COLUMN_SIZE -> if (hidesSizes) null else file.length()
+                    Document.COLUMN_MIME_TYPE -> if (file.isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream"
                     else -> error("no $it")
                 }
             })

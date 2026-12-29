@@ -1253,3 +1253,8 @@ The first two were written together with the numbers of decision 68. `TwoVideosT
 - **Lining up** sets the shift of an added audio file, or the start of a video layer, against the first audio track of the videos. A layer that began before the edit loses its start, to the frame. Drift is named, not corrected: the tempo of a track has whole percent only. **Known limit:** the first 30 minutes of each recording are listened to.
 - **Voice recording** plays the edit and records into a WAV file of the app's own storage, which becomes a mixed audio track. The delay is corrected with the time that Android gives for the first sample, against the player's time, which counts the output delay. **Known limit:** a recording that no edit uses any more stays until the app's data is cleared. **Not shown on a phone:** how exact the correction is.
 - **Evidence:** `SoundToolsScreenTest`.
+
+### 80. The mark of the app
+
+- **Decision:** `docs/media/icon.svg` is the design of the mark. The app icon and the banner of the README are made from it: white `#F3F3F5`, red `#B41620` to `#FF5254`, the overlap `#A80F1C`, on `#0D0E0D`. The icon leaves out the thin border of the tile, as each launcher cuts the icon to its own shape. The copy for tests has a blue background.
+- **Why:** one source, so that the icon and the banner cannot drift apart. The colours inside the app are not changed.

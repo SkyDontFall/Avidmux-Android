@@ -1,13 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="ReelSeam">
-  <rect width="1280" height="320" rx="24" fill="#0E1416"/>
-  <!-- the app icon: app/src/main/res/drawable/ic_launcher_foreground.xml -->
-  <rect x="96" y="60" width="200" height="200" rx="44" fill="#12343B"/>
-  <g transform="translate(196 160) scale(3.4) translate(-54 -54)">
-    <path fill="#FFFFFF" d="M34,40h40v4h-40zM34,64h40v4h-40zM34,47h12v14h-12zM62,47h12v14h-12z"/>
-    <path fill="#FFC857" d="M52,34h4v40h-4z"/>
+  <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="253.7" y1="251.8" x2="379.2" y2="138.1">
+    <stop stop-color="#b41620"/>
+    <stop offset="1" stop-color="#ff5254"/>
+  </linearGradient>
+  <rect x="3" y="3" width="1274" height="314" rx="48" fill="#0d0e0d" stroke="#222526" stroke-width="6"/>
+  <!-- the mark of docs/media/icon.svg -->
+  <g transform="translate(184 160) scale(0.6) translate(-256 -256)">
+    <path fill="#f3f3f5" d="M149.9,210.1H321.8A11.5,11.5 0,0 1,332.2 226.2L258.6,389.8A16,16 0,0 1,243.9 399.3H72A11.5,11.5 0,0 1,61.6 383.1L135.2,219.6A16,16 0,0 1,149.9 210.1z"/>
+    <path fill="url(#g)" d="M268.3,112.9H440.3A11.5,11.5 0,0 1,450.7 129L377.1,292.6A16,16 0,0 1,362.4 302.1H190.5A11.5,11.5 0,0 1,180 285.9L253.6,122.4A16,16 0,0 1,268.3 112.9z"/>
+    <path fill="#a80f1c" d="M214.2,210.1H321.8A11.5,11.5 0,0 1,332.2 226.2L298.1,302.1H190.5A11.5,11.5 0,0 1,180 285.9z"/>
   </g>
   <g font-family="'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
-    <text x="348" y="170" font-size="96" font-weight="700" fill="#FFFFFF">ReelSeam</text>
-    <text x="352" y="228" font-size="32" fill="#FFC857">Offline Android video editor: cut and join without quality loss</text>
+    <text x="344" y="170" font-size="96" font-weight="700" fill="#f3f3f5">ReelSeam</text>
+    <text x="348" y="228" font-size="32" fill="#ff5254">Offline Android video editor: cut and join without quality loss</text>
   </g>
 </svg>

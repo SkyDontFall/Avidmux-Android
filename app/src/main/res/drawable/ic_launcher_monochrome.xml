@@ -1,0 +1,11 @@
+<!-- The mark in one colour, for themed icons. The design is docs/media/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.14" android:scaleY="0.14" android:translateX="18.16" android:translateY="18.16">
+        <path android:fillColor="#FFFFFF" android:pathData="M149.9,210.1H214.2L180,285.9A11.5,11.5 0,0 0,190.5 302.1H298.1L258.6,389.8A16,16 0,0 1,243.9 399.3H72A11.5,11.5 0,0 1,61.6 383.1L135.2,219.6A16,16 0,0 1,149.9 210.1z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M268.3,112.9H440.3A11.5,11.5 0,0 1,450.7 129L377.1,292.6A16,16 0,0 1,362.4 302.1H298.1L332.2,226.2A11.5,11.5 0,0 0,321.8 210.1H214.2L253.6,122.4A16,16 0,0 1,268.3 112.9z" />
+        <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M214.2,210.1H321.8A11.5,11.5 0,0 1,332.2 226.2L298.1,302.1H190.5A11.5,11.5 0,0 1,180 285.9z" />
+    </group>
+</vector>

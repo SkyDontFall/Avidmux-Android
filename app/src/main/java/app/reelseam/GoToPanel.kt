@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -69,6 +67,7 @@ fun GoToPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClose:
             Place("Find scene changes…", timeline.frameCount > 1, Modifier.weight(1f)) { model.findScenes() }
             Place("Find silent parts…", state.heardTrack != null, Modifier.weight(1f)) { model.pause(); silent = true }
         }
+        Place("Next speech", state.heardTrack != null, Modifier.fillMaxWidth()) { model.goToSpeech() }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Place("Time…", true, Modifier.weight(1f)) { typing = true }
             Place("Name this frame…", draft.named.none { it.frame == frame }, Modifier.weight(1f)) { model.pause(); naming = frame }
@@ -83,11 +82,11 @@ fun GoToPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClose:
         }
     }
     scenes?.let { ScenesFound(it, model) }
-    if (silent) FindSilencesDialog(state, draft, { silent = false }) { limit, shortest ->
+    if (silent) FindSilencesDialog(state, draft, { silent = false }) { limit, shortest, kept ->
         silent = false
         // The timeline shows what is found, and this panel can lie over it.
         onClose()
-        model.findSilences(limit, shortest)
+        model.findSilences(limit, shortest, kept)
     }
     if (typing) TypingDialog({ typing = false }) { tight ->
         TimeEntry(timeline.durationUs, tight, { typing = false }) { typing = false; model.goToTime(it) }
@@ -125,21 +124,21 @@ private fun ScenesFound(scenes: Scenes, model: EditorViewModel) {
 
 @Composable
 private fun Place(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
-    FilledTonalButton(onClick, modifier, enabled, contentPadding = PaddingValues(horizontal = 4.dp)) {
+    RayTertiaryButton(onClick, modifier, enabled, contentPadding = PaddingValues(horizontal = 4.dp)) {
         Text(label, textAlign = TextAlign.Center)
     }
 
 @Composable
 fun TimeJumps(draft: Draft, model: EditorViewModel) = FlowRow(
-    // With large text, eight of them do not fit side by side.
-    Modifier.fillMaxWidth(), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 4 else 8,
+    // Back above, forward below: eight of them do not fit side by side on a phone.
+    Modifier.fillMaxWidth(), maxItemsInEachRow = 4,
 ) {
     for (seconds in listOf(-60, -4, -2, -1, 1, 2, 4, 60)) {
         val label = if (seconds < 0) "Back ${-seconds} s" else "Forward $seconds s"
         TextButton(
             { model.jump(seconds) }, Modifier.weight(1f).semantics { contentDescription = label },
             enabled = if (seconds < 0) draft.frame > 0 else draft.frame < draft.timeline.lastFrame, contentPadding = PaddingValues(0.dp),
-        ) { Text((if (seconds < 0) "−" else "+") + "${abs(seconds)}s", maxLines = 1, softWrap = false) }
+        ) { RayKeycap((if (seconds < 0) "−" else "+") + "${abs(seconds)}s") }
     }
 }
 

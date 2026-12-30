@@ -251,6 +251,26 @@ class DraftTest {
     }
 
     @Test
+    fun splittingMakesTwoSegmentsThatExportAsOne() {
+        val whole = Draft(Timeline.of(a))
+        assertFalse("a segment starts there", whole.canSplit)
+        assertEquals(null, whole.split())
+        assertEquals(null, whole.goToEnd().split())
+        val two = whole.goTo(40).split()!!
+        assertEquals(listOf(0..39, 40..99), two.timeline.segments.map { it.frames })
+        assertEquals(whole.timeline.frameCount to 40, two.timeline.frameCount to two.frame)
+        assertFalse("already split there", two.canSplit)
+        assertFalse("something to undo", two.sameEdit(whole))
+        assertEquals("a copy has no cut there", listOf(Segment(a, 0..99)), two.exportSegments)
+
+        val colored = two.withEffects(40..99) { Effects(sharpen = 50) }
+        assertEquals(2, colored.exportSegments.size)
+        assertEquals("it stays split without the effect", two.timeline, colored.withEffects(40..99) { Effects.NONE }.timeline)
+        assertEquals("more splits", listOf(0..39, 40..69, 70..99), two.goTo(70).split()!!.timeline.segments.map { it.frames })
+        assertEquals("the first one follows nothing", listOf(Segment(a, 40..99)), two.mark(0..39).run { copy(timeline = timeline.without(0..39)!!, frame = 0, markers = Markers(0, 60)) }.timeline.segments)
+    }
+
+    @Test
     fun undoKeepsItsVideosOpen() {
         val h = History(start).edit(start.append(listOf(b.whole())))
         assertEquals(setOf<Footage>(a, b), h.sources)

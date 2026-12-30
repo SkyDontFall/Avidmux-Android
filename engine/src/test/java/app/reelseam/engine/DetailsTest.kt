@@ -51,6 +51,14 @@ class DetailsTest {
     }
 
     @Test
+    fun whatTheUserWroteCountsFirst() {
+        val wrote = mapOf("title" to "Mine", "artist" to "Me", "comment" to " ")
+        assertEquals(mapOf("creation_time" to "2021", "title" to "Mine", "date" to "2021-02", "artist" to "Me"), info.tagsFor(Container.Mp4, Extras.PRIVATE, wrote))
+        assertEquals("also if the original's is left out", "Mine", info.tagsFor(Container.Mp4, Fact.entries.toSet(), wrote)["title"])
+        assertEquals("what this type cannot store", mapOf("title" to "Mine"), info.tagsFor(Container.Ts, Extras.PRIVATE, wrote))
+    }
+
+    @Test
     fun theUserDecidesOverEachFact() {
         assertEquals("+48.1+011.6/", info.tagsFor(Container.Mp4, emptySet())["location"])
         assertEquals(setOf("creation_time", "date", "location"), info.tagsFor(Container.Mp4, setOf(Fact.Title)).keys)

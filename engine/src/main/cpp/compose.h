@@ -34,6 +34,7 @@ struct LayerPlan {
     struct Key {
         uint32_t color;  // RGB
         int strength, softness;
+        double red = 0, blue = 0;  // how much they count in the brightness, or 0 for those of the output
     };
     std::optional<Key> key;
     struct Mask {

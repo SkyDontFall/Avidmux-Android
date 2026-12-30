@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -19,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +42,7 @@ import app.reelseam.engine.Grade
 import app.reelseam.engine.Hiding
 import app.reelseam.engine.Segment
 import app.reelseam.engine.Span
+import app.reelseam.engine.Steadying
 import app.reelseam.engine.Title
 import app.reelseam.engine.TitleEdge
 import app.reelseam.engine.subtitles
@@ -68,20 +69,30 @@ fun GradeSettings(draft: Draft, model: EditorViewModel, segment: Segment, frames
     GradeSlider("Warmth", grade.warmth) { v -> change { it.copy(grade = it.grade.copy(warmth = v)) } }
     Setting("LUT") {
         grade.lut?.let { Text(it.label, Modifier.width(120.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
-        FilledTonalButton({ lutFile.launch(arrayOf("*/*")) }) { Text(if (grade.lut == null) "Choose a .cube file…" else "Another…") }
+        RayTertiaryButton({ lutFile.launch(arrayOf("*/*")) }) { Text(if (grade.lut == null) "Choose a .cube file…" else "Another…") }
         if (grade.lut != null) TextButton({ change { it.copy(grade = it.grade.copy(lut = null)) } }) { Text("Remove") }
     }
     if (grade != Grade.NONE) TextButton({ change { it.copy(grade = Grade.NONE) } }) { Text("Reset the colors") }
 
     Setting("Sharpen") { Picker(levelName(now.sharpen), LEVELS, ::levelName) { v -> change { it.copy(sharpen = v) } } }
     Setting("Denoise") { Picker(levelName(now.denoise), LEVELS, ::levelName) { v -> change { it.copy(denoise = v) } } }
+    var shakiness by rememberSaveable { mutableIntStateOf(Steadying().shakiness) }
+    var smoothing by rememberSaveable { mutableIntStateOf(Steadying().smoothing) }
+    var zooms by rememberSaveable { mutableStateOf(Steadying().zooms) }
+    fun stabilize() = model.stabilize(frames, only, Steadying(shakiness, smoothing, zooms))
     Setting("Stabilize") {
-        if (now.steady == null) FilledTonalButton({ model.stabilize(frames, only) }) { Text("Examine and stabilize") }
+        if (now.steady == null) RayTertiaryButton(::stabilize) { Text("Examine and stabilize") }
         else {
             Text("Stabilized", style = MaterialTheme.typography.bodyMedium)
-            TextButton({ model.stabilize(frames, only) }) { Text("Again") }
+            TextButton(::stabilize) { Text("Again") }
             TextButton({ change { it.copy(steady = null) } }) { Text("Remove") }
         }
+    }
+    Advanced("Stabilizer settings") {
+        NumberSlider("Shakiness", shakiness, Steadying.SHAKINESS) { shakiness = it }
+        NumberSlider("Smoothing", smoothing, Steadying.SMOOTHING) { smoothing = it }
+        RayChip(zooms, { zooms = !zooms }, { Text("Enlarge to hide the edges") })
+        Small("They count when the video is examined, so choose \"Again\" after a change. More shakiness finds larger jolts and takes longer. Smoothing is how many frames before and after make the path of the camera.")
     }
 
     Heading("Hidden areas")
@@ -231,20 +242,26 @@ fun GradeAdjustments(how: Adjusting, now: Effects, model: EditorViewModel, frame
         }
         else -> Unit
     }
-    FilledTonalButton({ model.adjust(null) }) { Text("Done") }
+    RayTertiaryButton({ model.adjust(null) }) { Text("Done") }
 }
 
 @Composable
 fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall)
 
-/** From -100 to 100. Moving it makes one undo step when the finger lets go. */
 @Composable
-private fun GradeSlider(name: String, value: Int, onSet: (Int) -> Unit) {
+private fun GradeSlider(name: String, value: Int, onSet: (Int) -> Unit) = NumberSlider(name, value, -100..100, onSet = onSet)
+
+/** Moving it makes one undo step when the finger lets go. [tag] says more about the name. */
+@Composable
+fun NumberSlider(name: String, value: Int, range: IntRange, unit: String = "", tag: String? = null, onSet: (Int) -> Unit) {
     var now by remember(value) { mutableFloatStateOf(value.toFloat()) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(name, Modifier.width(with(LocalDensity.current) { 112.sp.toDp() }), style = MaterialTheme.typography.bodyMedium)
-        Slider(now, { now = it }, Modifier.weight(1f).semantics { contentDescription = name }, valueRange = -100f..100f, onValueChangeFinished = { onSet(now.roundToInt()) })
-        Text("${now.roundToInt()}", Modifier.width(36.dp), style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.width(with(LocalDensity.current) { 112.sp.toDp() }), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.bodyMedium)
+            if (tag != null) RayKeycap(tag)
+        }
+        Slider(now, { now = it }, Modifier.weight(1f).semantics { contentDescription = name }, valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = { onSet(now.roundToInt()) })
+        Text("${now.roundToInt()} $unit".trim(), Modifier.width(with(LocalDensity.current) { (if (unit.isEmpty()) 36 else 48).sp.toDp() }), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

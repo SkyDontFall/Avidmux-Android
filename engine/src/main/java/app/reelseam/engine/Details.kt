@@ -103,11 +103,12 @@ private val COMMON = setOf("title", "artist", "album", "date", "comment", "genre
 /** Whether files of this type can hold chapters. */
 val Container.storesChapters: Boolean get() = storesLook
 
-/** The tags of a new file made from this video, without these facts and what this type of file cannot store. */
-internal fun VideoInfo.tagsFor(container: Container, without: Set<Fact>): Map<String, String> {
+/** The tags of a new file made from this video, without these facts and what this type of file cannot store. What the user [wrote] counts first. */
+internal fun VideoInfo.tagsFor(container: Container, without: Set<Fact>, wrote: Map<String, String> = emptyMap()): Map<String, String> {
     val kept = tags.filter { it.track == null && it.fact != null && it.fact !in without && container.stores(it) }
     // The first of several, but the usual name before all others.
-    return kept.sortedBy { it.key.lowercase() != it.plainKey }.associateByFirst({ it.plainKey }) { it.value }
+    return kept.sortedBy { it.key.lowercase() != it.plainKey }.associateByFirst({ it.plainKey }) { it.value } +
+        wrote.filter { (key, value) -> value.isNotBlank() && container.stores(Tag(key, value)) }
 }
 
 private fun <T> List<T>.associateByFirst(key: (T) -> String, value: (T) -> String): Map<String, String> =

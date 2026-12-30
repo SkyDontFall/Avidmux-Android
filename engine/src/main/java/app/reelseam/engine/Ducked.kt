@@ -72,6 +72,12 @@ internal fun Edit.ducked(mix: PlannedTrack, progress: Progress? = null): Planned
     })
 }
 
+/** Where someone speaks in this track, in microseconds of the edit. Takes a while: not for the main thread. */
+fun Edit.speech(track: SoundTrack, progress: Progress? = null): List<LongRange> {
+    val source = track.sourceTrack(main, segments)
+    return speechIn(listOf(PlannedTrack(track.copy(mixed = false), source, track.formatFor(source ?: AudioTrack("", 1, SPEECH_RATE, "")))), progress)
+}
+
 /** Where someone speaks in the sum of these, in microseconds of the edit. */
 private fun Edit.speechIn(tracks: List<PlannedTrack>, progress: Progress?): List<LongRange> {
     val format = SoundFormat(SoundCodec.Pcm, SPEECH_RATE, 1, 0, 16)

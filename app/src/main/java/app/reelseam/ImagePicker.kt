@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -92,7 +91,7 @@ private fun SeriesSheet(folder: Uri, action: String, onChosen: (ImageSeries) -> 
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
     )
     Text("The first picture sets the size. Others are fitted into it without cropping.", style = MaterialTheme.typography.bodyMedium)
-    Button({ onChosen(ImageSeries(folder, series.before, series.after, rate!!)) }, Modifier.fillMaxWidth(), enabled = rate != null) { Text(action) }
+    RayPrimaryButton({ onChosen(ImageSeries(folder, series.before, series.after, rate!!)) }, Modifier.fillMaxWidth(), enabled = rate != null) { Text(action) }
 }
 
 /** What to say about one series. There is nothing to choose if it is [alone]. */

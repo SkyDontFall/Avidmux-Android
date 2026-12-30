@@ -161,6 +161,14 @@ const std::map<std::string, std::function<std::string()>> TESTS = {
          snprintf(note, sizeof note, "frame to frame %.1f levels apart before, %.1f after; at most %.1f from the first; zoom %.1f %%; %.1f ms for each frame",
                   before, after, worst, found[0].zoom, ms);
          if (!(after < before / 3)) throw std::runtime_error(note);
+         // The settings count: without the zoom nothing is enlarged, and a shorter path follows the camera more.
+         writeClip(clip);
+         const auto again = load(clip);
+         const std::vector<Steady> flat = examineShake(*again, 0, FRAMES - 1, {}, {5, 15, false}), brief = examineShake(*again, 0, FRAMES - 1, {}, {5, 1, true});
+         remove(clip.c_str());
+         for (const Steady& step : flat)
+             if (step.zoom != 0) throw std::runtime_error("enlarged without being asked");
+         if (brief == found) throw std::runtime_error("the smoothing changes nothing");
          return std::string(note);
      }},
     // Moves by whole pixels keep each sample exactly, at 8 and 10 bits; edges are repeated; the format stays.

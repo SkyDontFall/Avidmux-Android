@@ -384,7 +384,7 @@ class EffectsPanelTest : ScreenTest() {
         assertEquals("There are no black borders.", state.message)
         model.dismissMessage()
         screen.waitForIdle()
-        pick("640×360", "Another size…")
+        pick("640×360", "Another size…", 1) // the first one is at the top of the screen
         screen.onNode(hasSetTextAction() and isFocused()).performTextReplacement("400x400")
         screen.onAllNodesWithText("Set").onLast().performClick()
         screen.waitForIdle()

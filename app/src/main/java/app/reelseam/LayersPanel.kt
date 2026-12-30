@@ -2,6 +2,7 @@
 package app.reelseam
 
 import app.reelseam.engine.KeyColor
+import app.reelseam.engine.KeyMatrix
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
@@ -10,10 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,10 +73,10 @@ fun LayersPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClos
             IconAction(R.drawable.ic_close, "Close") { onClose() }
         }
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ video.launch(arrayOf("video/*", "application/octet-stream")) }) { Text("Add video") }
-            FilledTonalButton({ image.launch(arrayOf("image/*")) }) { Text("Add picture") }
-            FilledTonalButton({ typing = true }) { Text("Add text") }
-            OutlinedButton(model::addMainLayer) { Text("Main video as layer") }
+            RayTertiaryButton({ video.launch(arrayOf("video/*", "application/octet-stream")) }) { Text("Add video") }
+            RayTertiaryButton({ image.launch(arrayOf("image/*")) }) { Text("Add picture") }
+            RayTertiaryButton({ typing = true }) { Text("Add text") }
+            RayTertiaryButton(model::addMainLayer) { Text("Main video as layer") }
         }
         if (draft.layers.isEmpty()) Small("A layer lies over the main video from the current frame on. The last one in the list is on top.")
 
@@ -87,12 +85,12 @@ fun LayersPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClos
             val track = draft.layers[t]
             Setting("Track ${t + 1}") {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(track.muted, { model.changeTrack(t) { it.copy(muted = !it.muted) } }, { Text("Mute") })
-                    FilterChip(track.hidden, { model.changeTrack(t) { it.copy(hidden = !it.hidden) } }, { Text("Hide") })
-                    FilterChip(track.locked, { model.changeTrack(t) { it.copy(locked = !it.locked) } }, { Text("Lock") })
+                    RayChip(track.muted, { model.changeTrack(t) { it.copy(muted = !it.muted) } }, { Text("Mute") })
+                    RayChip(track.hidden, { model.changeTrack(t) { it.copy(hidden = !it.hidden) } }, { Text("Hide") })
+                    RayChip(track.locked, { model.changeTrack(t) { it.copy(locked = !it.locked) } }, { Text("Lock") })
                 }
             }
-            for (layer in track.layers) FilterChip(
+            for (layer in track.layers) RayChip(
                 layer == chosen, { model.selectLayer(layer.takeIf { it != chosen }) },
                 { Text("${layer.label()}, ${formatTime(layer.startUs)}–${formatTime(layer.endUs)}", maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
             )
@@ -141,15 +139,15 @@ private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel, on
     fun place(how: (Placing) -> Placing) = change { it.copy(placing = how(it.placing)) }
 
     FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ model.raiseLayer(layer, true) }) { Text("Bring up") }
-        OutlinedButton({ model.raiseLayer(layer, false) }) { Text("Send down") }
-        OutlinedButton({ model.changeLayer(layer, layer.copy(startUs = draft.positionUs)) }) { Text("Start here") }
-        OutlinedButton({ model.changeLayer(layer, layer.withLength(draft.positionUs - layer.startUs)) }, enabled = draft.positionUs > layer.startUs) { Text("End here") }
-        OutlinedButton({ model.changeLayer(layer, null) }) { Text("Delete layer") }
-        OutlinedButton({ model.editPoints(layer); onClose() }) { Text("Movement on the timeline") }
+        RayTertiaryButton({ model.raiseLayer(layer, true) }) { Text("Bring up") }
+        RayTertiaryButton({ model.raiseLayer(layer, false) }) { Text("Send down") }
+        RayTertiaryButton({ model.changeLayer(layer, layer.copy(startUs = draft.positionUs)) }) { Text("Start here") }
+        RayTertiaryButton({ model.changeLayer(layer, layer.withLength(draft.positionUs - layer.startUs)) }, enabled = draft.positionUs > layer.startUs) { Text("End here") }
+        RayTertiaryButton({ model.changeLayer(layer, null) }) { Text("Delete layer") }
+        RayTertiaryButton({ model.editPoints(layer); onClose() }) { Text("Movement on the timeline") }
         val content = layer.content
         if (content is LayerContent.Video && content.segment.source.info.audio.isNotEmpty())
-            OutlinedButton({ model.lineUpLayer(layer) }) { Text("Line up by sound") }
+            RayTertiaryButton({ model.lineUpLayer(layer) }) { Text("Line up by sound") }
     }
     if (layer.pointTimes.isNotEmpty()) Small("This layer moves. The numbers below set the value at the current frame.")
     Number("Start", "s", seconds(layer.startUs), 0.0..Layer.LONGEST_US / 1e6) { model.changeLayer(layer, layer.copy(startUs = (it * 1e6).roundToLong())) }
@@ -164,7 +162,7 @@ private fun LayerSettings(draft: Draft, layer: Layer, model: EditorViewModel, on
     when (val c = layer.content) {
         is LayerContent.Video -> if (!c.segment.motion.silent && c.segment.source.info.audio.isNotEmpty())
             Number("Volume", "dB", plain(layer.style.volumeDb), CurvePoint.LOWEST_DB..CurvePoint.HIGHEST_DB) { n -> change { it.copy(volumeDb = n) } }
-        is LayerContent.Animation -> FilterChip(c.repeats, { model.changeLayer(layer, layer.copy(content = c.copy(repeats = !c.repeats))) }, { Text("Repeat") })
+        is LayerContent.Animation -> RayChip(c.repeats, { model.changeLayer(layer, layer.copy(content = c.copy(repeats = !c.repeats))) }, { Text("Repeat") })
         is LayerContent.Text -> TextSettings(layer, c, model)
         is LayerContent.Image -> {}
     }
@@ -200,13 +198,15 @@ private fun KeySettings(key: KeyColor?, onSet: (KeyColor?) -> Unit) {
     }
     Number("Strength", "%", "${key.strength}", 0.0..100.0) { onSet(key.copy(strength = it.roundToInt())) }
     Number("Softness", "%", "${key.softness}", 0.0..100.0) { onSet(key.copy(softness = it.roundToInt())) }
+    Text("Key matrix", style = MaterialTheme.typography.bodyMedium)
+    Chips(listOf(null) + KeyMatrix.entries, key.matrix, { it?.label ?: "As the result" }) { onSet(key.copy(matrix = it)) }
 }
 
 @Composable
 private fun TextSettings(layer: Layer, content: LayerContent.Text, model: EditorViewModel) {
     var typing by rememberSaveable { mutableStateOf(false) }
     fun change(how: (LayerContent.Text) -> LayerContent.Text) = model.changeLayer(layer, layer.copy(content = how(content)))
-    OutlinedButton({ typing = true }) { Text("Change text") }
+    RayTertiaryButton({ typing = true }) { Text("Change text") }
     Number("Text size", "", "${content.size}", 1.0..1000.0) { n -> change { it.copy(size = n.roundToInt()) } }
     Setting("Color") { Picker(TEXT_COLORS[content.color] ?: "Other", TEXT_COLORS.keys.toList(), TEXT_COLORS::getValue) { color -> change { it.copy(color = color) } } }
     Setting("Edge") { Picker(content.edge.label, TitleEdge.entries, { it.label }) { edge -> change { it.copy(edge = edge) } } }

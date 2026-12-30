@@ -87,6 +87,10 @@ LayerPlans LayerPlans::parse(const std::string& text, std::vector<Segment> video
         else if (name == "key") {
             LayerPlan::Key k{};
             in >> k.color >> k.strength >> k.softness;
+            if (!in) throw fail();
+            // Without a matrix, the line ends here.
+            if (in >> std::ws && !in.eof() && (!(in >> k.red >> k.blue) || k.red <= 0 || k.blue <= 0 || k.red + k.blue >= 1)) throw fail();
+            in.clear();
             l.key = k;
         } else if (name == "mask") {
             LayerPlan::Mask m{};
@@ -400,18 +404,28 @@ private:
     void keyOut() {
         const Scale s(colors_);
         const auto wanted = colors_.levelsOf((plan.key->color >> 16 & 255) / 255., (plan.key->color >> 8 & 255) / 255., (plan.key->color & 255) / 255.);
-        const float ky = (float(wanted[0]) - s.black) / s.white, ku = (float(wanted[1]) - s.middle) / s.color, kv = (float(wanted[2]) - s.middle) / s.color;
+        float ky = (float(wanted[0]) - s.black) / s.white, ku = (float(wanted[1]) - s.middle) / s.color, kv = (float(wanted[2]) - s.middle) / s.color;
+        // The same color with the user's matrix. The brightness changes by what is returned.
+        const float red = float(plan.key->red), blue = float(plan.key->blue);
+        const auto changed = [&](float& u, float& v) {
+            const float fromBlue = 2 * (1 - s.kb) * u, fromRed = 2 * (1 - s.kr) * v, fromGreen = -(s.kr * fromRed + s.kb * fromBlue) / (1 - s.kr - s.kb);
+            const float brighter = red * fromRed + blue * fromBlue + (1 - red - blue) * fromGreen;
+            u = (fromBlue - brighter) / (2 * (1 - blue)), v = (fromRed - brighter) / (2 * (1 - red));
+            return brighter;
+        };
+        if (red > 0) ky += changed(ku, kv);
         const float gray = 1 - std::min(1.f, std::hypot(ku, kv) / 0.4f), most = float(s.most);
         const float from = float(plan.key->strength) / 200, wide = float(plan.key->softness) / 200;
         const FramePtr &color = sheet.color, &cover = sheet.cover;
         FramePtr newColor = pool_.get(format_, width, height), newCover = pool_.get(format_, width, height);
         const int w = width / 2, h = height / 2;
         // The colors as they are, at the place of each of them.
-        std::vector<float> us(size_t(w) * h), vs(us.size());
+        std::vector<float> us(size_t(w) * h), vs(us.size()), brighter(us.size());
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) {
                 const float a = float(rowOf<T>(cover.get(), 1, y)[x]) / most;
                 if (a > 0) us[size_t(y) * w + x] = (float(rowOf<T>(color.get(), 1, y)[x]) / a - s.middle) / s.color, vs[size_t(y) * w + x] = (float(rowOf<T>(color.get(), 2, y)[x]) / a - s.middle) / s.color;
+                if (a > 0 && red > 0) brighter[size_t(y) * w + x] = changed(us[size_t(y) * w + x], vs[size_t(y) * w + x]);
             }
         inRows(h, [&](int first, int end) {
             for (int cy = first; cy < end; cy++)
@@ -429,7 +443,7 @@ private:
                                     const float one = c[size_t(cy) * w + cx] + c[size_t(cy) * w + x2], other = c[size_t(y2) * w + cx] + c[size_t(y2) * w + x2];
                                     return (3 * one + other) / 8;
                                 };
-                                const float dy = ((float(rowOf<T>(color.get(), 0, y)[x]) / a - s.black) / s.white - ky) * gray, du = between(us) - ku, dv = between(vs) - kv;
+                                const float dy = ((float(rowOf<T>(color.get(), 0, y)[x]) / a - s.black) / s.white + between(brighter) - ky) * gray, du = between(us) - ku, dv = between(vs) - kv;
                                 const float far = std::sqrt(du * du + dv * dv + dy * dy) - from;
                                 left = std::round(a * most * (wide > 0 ? std::clamp(far / wide, 0.f, 1.f) : far > 0 ? 1.f : 0.f));
                             }

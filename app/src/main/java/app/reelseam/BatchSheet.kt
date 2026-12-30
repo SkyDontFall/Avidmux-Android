@@ -6,8 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDoc
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,7 +50,7 @@ fun BatchSheet(model: EditorViewModel, draft: Draft?, onDismiss: () -> Unit) {
         }
         val branded by model.brand.files.collectAsStateWithLifecycle()
         if (branded.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (kind in Branding.entries) if (kind in branded) FilterChip(
+            for (kind in Branding.entries) if (kind in branded) RayChip(
                 kind in batch.added, { model.batch.change { it.copy(added = if (kind in it.added) it.added - kind else it.added + kind) } },
                 { Text("With ${kind.label.lowercase()}") },
             )
@@ -76,7 +74,7 @@ fun BatchSheet(model: EditorViewModel, draft: Draft?, onDismiss: () -> Unit) {
         val count = items.orEmpty().count { it.job != null }
         val chosen = template != null || preset != null || batch.added.isNotEmpty()
         if (!chosen && !items.isNullOrEmpty()) Warning("Choose what to do: a template, a preset, or something to add.")
-        Button({ model.addBatch(); onDismiss() }, Modifier.fillMaxWidth(), enabled = chosen && count > 0 && pattern == batch.pattern) {
+        RayPrimaryButton({ model.addBatch(); onDismiss() }, Modifier.fillMaxWidth(), enabled = chosen && count > 0 && pattern == batch.pattern) {
             Text(if (count == 1) "Add 1 export to the queue" else "Add $count exports to the queue")
         }
     }

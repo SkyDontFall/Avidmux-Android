@@ -121,6 +121,10 @@ private val components = listOf(
         "https://github.com/notofonts/latin-greek-cyrillic", "NotoSans-OFL",
     ),
     Component(
+        "Inter 4.1", "The font of this app's screens, with fewer letters. Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1.",
+        "https://github.com/rsms/inter", "Inter-OFL",
+    ),
+    Component(
         "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",
         "https://github.com/androidx", "Apache-2.0",
     ),

@@ -22,6 +22,7 @@ in `app/src/main/assets/licenses`, under the information button.
 | HarfBuzz, linked into the engine | 15.2.0 | MIT ("Old MIT"; `src/ms-use` MIT) | https://github.com/harfbuzz/harfbuzz |
 | vid.stab, linked into the engine | 1.1.2 | GPL-2.0-or-later | https://github.com/georgmartius/vid.stab |
 | Noto Sans Regular, unhinted, in `engine/src/main/assets/fonts` | 2.015 | OFL-1.1 | https://github.com/notofonts/latin-greek-cyrillic |
+| Inter Regular and Medium, with fewer letters and features, in `app/src/main/res/font` | 4.1 | OFL-1.1 | https://github.com/rsms/inter |
 | AndroidX, including Jetpack Compose and Media3 | see `gradle/libs.versions.toml` | Apache-2.0 | https://developer.android.com/jetpack/androidx |
 | Kotlin standard library and kotlinx.coroutines | see `gradle/libs.versions.toml` | Apache-2.0 | https://github.com/JetBrains/kotlin, https://github.com/Kotlin/kotlinx.coroutines |
 | Guava, used by Media3 | chosen by Media3 | Apache-2.0 | https://github.com/google/guava |

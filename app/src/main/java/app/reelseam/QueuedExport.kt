@@ -33,7 +33,7 @@ fun QueuedJob.work(draft: Draft, first: Footage): ExportJob {
     val container = export.container!!
     val plan = if (mode != ExportMode.Copy) null
     else CopyPlan.of(segments) ?: throw EngineException("This part has no place where the video can be cut cleanly.")
-    val extras = Extras(export.leaveOut, if (export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles)
+    val extras = Extras(export.leaveOut, if (export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles, export.tags)
     val edit = if (plan != null) Edit(
         main, plan.segments, ExportMode.Copy, export.sound, draft.sound, plan.startUs(draft.exportStartUs), export.look, extras, layers = draft.exportLayers,
     ) else Edit(

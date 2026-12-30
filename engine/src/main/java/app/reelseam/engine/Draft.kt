@@ -271,7 +271,12 @@ data class Draft(
 
     /** What an export holds: the marked part, or everything if nothing is marked. */
     val exportFrames: IntRange get() = if (markers.isEmpty) timeline.all else markers.frames
-    val exportSegments: List<Segment> get() = timeline.part(exportFrames)
+    /** Without the splits of the user, which are no cuts: a copy could not begin at most of them. */
+    val exportSegments: List<Segment> get() {
+        val part = timeline.part(exportFrames)
+        if (part.none { it.split }) return part
+        return part.map { it.copy(split = false) }.let { if (it.overlaps) it else Timeline.of(it).segments }
+    }
     val exportStartUs: Long get() = timeline.startUs(exportFrames.first)
     /** The layers over it, or null if there are none. */
     val exportLayers: LayersOver? get() = if (layers.all { it.layers.isEmpty() }) null else LayersOver(layers, timeline, exportFrames)
@@ -352,6 +357,12 @@ data class Draft(
         val now = moved(frame) ?: parts.first { frame in it }.first.let { it - before(it) }
         return copy(timeline = rest, markers = Markers(0, rest.frameCount), frame = now.coerceIn(0, rest.lastFrame), atEnd = false, named = named.moved(::moved))
     }
+
+    /** Not where a segment starts already, or at the end. */
+    val canSplit: Boolean get() = !atEnd && timeline.framesOf(timeline.segmentAt(frame)).first < frame
+
+    /** With the segment in two, the second one from the current frame on. Null if that cannot be. */
+    fun split(): Draft? = if (canSplit) inPlaces { copy(timeline = timeline.splitAt(frame)) } else null
 
     /** Only the marked part. Null if nothing is marked. */
     fun keepMarked(): Draft? = inPlaces {

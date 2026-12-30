@@ -33,7 +33,7 @@ class ProjectTest {
             val export = ExportChoices(container, look = Look(270, 239, 100))
             assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
         }
-        for (export in listOf(ExportChoices(leaveOut = emptySet()), ExportChoices(leaveOut = Fact.entries.toSet(), chapters = false)))
+        for (export in listOf(ExportChoices(leaveOut = emptySet()), ExportChoices(leaveOut = Fact.entries.toSet(), chapters = false), ExportChoices(tags = mapOf("title" to "Mine"))))
             assertEquals(export, Project.fromJson(project.copy(export = export).toJson()).export)
         for (video in VideoEncoder.entries.map { VideoSettings(it) } + VideoSettings(VideoEncoder.X264, 2500, Quality.Small, Effort.Slow, true, 10, 720) + VideoSettings(fileSize = 25_000_000))
             assertEquals(video, Project.fromJson(project.copy(export = ExportChoices(video = video)).toJson()).export.video)
@@ -44,6 +44,13 @@ class ProjectTest {
         val old = changed { getJSONObject("export").apply { remove("leaveOut"); remove("chapters") } }
         assertEquals("older projects do not tell the place either", Extras.PRIVATE, Project.fromJson(old).export.leaveOut)
         assertEquals("This project file is damaged.", failure(changed { getJSONObject("export").put("look", JSONObject().put("turn", 45).put("wide", 0).put("high", 0)) }))
+    }
+
+    @Test
+    fun splitsComeBack() {
+        val split = Draft(Timeline.of(a)).goTo(7).split()!!
+        val saved = Project.of(split, a, ExportChoices()) { ProjectSource("content://$it", "$it", 1, it.index.count) }
+        assertEquals(split, Project.fromJson(saved.toJson()).toDraft(listOf(a)))
     }
 
     @Test
@@ -131,7 +138,7 @@ class ProjectTest {
     private fun moving(vararg points: Pair<Long, Double>) = Moving(points.mapIndexed { i, (at, value) -> MovePoint(at, value, Easing.entries[i % 4]) })
     private val style = LayerStyle(
         Placing(moving(0L to 0.25, 500L to 0.75), moving(0L to 0.5, 500L to -1.0), moving(0L to 1.0, 9L to 2.5, 10L to 0.5), moving(5L to -90.0), moving(0L to 0.0, 100L to 100.0, 200L to 50.5, 300L to 0.0)),
-        Box(0.25, 0.0, 0.5, 1.0), KeyColor(0x10F020, 55, 5), Mask(MaskShape.Vignette, Box(0.125, 0.25, 0.5, 0.5), 30), Blend.Multiply, -6.5,
+        Box(0.25, 0.0, 0.5, 1.0), KeyColor(0x10F020, 55, 5, KeyMatrix.Bt601), Mask(MaskShape.Vignette, Box(0.125, 0.25, 0.5, 0.5), 30), Blend.Multiply, -6.5,
     )
     private val layered = draft.copy(
         layers = listOf(

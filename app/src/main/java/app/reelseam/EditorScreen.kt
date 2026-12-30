@@ -16,6 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,23 +37,19 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,15 +66,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -162,11 +166,16 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
         BoxWithConstraints(Modifier.safeDrawingPadding()) {
             val width = maxWidth
             val height = maxHeight
-            if (screen.screenWidthDp > screen.screenHeightDp) {
+            val wide = screen.screenWidthDp > screen.screenHeightDp
+            // Without an edit, there is no picture that needs room.
+            if (state.draft == null) Column {
+                if (!wide) bar(state)
+                Box(Modifier.weight(1f)) { side(state, timelineZoom, wide, true) }
+            } else if (wide) {
                 val own = 1 - (SideWidth.coerceAtMost(width / 2) + HandleRoom) / width
                 val size = rememberPictureSize(settings.pictureWidth, own, listOf(0.3f, 0.4f, 0.5f), 0.25f..own) { new -> model.change { it.copy(pictureWidth = new) } }
                 Row {
-                    picture(state, Modifier.width(width * size.share).fillMaxHeight(), null, onFullScreen)
+                    picture(state, Modifier.width(width * size.share).fillMaxHeight().framed(), null, onFullScreen)
                     SizeHandle(size, wide = true, width)
                     Box(Modifier.weight(1f).fillMaxHeight()) { side(state, timelineZoom, true, true) }
                 }
@@ -178,7 +187,7 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
                 Column {
                     Box(Modifier.onSizeChanged { top = it.height }) { bar(state) }
                     // By itself, the picture takes what the controls leave.
-                    picture(state, (if (size.isOwn) Modifier.weight(1f) else Modifier.height(height * size.share)).fillMaxWidth(), null, onFullScreen)
+                    picture(state, (if (size.isOwn) Modifier.weight(1f) else Modifier.height(height * size.share)).fillMaxWidth().framed(), null, onFullScreen)
                     SizeHandle(size, wide = false, height)
                     Box(if (size.isOwn) Modifier else Modifier.weight(1f)) { side(state, timelineZoom, false, !size.isOwn) }
                 }
@@ -186,6 +195,10 @@ private fun Editor(state: EditorState, model: EditorViewModel, onAbout: () -> Un
         }
     }
 }
+
+/** A thin line around the picture, beside it and not over it. */
+@Composable
+private fun Modifier.framed() = border(1.dp, ReelColors.Hairline, MaterialTheme.shapes.extraSmall).padding(1.dp)
 
 /**
  * The controls, with what lies over them: the "Go to…" panel and messages. Those change neither the height of the
@@ -199,6 +212,11 @@ private fun Side(
     val settings by model.settings.collectAsStateWithLifecycle()
     val draft = state.draft
     var panel by rememberSaveable { mutableStateOf<Panel?>(null) }
+    // Outside of what is replaced while files open, as the sheet itself adds files.
+    var audio by remember { mutableStateOf(false) }
+    if (audio && draft != null && state.main != null) SoundSheet(state, draft, model) { audio = false }
+    val onAudio = { model.pause(); audio = true }
+    val onPanel = { to: Panel -> if (to != Panel.GoTo) model.pause(); panel = to }
     var problemSeen by rememberSaveable { mutableStateOf<String?>(null) }
     val problem = when {
         state.playbackProblem != null ->
@@ -224,10 +242,11 @@ private fun Side(
                 .verticalScroll(rememberScrollState()).then(underMessages).onSizeChanged { needed.intValue = it.height },
         ) {
             top()
-            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }) { panel = it }
+            Controls(state, zoom, export, settings, model, if (wide) 4.dp else 12.dp, { problemSeen = null }, onAudio, onPanel)
         }
         if (covered) Surface(Modifier.matchParentSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).then(underMessages)) {
+                PanelTabs(state, panel, Modifier.padding(horizontal = 12.dp), onAudio, onPanel)
                 when (panel) {
                     Panel.GoTo -> GoToPanel(state, draft, model) { panel = null }
                     Panel.Layers -> LayersPanel(state, draft, model) { panel = null }
@@ -252,27 +271,46 @@ private fun Side(
 
 @Composable
 private fun TopBar(state: EditorState, model: EditorViewModel, onAbout: () -> Unit) {
+    val editing = state.draft != null
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        (if (editing) Modifier.bottomLine() else Modifier.stripes()).fillMaxWidth().heightIn(min = if (editing) 56.dp else 96.dp).padding(start = if (editing) 12.dp else 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 4.dp), Arrangement.spacedBy(2.dp)) {
             Text(
                 state.projectFile?.name ?: state.main?.name ?: "ReelSeam", maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (editing) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
             )
+            // What does not fit can be scrolled to.
             state.main?.source?.info?.let {
-                Text(
-                    "${if (it.isImages && it.codec == "mjpeg") "JPEG" else codecLabel(it.codec)}  ${it.width}×${it.height}  ${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
+                    RayKeycap(if (it.isImages && it.codec == "mjpeg") "JPEG" else codecLabel(it.codec))
+                    RayKeycap("${it.width}×${it.height}")
+                    RayKeycap("${it.bitDepth}-bit" + if (it.isHdr) " HDR" else "")
+                }
             }
         }
         val jobs by model.jobs.collectAsStateWithLifecycle()
         if (jobs.isNotEmpty()) IconButton({ model.showQueue(true) }) { Icon(painterResource(R.drawable.ic_export), "Exports") }
         IconButton(onAbout) { Icon(painterResource(R.drawable.ic_info), "About and licenses") }
         if (state.draft != null) SaveProjectButton(state, model)
-        if (state.draft != null) OpenButton(state, model) { onClick -> FilledTonalButton(onClick) { Text("Open") } }
+        if (state.draft != null) OpenButton(state, model) { onClick -> IconAction(R.drawable.ic_open, "Open", onClick = onClick) }
+        state.draft?.let { ExportButton(state, it, model) }
+    }
+}
+
+private fun Modifier.bottomLine() = drawBehind { drawLine(ReelColors.Hairline, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+
+/** Red, with slanted stripes. Darkest behind the name of the app, so that it can be read. */
+private fun Modifier.stripes() = drawBehind {
+    drawRect(Brush.horizontalGradient(listOf(ReelColors.StripeDark, ReelColors.StripeLight)))
+    val step = 28.dp.toPx()
+    var x = -size.height
+    clipRect {
+        while (x < size.width) {
+            drawLine(ReelColors.StripeDark.copy(alpha = 0.45f), Offset(x, size.height), Offset(x + size.height, 0f), step / 2)
+            x += step
+        }
     }
 }
 
@@ -293,7 +331,7 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
     val files = rememberLauncherForActivityResult(OpenDocument()) { it?.let(onPicked) }
     Box {
         button { menu = true }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        RayMenu(menu, onDismissRequest = { menu = false }) {
             if (list != null) DropdownMenuItem(text = { Text("From this phone's videos") }, onClick = { menu = false; list(Picking.Open) })
             DropdownMenuItem(text = { Text("From gallery") }, onClick = {
                 menu = false
@@ -312,33 +350,38 @@ private fun OpenButton(state: EditorState, model: EditorViewModel, button: @Comp
 }
 
 /** What can cover the controls, so that the picture stays visible. */
-private enum class Panel { GoTo, Effects, Layers }
+private enum class Panel(val label: String) { GoTo("Go to…"), Effects("Effects"), Layers("Layers") }
+
+/** The panels, of which only one can be open, and the sheet for the sound. */
+@Composable
+private fun PanelTabs(state: EditorState, open: Panel?, modifier: Modifier, onAudio: () -> Unit, onPanel: (Panel) -> Unit) =
+    // With large text, four of them do not fit side by side.
+    FlowRow(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 2 else 4) {
+        for (panel in Panel.entries) RayPillTab(panel.label, panel == open, { onPanel(panel) }, Modifier.weight(1f), state.effectsText.takeIf { panel == Panel.Effects })
+        RayPillTab("Audio", false, onAudio, Modifier.weight(1f), state.soundText)
+    }
 
 /** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
 @Composable
 private fun Controls(
     state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit,
-    onPanel: (Panel) -> Unit,
+    onAudio: () -> Unit, onPanel: (Panel) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = inset).padding(bottom = 8.dp), Arrangement.spacedBy(4.dp)) {
         val draft = state.draft
         val main = state.main
-        // Outside of what is replaced while files open, as the sheet itself adds files.
-        var audio by remember { mutableStateOf(false) }
-        if (audio && draft != null && main != null) SoundSheet(state, draft, model) { audio = false }
-        val onAudio = { model.pause(); audio = true }
-        val onEffects = { model.pause(); onPanel(Panel.Effects) }
         when {
             state.opening != null -> Opening(state.opening, model::cancelOpening)
             draft == null || main == null || zoom == null -> Welcome(state, model)
             else -> {
-                Editing(state, draft, settings, zoom, model, onPlayProblem, { onPanel(Panel.GoTo) }, onAudio, onEffects)
-                EditButtons(state, draft, settings, zoom, model) { model.pause(); onPanel(Panel.Layers) }
-                if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onAudio, Modifier.weight(1f), contentPadding = Narrow) { Text(state.soundText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    OutlinedButton(onEffects, Modifier.weight(1f), contentPadding = Narrow) { Text(state.effectsText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Editing(state, draft, settings, zoom, model, onPlayProblem)
+                PanelTabs(state, null, Modifier, onAudio, onPanel)
+                EditButtons(state, draft, settings, zoom, model) { onPanel(Panel.Layers) }
+                if (settings.showAll) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.2f) 1 else 2) {
+                    RayTertiaryButton(onAudio, Modifier.weight(1f), contentPadding = Narrow) { Text(state.soundText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    RayTertiaryButton({ onPanel(Panel.Effects) }, Modifier.weight(1f), contentPadding = Narrow) { Text(state.effectsText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                FileButtons(state, draft, settings, export, model)
+                FileButtons(state, draft, export, model)
             }
         }
     }
@@ -377,7 +420,7 @@ private fun SaveProjectButton(state: EditorState, model: EditorViewModel) {
         IconButton({ if (state.projectFile == null) create.launch(name) else menu = true }) {
             Icon(painterResource(R.drawable.ic_save), "Save project")
         }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        RayMenu(menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Save project") }, onClick = { menu = false; model.saveProject() })
             DropdownMenuItem(text = { Text("Save project as…") }, onClick = { menu = false; create.launch(name) })
         }
@@ -387,8 +430,8 @@ private fun SaveProjectButton(state: EditorState, model: EditorViewModel) {
 @Composable
 private fun ColumnScope.Welcome(state: EditorState, model: EditorViewModel) {
     state.lastSession?.let { session ->
-        Surface(Modifier.padding(top = 12.dp), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.secondaryContainer) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        RayCard(Modifier.padding(top = 12.dp), PaddingValues(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Column {
                 Text("Your last edit was not saved", style = MaterialTheme.typography.titleMedium)
                 val segments = session.project.segments.size
                 Text(
@@ -407,16 +450,24 @@ private fun ColumnScope.Welcome(state: EditorState, model: EditorViewModel) {
         Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally), textAlign = TextAlign.Center,
     )
     Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp)) {
-        OpenButton(state, model) { onClick -> Button(onClick) { Text("Open video or project") } }
+        OpenButton(state, model) { onClick -> RayPrimaryButton(onClick) { Text("Open video or project") } }
     }
     if (state.recents.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Recent", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         TextButton(model::clearRecents) { Text("Clear list") }
     }
-    for (recent in state.recents) TextButton({ model.open(listOf(recent.uri)) }, Modifier.fillMaxWidth()) {
-        Text(recent.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        Text(if (recent.isProject) "Project" else if (ImageSeries.of(recent.uri) != null) "Images" else "Video", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    RayCard(contentPadding = PaddingValues()) {
+        state.recents.forEachIndexed { i, recent ->
+            if (i > 0) HorizontalDivider()
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { model.open(listOf(recent.uri)) }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            ) {
+                Text(recent.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.bodyMedium)
+                RayKeycap(if (recent.isProject) "Project" else if (ImageSeries.of(recent.uri) != null) "Images" else "Video")
+            }
+        }
     }
 }
 
@@ -430,7 +481,7 @@ private fun Opening(progress: Float, onCancel: () -> Unit) {
 @Composable
 private fun Editing(
     state: EditorState, draft: Draft, settings: Settings, zoom: TimelineZoom, model: EditorViewModel,
-    onPlayProblem: () -> Unit, onGoTo: () -> Unit, onAudio: () -> Unit, onEffects: () -> Unit,
+    onPlayProblem: () -> Unit,
 ) {
     val timeline = draft.timeline
     val frame = draft.frame
@@ -446,7 +497,7 @@ private fun Editing(
             Text(
                 // Always the same width, so that nothing below moves while stepping.
                 "${if (key) "Key  " else "Frame"} ${frame.toString().padStart(last.length)} of 0–$last", style = mono,
-                color = if (key) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                color = if (key) ReelColors.AccentBlue else Color.Unspecified,
             )
         }
         Text(
@@ -460,7 +511,7 @@ private fun Editing(
         )
     }
 
-    TimelineView(state, draft, zoom, settings, model)
+    RayCard(contentPadding = PaddingValues()) { TimelineView(state, draft, zoom, settings, model) }
     if (settings.showAll) Row(Modifier.fillMaxWidth(), Arrangement.End) {
         IconAction(R.drawable.ic_zoom_out, "Zoom out", !zoom.view.isWhole) { zoom.out(draft) }
         IconAction(R.drawable.ic_zoom_in, "Zoom in", zoom.view.canZoomIn) { zoom.closer(draft) }
@@ -469,7 +520,7 @@ private fun Editing(
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
         IconAction(R.drawable.ic_prev_key, "Previous keyframe", timeline.keyframeBefore(frame) != null) { model.previousKeyframe() }
         IconAction(R.drawable.ic_prev_frame, "Previous frame", frame > 0) { model.step(-1) }
-        FilledTonalIconButton({ if (state.playbackProblem == null) model.togglePlay() else onPlayProblem() }, Modifier.size(56.dp)) {
+        FilledTonalIconButton({ if (state.playbackProblem == null) model.togglePlay() else onPlayProblem() }, Modifier.size(56.dp).border(1.dp, ReelColors.HairlineStrong, CircleShape)) {
             Icon(
                 painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
                 if (state.playing) "Pause" else "Play",
@@ -482,13 +533,9 @@ private fun Editing(
     if (settings.showAll) TimeJumps(draft, model)
 
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        OutlinedButton(model::setStart, Modifier.weight(1f), contentPadding = Narrow) { Text("Set start") }
-        OutlinedButton(model::setEnd, Modifier.weight(1f), contentPadding = Narrow) { Text("Set end") }
-        OutlinedButton(onGoTo, Modifier.weight(1f), contentPadding = Narrow) { Text("Go to…") }
-        if (!settings.showAll) {
-            IconAction(R.drawable.ic_effects, state.effectsText) { onEffects() }
-            IconAction(R.drawable.ic_audio, state.soundText) { onAudio() }
-        }
+        RayTertiaryButton(model::setStart, Modifier.weight(1f), contentPadding = Narrow) { Text("Set start") }
+        RayTertiaryButton(model::setEnd, Modifier.weight(1f), contentPadding = Narrow) { Text("Set end") }
+        RayTertiaryButton(model::splitHere, Modifier.weight(1f), draft.canSplit, Narrow) { Text("Split") }
     }
 }
 
@@ -561,7 +608,7 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
         if (transitions) TransitionSheet(draft, model) { transitions = false }
         Box {
             IconAction(R.drawable.ic_more, "More") { more = true }
-            DropdownMenu(more, onDismissRequest = { more = false }) {
+            RayMenu(more, onDismissRequest = { more = false }) {
                 /** With [stays], the menu can be used several times in a row. */
                 @Composable
                 fun item(label: String, enabled: Boolean = true, stays: Boolean = false, action: () -> Unit) =
@@ -604,16 +651,21 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
 }
 
 @Composable
-private fun FileButtons(state: EditorState, draft: Draft, settings: Settings, export: ExportState, model: EditorViewModel) {
-    var sheet by remember { mutableStateOf(false) }
+private fun FileButtons(state: EditorState, draft: Draft, export: ExportState, model: EditorViewModel) {
     // More exports can be queued while one runs, but pictures are saved one set at a time.
     val idle = export !is ExportState.Running || export.queued
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AddButton(Modifier.weight(1f), model)
         val info = draft.timeline.sourceFrame(draft.frame).source.info
         SaveFrameButton(info, state.output, idle, Modifier.weight(1f)) { model.pause(); model.saveCurrentFrame(it) }
-        Button({ model.pause(); sheet = true }, Modifier.weight(1f), contentPadding = Narrow) { Text("Export…") }
     }
+}
+
+@Composable
+private fun ExportButton(state: EditorState, draft: Draft, model: EditorViewModel) {
+    val settings by model.settings.collectAsStateWithLifecycle()
+    var sheet by remember { mutableStateOf(false) }
+    RayPrimaryButton({ model.pause(); sheet = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Export…") }
     if (sheet) ExportSheet(
         state, draft, settings,
         onChoose = model::choose,
@@ -651,8 +703,8 @@ private fun AddButton(modifier: Modifier, model: EditorViewModel) {
     var branding by rememberSaveable { mutableStateOf(false) }
     if (branding) BrandingSheet(model) { branding = false }
     Box(modifier) {
-        FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text("Add video") }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        RayTertiaryButton({ menu = true }, Modifier.fillMaxWidth(), contentPadding = Narrow) { Text("Add video") }
+        RayMenu(menu, onDismissRequest = { menu = false }) {
             for (end in listOf(true, false)) {
                 val place = if (end) "At the end" else "Before this frame"
                 val picking = if (end) Picking.AddAtEnd else Picking.AddBefore
@@ -683,8 +735,8 @@ private fun SaveFrameButton(info: VideoInfo, output: OutputPicture?, enabled: Bo
     var asking by remember { mutableStateOf(false) }
     val loss = jpegLoss(info, output)
     Box(modifier) {
-        FilledTonalButton({ menu = true }, Modifier.fillMaxWidth(), enabled, contentPadding = Narrow) { Text("Save frame") }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        RayTertiaryButton({ menu = true }, Modifier.fillMaxWidth(), enabled, contentPadding = Narrow) { Text("Save frame") }
+        RayMenu(menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("PNG, exact") }, onClick = { menu = false; onSave(PictureFormat.Png) })
             DropdownMenuItem(text = { Text("JPEG, smaller file") }, onClick = {
                 menu = false

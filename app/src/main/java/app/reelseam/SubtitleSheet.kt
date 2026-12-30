@@ -6,17 +6,13 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,7 +58,7 @@ fun SubtitleSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDi
             ) { new -> model.changeSubtitles { all -> all + new.copy(isDefault = false) } }
             val files = rememberLauncherForActivityResult(OpenDocument()) { uri -> uri?.let(model::addSubtitles) }
             // Android knows no common type for these files.
-            FilledTonalButton({ files.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text("Add subtitle file") }
+            RayTertiaryButton({ files.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text("Add subtitle file") }
         }
         Small(
             "Files can be SRT or ASS. " + if (videos.size > 1) "An added file belongs to the video at the current frame: ${state.nameAtFrame(draft)}." else "Their times count from the start of the video.",
@@ -77,10 +73,11 @@ private fun EditorState.nameAtFrame(draft: Draft) = videos.getValue(draft.timeli
 @Composable
 private fun TrackCard(state: EditorState, videos: List<Footage>, i: Int, track: SubtitleTrack, model: EditorViewModel) {
     var choosingLanguage by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     val infos = track.infoIn(videos)
     fun change(edit: (SubtitleTrack) -> SubtitleTrack) = model.changeSubtitles { it.mapIndexed { n, t -> if (n == i) edit(t) else t } }
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
+    RayCard(contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 "Track ${i + 1}: ${Languages.nameOf(track.language)}" + if (track.name.isEmpty()) "" else ", ${track.name}",
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -98,13 +95,17 @@ private fun TrackCard(state: EditorState, videos: List<Footage>, i: Int, track: 
             }
             if (infos.values.any { it.tellsPlace }) Small("Its text says where the camera was. Exports leave it out unless you choose \"Keep the place\" there.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(false, { choosingLanguage = true }, { Text("Language…") })
-                FilterChip(track.isDefault, {
+                RayChip(false, { choosingLanguage = true }, { Text("Language…") })
+                RayChip(false, { naming = true }, { Text("Name…") })
+                RayChip(track.isDefault, {
                     model.changeSubtitles { it.mapIndexed { n, t -> t.copy(isDefault = n == i && !track.isDefault) } }
                 }, { Text("On at first") })
                 TextButton({ model.changeSubtitles { it.filterIndexed { n, _ -> n != i } } }) { Text("Remove") }
             }
         }
+    }
+    if (naming) TypingDialog({ naming = false }) { tight ->
+        TextEntry("Name of the track", "Name", "Save", tight, { naming = false }, { name: String -> naming = false; change { it.copy(name = name) } }, track.name, "Players show it beside the language.") { it.trim() }
     }
     if (choosingLanguage) TypingDialog({ choosingLanguage = false }) { tight ->
         LanguageEntry(tight, { choosingLanguage = false }) { code -> choosingLanguage = false; change { it.copy(language = code) } }
@@ -157,9 +158,7 @@ private fun CodingDialog(unread: UnreadSubtitles, onAnswer: (String?) -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 Text("${unread.name} does not say how its letters are stored. Choose the kind with which these lines look right:")
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(lines.joinToString("\n"), Modifier.fillMaxWidth().padding(12.dp))
-                }
+                RayCard { Text(lines.joinToString("\n")) }
                 Picker(nameOfCoding(coding), SubtitleFile.CODINGS.map { it.first }, ::nameOfCoding) { coding = it }
             }
         },

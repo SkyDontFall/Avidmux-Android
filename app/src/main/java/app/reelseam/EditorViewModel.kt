@@ -569,7 +569,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val voice = recorder ?: return
         recorder = null
         _state.update { it.copy(recording = false) }
-        if (!voice.stop()) return
+        val recorded = voice.stop()
+        voice.problem?.let {
+            log.error("Writing a recording", it)
+            say("The recording ended early, as it could not be written. Is the storage full?")
+        }
+        if (!recorded) return
         val ms = (recordFrom / 1000).toInt().coerceIn(-SoundTrack.MAX_SHIFT_MS, SoundTrack.MAX_SHIFT_MS)
         // Opening something else ends a recording too, which then belongs to the edit before.
         val edit = state.value.origin

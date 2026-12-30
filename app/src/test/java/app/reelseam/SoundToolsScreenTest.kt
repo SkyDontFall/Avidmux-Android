@@ -3,6 +3,9 @@ package app.reelseam
 
 import androidx.annotation.OptIn
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import org.junit.Rule
 import org.junit.Before
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -28,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -204,8 +208,8 @@ class SoundToolsScreenTest : ScreenTest() {
         assertTrue(!state.recording && !state.playing)
     }
 
-    private fun records() {
-        // A microphone that gives a tenth of a second of silence each tenth of a second.
+    /** A microphone that gives a tenth of a second of silence each tenth of a second. */
+    private fun speak() {
         ShadowAudioRecord.setSourceProvider {
             object : ShadowAudioRecord.AudioRecordSource {
                 override fun readInByteArray(data: ByteArray, offset: Int, size: Int, blocking: Boolean): Int {
@@ -215,6 +219,32 @@ class SoundToolsScreenTest : ScreenTest() {
             }
         }
         shadowOf(screen.activity.application).grantPermissions(RECORD_AUDIO)
+    }
+
+    /** What was written before the storage was full is kept. */
+    @Test
+    fun aRecordingThatCannotBeWrittenAnyMoreIsKeptSoFar() {
+        assumeTrue("Only Windows refuses to write what is locked", System.getProperty("os.name")!!.startsWith("Windows"))
+        speak()
+        open("sounds/long.mp4")
+        model.record()
+        val folder = File(screen.activity.filesDir, "recordings")
+        waitFor("begun") { folder.listFiles()?.singleOrNull()?.length()?.let { it > 44 } == true }
+        val file = folder.listFiles()!!.single()
+        // In the middle of a block of the recording, some blocks from here.
+        FileChannel.open(file.toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
+            channel.lock(44 + 10 * 9600L + 100, 1_000_000_000, false).use {
+                Thread.sleep(2000)
+                model.pause()
+            }
+        }
+        waitFor("added: ${state.message}") { state.soundTracks.size == 2 }
+        assertEquals("The recording ended early, as it could not be written. Is the storage full?", state.message)
+        assertEquals(1_000_000.0, state.sounds.values.single().source.durationUs.toDouble(), 1000.0)
+    }
+
+    private fun records() {
+        speak()
         // Long, so that playing does not end by itself.
         open("sounds/long.mp4")
         openAudio()

@@ -149,6 +149,93 @@ class QueueTest {
         assertEquals(JobState.Done, exports.queue[id]!!.state)
     }
 
+    /** Runs [block] while the queue cannot be written. Fails if anything ended the app meanwhile. */
+    private fun whileNothingCanBeWritten(block: () -> Unit) {
+        val free = File(app.filesDir, "free_bytes").apply { writeText("0") }
+        // In the way of the file that is written first.
+        val blocked = File(app.filesDir, "queue.json.new").apply { mkdir() }
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        var crash: Throwable? = null
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crash = e }
+        try {
+            block()
+            // What was started may still be about to fail.
+            Thread.sleep(300)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            blocked.delete()
+            free.delete()
+        }
+        crash?.let { throw AssertionError("The app would have ended", it) }
+    }
+
+    private val ExportManager.saysNotWritten get() = (state.value as? ExportState.Failed)?.message?.endsWith("Is the storage full?") == true
+
+    @Test
+    fun aQueueThatCannotBeWrittenDoesNotEndTheApp() {
+        val told = File(app.filesDir, "free_bytes").apply { writeText("0") }
+        val exports = app.exports
+        val id = exports.enqueue(job("a")).id
+        exports.settle()
+        told.delete()
+        whileNothingCanBeWritten {
+            exports.dismiss()
+            exports.resume()
+            waitFor("said at the start") { exports.saysNotWritten }
+            exports.dismiss()
+            exports.tryAgain(id)
+            assertTrue("said on trying again", exports.saysNotWritten)
+            exports.dismiss()
+            exports.remove(id)
+            assertTrue("said on removing", exports.saysNotWritten)
+        }
+        assertEquals(JobState.NeedsSpace, exports.queue[id]!!.state)
+        exports.resume()
+        waitFor("done") { exports.queue[id]!!.state == JobState.Done }
+    }
+
+    /** Neither a job that is about to run nor one that is writing its file can put down how it went. */
+    private fun fullDuringAJob(from: (ExportManager) -> Unit) {
+        val exports = app.exports
+        var hot = true
+        exports.guard.condition = { "the phone is hot".takeIf { hot } }
+        val ids = listOf("a", "b").map { exports.enqueue(job(it)).id }
+        waitFor("paused") { exports.busy.value?.paused != null }
+        whileNothingCanBeWritten {
+            hot = false
+            from(exports)
+            waitFor("both wait for room: ${exports.queue.jobs.value.map { it.state }}") { ids.all { exports.queue[it]!!.state == JobState.NeedsSpace } }
+        }
+        assertTrue(files(pending = 0).isEmpty())
+        exports.resume()
+        waitFor("done") { ids.all { exports.queue[it]!!.state == JobState.Done } }
+        assertEquals(listOf("a.mp4", "b.mp4"), files(pending = 0))
+    }
+
+    @Test
+    fun jobsThatCannotBeWrittenDownWaitForRoom() = fullDuringAJob { it.guard.recheck() }
+
+    @Test
+    fun anUnfinishedJobIsRecoveredAlthoughTheQueueCannotBeWritten() {
+        val reached = CountDownLatch(1)
+        val first = app.exports
+        first.onStep = {
+            reached.countDown()
+            CountDownLatch(1).await() // never goes on
+        }
+        first.enqueue(job("a"))
+        assertTrue(reached.await(60, TimeUnit.SECONDS))
+        lateinit var second: ExportManager
+        whileNothingCanBeWritten {
+            second = ExportManager(app, app.log)
+            second.resume()
+            waitFor("recovered") { second.queue.jobs.value.single().state == JobState.NeedsSpace }
+        }
+        second.resume()
+        waitFor("done") { second.queue.jobs.value.single().state == JobState.Done }
+        assertEquals(listOf("a.mp4"), files(pending = 0))
+    }
+
     @Test
     fun aRemovedJobLeavesNothing() {
         val exports = app.exports

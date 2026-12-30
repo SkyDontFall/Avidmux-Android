@@ -21,6 +21,8 @@ import app.reelseam.engine.lengthUs
 import app.reelseam.engine.planSize
 import app.reelseam.engine.problem
 import app.reelseam.engine.whole
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,10 +80,11 @@ class Batch(private val app: App) {
             val items = lock.withLock {
                 val files = app.brand.files.value.filterKeys { it in wanted.added }
                 val joined = listOf(Branding.Intro, Branding.Outro).associateWith { kind -> files[kind]?.let { open(Uri.fromFile(it)) } }
-                val broken = joined.values.firstNotNullOfOrNull { it?.exceptionOrNull() }
+                val watermark = files[Branding.Watermark]?.let { keep(it) }
+                val broken = (joined.values + watermark).firstNotNullOfOrNull { it?.exceptionOrNull() }
                 val added = Added(
                     joined[Branding.Intro]?.getOrNull(), joined[Branding.Outro]?.getOrNull(),
-                    files[Branding.Watermark]?.let { file -> withContext(Dispatchers.IO) { file.inputStream().use { EffectFile.store(it, file.name) } } },
+                    watermark?.getOrNull(),
                 )
                 wanted.videos.mapIndexed { i, uri ->
                     if (broken == null) look(uri, wanted, i + 1, added)
@@ -89,6 +92,15 @@ class Batch(private val app: App) {
                 }
             }
             _state.update { it.copy(items = items) }
+        }
+    }
+
+    private suspend fun keep(watermark: File): Result<EffectFile> = withContext(Dispatchers.IO) {
+        try {
+            Result.success(watermark.inputStream().use { EffectFile.store(it, watermark.name) })
+        } catch (e: IOException) {
+            app.log.error("Keeping the watermark of a batch", e)
+            Result.failure(EngineException("The watermark could not be copied. Is the storage full?"))
         }
     }
 

@@ -128,6 +128,8 @@ private class NeedsSpace(message: String) : Exception(message)
 /** Why the job of the queue that runs is stopped. */
 private enum class Stop { User, TimeLimit, Guard }
 
+private const val NOT_WRITTEN = "The list of exports could not be written. Is the storage full?"
+
 /** A file that an export has written and not yet shown to others. */
 private class Written(val uri: Uri, val mimeType: String, val folder: String, val note: String?)
 
@@ -148,7 +150,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     /** The last file that was saved since the app started, also after its message is gone. */
     val lastSaved: StateFlow<ExportState.Saved?> = _lastSaved.asStateFlow()
 
-    val queue = JobQueue(File(context.filesDir, "queue.json")) { log.error("Reading the queue", it) }
+    val queue = JobQueue(File(context.filesDir, "queue.json")) { log.error("The file of the queue", it) }
     private val grants = (context.applicationContext as App).grants
     private val outputs = MediaOutputs(context)
     private val decoders = PhoneDecoders(context)
@@ -277,10 +279,22 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         scope.launch {
             cleanUp.join()
             // There may be room now.
-            queue.jobs.value.filter { it.state == JobState.NeedsSpace }.forEach { queue.tryAgain(it.id) }
+            writing { queue.jobs.value.filter { it.state == JobState.NeedsSpace }.forEach { queue.tryAgain(it.id) } }
             halted = false
             pump()
         }
+    }
+
+    /** Runs a [change] of the queue that the user or a start of the app wants. False if it cannot be written, which the user is told. */
+    private fun writing(change: () -> Unit): Boolean = try {
+        change()
+        true
+    } catch (e: IOException) {
+        log.error("Writing the queue", e)
+        val message = ExportState.Failed(NOT_WRITTEN, waits = true)
+        // Where the progress of the queue does not replace it at once.
+        if (quickState is ExportState.Running) setQueue(message) else setQuick(message)
+        false
     }
 
     @Synchronized
@@ -343,9 +357,9 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         runningId = 0
         when (stop) {
             null -> return
-            Stop.User -> queue.change(id) { it.takeIf { job -> job.state == JobState.Done } }
+            Stop.User -> queue.changeAnyway(id) { it.takeIf { job -> job.state == JobState.Done } }
             // Stopped for no fault of the job, which stays where it was.
-            Stop.TimeLimit, Stop.Guard -> queue.change(id) { if (it.state == JobState.Done) it else it.copy(state = JobState.Waiting, output = null, run = null) }
+            Stop.TimeLimit, Stop.Guard -> queue.changeAnyway(id) { if (it.state == JobState.Done) it else it.copy(state = JobState.Waiting, output = null, run = null) }
         }
         stop = null
         if (queueState is ExportState.Running) queueState = ExportState.Idle
@@ -353,7 +367,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     private suspend fun CoroutineScope.execute(id: Long) {
-        val job = queue.change(id) { it.copy(state = JobState.Running, run = thisRun(context), note = null, output = null, missing = null) } ?: return
+        val job = queue[id] ?: return
         var attempt = 1
         var looked = 0L
         val progress = Progress { value ->
@@ -367,6 +381,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         setQueue(ExportState.Running(job.title, 0f, waiting = waiting(), queued = true))
         val opened = mutableListOf<AutoCloseable>()
         val result = try {
+            queue.change(id) { it.copy(state = JobState.Running, run = thisRun(context), note = null, output = null, missing = null) } ?: return
             val project = job.parsed
             val (videos, sounds) = openFiles(project, opened)
             val draft = project.toDraft(videos, sounds)
@@ -396,7 +411,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             } else {
                 // Nothing half-finished stays behind.
                 queue[id]?.output?.let(outputs::delete)
-                queue.change(id) { it.copy(output = null) }
+                queue.changeAnyway(id) { it.copy(output = null) }
                 if (e is CancellationException) return
                 failed(id, job.title, e)
             }
@@ -409,7 +424,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
 
     private fun failed(id: Long, title: String, e: Exception): ExportState.Failed {
         fun keep(state: JobState, message: String, missing: String? = null) {
-            queue.change(id) { it.copy(state = state, note = message, missing = missing, run = null) }
+            queue.changeAnyway(id) { it.copy(state = state, note = message, missing = missing, run = null) }
         }
         val full = free() < ALWAYS_FREE
         return when {
@@ -460,7 +475,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         } else {
             val job = queue[id] ?: return
             if (job.state != JobState.Done) job.output?.let(outputs::delete)
-            queue.change(id) { null }
+            writing { queue.change(id) { null } }
             releaseGrants()
         }
     }
@@ -487,7 +502,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 stop = Stop.TimeLimit
                 // It had all the time to itself and still did not get done.
                 alone = !appVisible && finishedUnseen == 0
-                if (alone) queue.change(job.id) { it.copy(needsForeground = true) }
+                if (alone) queue.changeAnyway(job.id) { it.copy(needsForeground = true) }
                 current?.cancel()
             }
             val left = queue.jobs.value.count { it.state == JobState.Waiting || it.state == JobState.Running }
@@ -500,13 +515,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     fun tryAgain(id: Long) {
+        if (!writing { queue.tryAgain(id) }) return
         halted = false
-        queue.tryAgain(id)
         pump()
     }
 
     fun tryInSoftware(id: Long) {
-        queue.change(id) { it.copy(phoneDecoder = false) }
+        if (!writing { queue.change(id) { it.copy(phoneDecoder = false) } }) return
         dismiss()
         tryAgain(id)
     }
@@ -545,18 +560,23 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             log.error("Choosing a file for a job", e)
             return explain(e)
         }
+        if (!writing { useInstead(missing, address.toString(), name) }) return null
+        releaseGrants()
+        pump()
+        return "Android lets this app read $name only for now, so it may have to be chosen again after the app was closed.".takeUnless { lasting }
+    }
+
+    /** Puts [address] into every job that waits for the file [missing], and lets these go on. */
+    private fun useInstead(missing: String, address: String, name: String) {
         for (job in queue.jobs.value.filter { it.state == JobState.NeedsFile && it.missing == missing }) {
             val old = job.parsed
             val new = old.copy(
-                sources = old.sources.map { if (it.uri == missing) it.copy(uri = address.toString(), name = name) else it },
-                sounds = old.sounds.map { if (it.uri == missing) it.copy(uri = address.toString(), name = name) else it },
+                sources = old.sources.map { if (it.uri == missing) it.copy(uri = address, name = name) else it },
+                sounds = old.sounds.map { if (it.uri == missing) it.copy(uri = address, name = name) else it },
             )
             queue.change(job.id) { it.copy(project = new.toJson()) }
             queue.tryAgain(job.id)
         }
-        releaseGrants()
-        pump()
-        return "Android lets this app read $name only for now, so it may have to be chosen again after the app was closed.".takeUnless { lasting }
     }
 
     fun releaseGrants() = grants.release {

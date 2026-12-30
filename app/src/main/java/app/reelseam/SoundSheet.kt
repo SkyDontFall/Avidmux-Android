@@ -3,18 +3,16 @@ package app.reelseam
 
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.compose.ui.platform.LocalContext
-import app.reelseam.engine.Beats
-import app.reelseam.engine.Ducking
 import android.media.MediaCodecList
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,22 +21,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,10 +49,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.reelseam.engine.AudioTrack
+import app.reelseam.engine.Beats
 import app.reelseam.engine.Channels
 import app.reelseam.engine.Compression
 import app.reelseam.engine.Container
 import app.reelseam.engine.Draft
+import app.reelseam.engine.Ducking
 import app.reelseam.engine.Edit
 import app.reelseam.engine.Encoding
 import app.reelseam.engine.EngineException
@@ -70,9 +65,9 @@ import app.reelseam.engine.Level
 import app.reelseam.engine.PlannedTrack
 import app.reelseam.engine.Segment
 import app.reelseam.engine.SoundCodec
-import app.reelseam.engine.SoundShape
 import app.reelseam.engine.SoundContainer
 import app.reelseam.engine.SoundFrom
+import app.reelseam.engine.SoundShape
 import app.reelseam.engine.SoundTrack
 import app.reelseam.engine.changed
 import app.reelseam.engine.channelsFor
@@ -119,13 +114,14 @@ fun SoundSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDismi
                 model.changeSound { all -> all + new.copy(isDefault = all.isEmpty()) }
             }
             val files = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris: List<Uri> -> model.addSounds(uris) }
-            FilledTonalButton({ files.launch(arrayOf("audio/*", "video/*", "application/ogg", "application/octet-stream")) }, Modifier.weight(1f)) {
+            RayTertiaryButton({ files.launch(arrayOf("audio/*", "video/*", "application/ogg", "application/octet-stream")) }, Modifier.weight(1f)) {
                 Text("Add audio file")
             }
         }
         Small("Added files start with the edited video and run on across its cuts.")
         RecordButton(model, onDismiss)
         BeatSettings(state, draft, model)
+        if (state.heardTrack != null) Setting("Speech") { RayTertiaryButton({ onDismiss(); model.goToSpeech() }) { Text("Jump to speech") } }
         if (draft.sound != null) TextButton({ model.resetSound() }, Modifier.align(Alignment.End)) { Text("Back to the video's own tracks") }
         state.opening?.let {
             LinearProgressIndicator({ it }, Modifier.fillMaxWidth())
@@ -155,8 +151,8 @@ private fun TrackCard(
     fun change(edit: (SoundTrack) -> SoundTrack) = model.changeSound { it.changed(i, edit) }
     var open by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(6.dp)) {
+    RayCard(contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Track ${i + 1}: ${Languages.nameOf(track.language)}", Modifier.weight(1f),
@@ -165,7 +161,7 @@ private fun TrackCard(
                 var more by remember { mutableStateOf(false) }
                 Box {
                     IconButton({ more = true }) { Icon(painterResource(R.drawable.ic_more), "More for track ${i + 1}") }
-                    DropdownMenu(more, onDismissRequest = { more = false }) {
+                    RayMenu(more, onDismissRequest = { more = false }) {
                         @Composable
                         fun item(label: String, enabled: Boolean = true, action: () -> Unit) =
                             DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { more = false; action() })
@@ -182,10 +178,10 @@ private fun TrackCard(
             for (note in notes(state, draft, track)) Small(note)
             Small(resultText(track, source))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(state.heardNumber == i, { model.hear(i) }, { Text("Hear this") })
-                FilterChip(track.isDefault, { model.changeSound { it.withDefault(i) } }, { Text("Default") })
-                if (tracks.size > 1 || track.mixed) FilterChip(track.mixed, { change { it.copy(mixed = !it.mixed) } }, { Text("Mix") })
-                FilterChip(open, { open = !open }, { Text(if (open) "Fewer settings" else "Settings") })
+                RayChip(state.heardNumber == i, { model.hear(i) }, { Text("Hear this") })
+                RayChip(track.isDefault, { model.changeSound { it.withDefault(i) } }, { Text("Default") })
+                if (tracks.size > 1 || track.mixed) RayChip(track.mixed, { change { it.copy(mixed = !it.mixed) } }, { Text("Mix") })
+                RayChip(open, { open = !open }, { Text(if (open) "Fewer settings" else "Settings") })
             }
             if (open) TrackSettings(draft, track, source, { model.normalize(i) }, { model.editCurve(i); onExport() }, ::change)
         }
@@ -255,7 +251,7 @@ private fun TrackSettings(
         { it.toDoubleOrNull()?.takeIf { db -> db in -Level.MAX_DB..Level.MAX_DB } },
     ) { db -> change { it.copy(level = Level.Gain(db)) } }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(level is Level.Normalized, {
+        RayChip(level is Level.Normalized, {
             if (level is Level.Normalized) change { it.copy(level = Level.None) } else onNormalize()
         }, { Text("Normalize") })
         if (level is Level.Normalized) {
@@ -267,15 +263,14 @@ private fun TrackSettings(
 
     val shape = track.shape
     fun shaped(edit: (SoundShape) -> SoundShape) = change { it.copy(shape = edit(it.shape)) }
-    Setting("Compression") { Picker(shape.compression.label, Compression.entries, Compression::label) { c -> shaped { it.copy(compression = c) } } }
+    Text("Compression", style = MaterialTheme.typography.bodyMedium)
+    Chips(Compression.entries, shape.compression, Compression::label) { c -> shaped { it.copy(compression = c) } }
     Small("Brings loud and quiet parts closer together, for speech or a noisy place. It comes before the volume and normalizing. The waveform shows the sound without it and the bands.")
     @Composable
-    fun band(name: String, db: Int, set: (SoundShape, Int) -> SoundShape) = Setting(name) {
-        Picker(dbName(db), SoundShape.BAND.reversed().toList(), ::dbName) { v -> shaped { set(it, v) } }
-    }
-    band("Bass", shape.bassDb) { it, v -> it.copy(bassDb = v) }
-    band("Middle", shape.middleDb) { it, v -> it.copy(middleDb = v) }
-    band("Treble", shape.trebleDb) { it, v -> it.copy(trebleDb = v) }
+    fun band(name: String, at: String, db: Int, set: (SoundShape, Int) -> SoundShape) = NumberSlider(name, db, SoundShape.BAND, "dB", at) { v -> shaped { set(it, v) } }
+    band("Bass", "100 Hz", shape.bassDb) { it, v -> it.copy(bassDb = v) }
+    band("Middle", "1 kHz", shape.middleDb) { it, v -> it.copy(middleDb = v) }
+    band("Treble", "8 kHz", shape.trebleDb) { it, v -> it.copy(trebleDb = v) }
     Setting("Pitch") { Picker(semitones(shape.pitch), SoundShape.PITCH.reversed().toList(), ::semitones) { v -> shaped { it.copy(pitch = v) } } }
     if (track.from is SoundFrom.Added) {
         Setting("Tempo") { Picker(tempoName(track.tempo), TEMPOS, ::tempoName) { v -> change { it.copy(tempo = v) } } }
@@ -369,7 +364,7 @@ private fun RecordButton(model: EditorViewModel, onDismiss: () -> Unit) {
         model.record()
     }
     val ask = rememberLauncherForActivityResult(RequestPermission()) { granted -> if (granted) record() else refused = true }
-    FilledTonalButton({
+    RayTertiaryButton({
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
         else ask.launch(Manifest.permission.RECORD_AUDIO)
     }) { Text("Record voice") }
@@ -408,7 +403,7 @@ private fun BeatSettings(state: EditorState, draft: Draft, model: EditorViewMode
 private fun DuckingSettings(track: SoundTrack, change: ((SoundTrack) -> SoundTrack) -> Unit) {
     val ducking = track.ducking
     Setting("Ducking") {
-        FilterChip(ducking != null, { change { it.copy(ducking = if (ducking == null) Ducking() else null) } }, { Text("Quieter while someone speaks") })
+        RayChip(ducking != null, { change { it.copy(ducking = if (ducking == null) Ducking() else null) } }, { Text("Quieter while someone speaks") })
     }
     if (ducking == null) return
     Small("Speech is looked for in the other tracks marked \"Mix\" and in the sound of layers.")
@@ -421,8 +416,6 @@ private fun DuckingSettings(track: SoundTrack, change: ((SoundTrack) -> SoundTra
     number("Attack", "ms", ducking.attackMs, Ducking.ATTACK_MS) { d, n -> d.copy(attackMs = n) }
     number("Release", "ms", ducking.releaseMs, Ducking.RELEASE_MS) { d, n -> d.copy(releaseMs = n) }
 }
-
-private fun dbName(db: Int) = if (db == 0) "As it is" else if (db > 0) "+$db dB" else "−${-db} dB"
 
 private fun semitones(n: Int) = when {
     n == 0 -> "As it is"
@@ -490,8 +483,8 @@ fun <T : Any> NumberSetting(name: String, unit: String, now: String, hint: Strin
 fun <T> Picker(now: String, all: List<T>, label: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(modifier) {
-        FilledTonalButton({ menu = true }, if (modifier == Modifier) Modifier else Modifier.fillMaxWidth()) { Text(now) }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        RayTertiaryButton({ menu = true }, if (modifier == Modifier) Modifier else Modifier.fillMaxWidth()) { Text(now) }
+        RayMenu(menu, onDismissRequest = { menu = false }) {
             for (choice in all) DropdownMenuItem(text = { Text(label(choice)) }, onClick = { menu = false; onChoose(choice) })
         }
     }
@@ -584,7 +577,7 @@ private fun SaveSoundSheet(state: EditorState, draft: Draft, track: Int, onSave:
                 Small("To save it in another format, choose that in the settings of the track.")
             }
         },
-        confirmButton = { Button({ onSave(edit, file!!) }, enabled = file != null) { Text("Save") } },
+        confirmButton = { RayPrimaryButton({ onSave(edit, file!!) }, enabled = file != null) { Text("Save") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }

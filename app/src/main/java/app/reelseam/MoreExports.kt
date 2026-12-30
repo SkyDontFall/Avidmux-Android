@@ -37,7 +37,7 @@ fun AnimationChoice(info: VideoInfo, segments: List<Segment>, output: OutputPict
     // Folded, as finding out the size takes work.
     var open by rememberSaveable { mutableStateOf(false) }
     val about = "Saves an image file that plays by itself in chats and on web pages, without sound."
-    if (!open) return Choice("GIF or animated WebP", about, null, "Set up", { open = true }, exports = false) {}
+    if (!open) return Choice("GIF or animated WebP", about, null, "Set up", { open = true }) {}
 
     val length = segments.lengthUs
     val fps = segments.sumOf { it.frames.count() } * 1e6 / length
@@ -105,7 +105,7 @@ private val QUALITIES = linkedMapOf(50 to "Small file", 75 to "Good", 90 to "Ver
 fun ContactSheetChoice(aspect: Double, timeline: Timeline, range: IntRange, onSave: (ContactSheet, PictureFormat) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val about = "Saves one picture that shows frames of the whole part in a grid."
-    if (!open) return Choice("Contact sheet", about, null, "Set up", { open = true }, exports = false) {}
+    if (!open) return Choice("Contact sheet", about, null, "Set up", { open = true }) {}
 
     var columns by rememberSaveable { mutableIntStateOf(4) }
     var rows by rememberSaveable { mutableIntStateOf(4) }

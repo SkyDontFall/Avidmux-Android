@@ -4,12 +4,13 @@ package app.reelseam
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,7 +45,7 @@ fun Messages(state: EditorState, export: ExportState, problem: String?, onProble
         state.message?.let { Notice(it, model::dismissMessage) }
         state.done?.let {
             ShortLived(it, model::dismissMessage)
-            Message(it, MaterialTheme.colorScheme.secondaryContainer) { TextButton(model::dismissMessage) { Text("OK") } }
+            Message(it, ReelColors.SurfaceElevated) { TextButton(model::dismissMessage) { Text("OK") } }
         }
         ExportStatus(state, export, model)
     }
@@ -59,7 +60,7 @@ fun Notice(text: String, onDismiss: () -> Unit) = Message(text, MaterialTheme.co
 /** With [many] buttons, these stand below the text, which would be too narrow beside them. */
 @Composable
 private fun Message(text: String, color: Color, many: Boolean = false, buttons: @Composable () -> Unit) =
-    Surface(shape = RoundedCornerShape(8.dp), color = color, shadowElevation = 6.dp) {
+    Surface(shape = MaterialTheme.shapes.medium, color = color, border = BorderStroke(1.dp, ReelColors.HairlineStrong)) {
         Column {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -103,10 +104,10 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
             }
         }
         is ExportState.Running -> if (state.paused != null) {
-            Message("The queue waits, as ${state.paused}. It goes on by itself.", MaterialTheme.colorScheme.surfaceVariant) {
+            Message("The queue waits, as ${state.paused}. It goes on by itself.", ReelColors.SurfaceElevated) {
                 TextButton(model::goOnAnyway) { Text("Go on now") }
             }
-        } else Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
+        } else Surface(shape = MaterialTheme.shapes.medium, color = ReelColors.SurfaceElevated, border = BorderStroke(1.dp, ReelColors.HairlineStrong)) {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
                     val waiting = if (state.waiting > 0) ", ${state.waiting} more waiting" else ""
@@ -121,7 +122,7 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
             // A note is about the result, so the user has to see it.
             if (state.note == null) ShortLived(state, model::dismissExport)
             val canCompare = editor.canCompare(state)
-            Message("Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(), MaterialTheme.colorScheme.secondaryContainer, many = canCompare) {
+            Message("Saved to ${state.place}" + state.note?.let { "\n$it" }.orEmpty(), ReelColors.SurfaceElevated, many = canCompare) {
                 if (canCompare) TextButton({ model.compare(state) }) { Text("Compare") }
                 TextButton({ if (!context.view(state)) model.cannotView(state) }) { Text("View") }
                 TextButton(model::dismissExport) { Text("OK") }

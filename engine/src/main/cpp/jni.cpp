@@ -589,9 +589,9 @@ JNI(jdoubleArray, followArea)(JNIEnv* env, jobject, jlong source, jint first, ji
         return array;
     });
 }
-JNI(jdoubleArray, examineShake)(JNIEnv* env, jobject, jlong source, jint first, jint last, jobject progress) {
+JNI(jdoubleArray, examineShake)(JNIEnv* env, jobject, jlong source, jint first, jint last, jint shakiness, jint smoothing, jboolean zooms, jobject progress) {
     return guard(env, [&] {
-        const std::vector<Steady> found = examineShake(*sourceAt(source), first, last, progressFrom(env, progress));
+        const std::vector<Steady> found = examineShake(*sourceAt(source), first, last, progressFrom(env, progress), {shakiness, smoothing, zooms != 0});
         std::vector<double> out;
         for (const Steady& s : found) out.insert(out.end(), {double(s.time), s.x, s.y, s.angle, s.zoom});
         jdoubleArray array = env->NewDoubleArray(jsize(out.size()));

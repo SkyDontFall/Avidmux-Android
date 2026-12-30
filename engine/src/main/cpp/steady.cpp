@@ -16,7 +16,6 @@ extern "C" {
 namespace {
 
 constexpr int LARGEST = 640;    // the frames are examined this small at most: quicker, and enough for the motion of a camera
-constexpr int SMOOTHING = 15;   // frames before and after that make the smooth path of the camera, as vid.stab's default
 constexpr int MOST_STEPS = 10'000'000;
 
 /** vid.stab says nothing: the engine reports failures itself. */
@@ -62,7 +61,7 @@ void movePlane(const AVFrame* from, AVFrame* to, int plane, int shiftX, int shif
 
 }  // namespace
 
-std::vector<Steady> examineShake(const Source& source, int first, int last, const Progress& progress) {
+std::vector<Steady> examineShake(const Source& source, int first, int last, const Progress& progress, const Steadying& how) {
     if (first < 0 || last <= first || last >= source.frameCount()) throw Error("At least two frames are needed to stabilize.");
     vs_log = quiet;
     const Size seen = seenSize(source);
@@ -74,7 +73,7 @@ std::vector<Steady> examineShake(const Source& source, int first, int last, cons
     VSFrameInfo info;
     if (!vsFrameInfoInit(&info, small.width, small.height, PF_GRAY8)) throw Error("The stabilizer cannot be started.");
     VSMotionDetectConfig detectHow = vsMotionDetectGetDefaultConfig("steady");
-    detectHow.shakiness = 5, detectHow.accuracy = 15, detectHow.numThreads = 1;
+    detectHow.shakiness = how.shakiness, detectHow.accuracy = 15, detectHow.numThreads = 1;
     VSMotionDetect detect;
     if (vsMotionDetectInit(&detect, &detectHow, &info) != VS_OK) throw Error("The stabilizer cannot be started.");
     VSManyLocalMotions motions;
@@ -107,7 +106,7 @@ std::vector<Steady> examineShake(const Source& source, int first, int last, cons
     free.detect = nullptr;
 
     VSTransformConfig smoothHow = vsTransformGetDefaultConfig("steady");
-    smoothHow.relative = 1, smoothHow.smoothing = SMOOTHING, smoothHow.optZoom = 1, smoothHow.crop = VSKeepBorder, smoothHow.interpolType = VS_BiLinear;
+    smoothHow.relative = 1, smoothHow.smoothing = how.smoothing, smoothHow.optZoom = how.zooms, smoothHow.crop = VSKeepBorder, smoothHow.interpolType = VS_BiLinear;
     VSTransformData data;
     if (vsTransformDataInit(&data, &smoothHow, &info, &info) != VS_OK) throw Error("The stabilizer cannot be started.");
     VSTransformations moves;

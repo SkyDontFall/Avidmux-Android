@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.reelseam
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,10 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -32,8 +32,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.reelseam.engine.Container
+import app.reelseam.engine.Conversion
 import app.reelseam.engine.CopyPlan
 import app.reelseam.engine.Draft
 import app.reelseam.engine.Edit
@@ -57,24 +58,25 @@ import app.reelseam.engine.ExportChoices
 import app.reelseam.engine.ExportMode
 import app.reelseam.engine.Exporter
 import app.reelseam.engine.Extras
+import app.reelseam.engine.FrameRate
 import app.reelseam.engine.Look
 import app.reelseam.engine.MovedCut
 import app.reelseam.engine.NewPicture
-import app.reelseam.engine.Conversion
-import app.reelseam.engine.FrameRate
 import app.reelseam.engine.OutputPicture
-import app.reelseam.engine.lengthUs
-import app.reelseam.engine.withoutHdr
 import app.reelseam.engine.PlannedTrack
 import app.reelseam.engine.Segment
 import app.reelseam.engine.SizePlan
 import app.reelseam.engine.Sound
+import app.reelseam.engine.Tag
 import app.reelseam.engine.Timeline
 import app.reelseam.engine.VideoInfo
 import app.reelseam.engine.VideoSettings
+import app.reelseam.engine.lengthUs
 import app.reelseam.engine.planSize
 import app.reelseam.engine.problem
+import app.reelseam.engine.stores
 import app.reelseam.engine.storesChapters
+import app.reelseam.engine.withoutHdr
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +108,7 @@ fun ExportSheet(
     val names = remember(draft) { draft.exportChapters().size }
     /** With a [plan], for a copy that moves cuts. */
     fun extras(plan: CopyPlan? = null) = Extras(
-        state.export.leaveOut, if (state.export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles,
+        state.export.leaveOut, if (state.export.chapters && container.storesChapters) draft.exportChapters(plan) else emptyList(), draft.subtitles, state.export.tags,
     )
     /** Counts the presets that were applied. Fields then start again with what they set. */
     var applied by remember { mutableIntStateOf(0) }
@@ -133,6 +135,7 @@ fun ExportSheet(
             state.export.chapters && container.storesChapters, container.storesChapters,
         ) { onChoose(state.export.copy(chapters = it)) }
         SubtitlePlan(draft, segments, container, state.export.leaveOut)
+        key(state.main, applied) { TagSettings(container, state.export.tags) { onChoose(state.export.copy(tags = it)) } }
         val usual = settings.video
         val video = state.export.video ?: usual
         val decoding = decoding(state, segments, settings.phoneDecoder)
@@ -214,6 +217,23 @@ private fun NameField(now: String, onName: (String) -> Unit) {
     )
 }
 
+/** What the user can write into the file, by FFmpeg's names. */
+private val TAGS = linkedMapOf("title" to "Title", "artist" to "Artist", "comment" to "Comment", "copyright" to "Copyright")
+
+/** Texts that go into the new file, instead of what the original says there. */
+@Composable
+private fun TagSettings(container: Container, tags: Map<String, String>, onTags: (Map<String, String>) -> Unit) {
+    val possible = TAGS.filterKeys { container.stores(Tag(it, "")) }
+    if (possible.isEmpty()) return
+    var now by remember { mutableStateOf(tags) }
+    Advanced("File tags") {
+        for ((key, name) in possible) OutlinedTextField(
+            now[key].orEmpty(), { text -> now = now + (key to text); onTags(now.filterValues { it.isNotBlank() }) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(name) },
+        )
+        Small("Empty ones stay as in the original, or are left out as chosen above.")
+    }
+}
+
 /** Why what this edit exports cannot be a copy, or null if effects do not matter. */
 val Draft.effectsProblem: String?
     get() {
@@ -274,6 +294,7 @@ private fun CopyChoice(
             " Can only cut at certain keyframes.",
         problem = check?.problem ?: "This part has no place where the video can be cut cleanly.".takeIf { plan == null },
         ready = check != null,
+        isMain = true,
         button = when (moves.size) {
             0 -> if (converts) "Copy picture, convert sound" else "Export without re-encoding"
             1 -> "Move 1 cut and export"
@@ -282,6 +303,7 @@ private fun CopyChoice(
         onClick = { if (edit != null) onExport(edit, plan!!) },
     ) {
         if (plan == null) return@Choice
+        if (moves.isEmpty()) RayBadge("Lossless cut ready", ReelColors.AccentGreen)
         if (moves.isEmpty()) Text("All cuts are clean and stay where they are.", style = MaterialTheme.typography.bodyMedium)
         else {
             Text(
@@ -326,7 +348,7 @@ private fun MovedCutRow(move: MovedCut, segments: List<Segment>, timeline: Timel
             (if (segments.size > 1) "Segment ${move.segment + 1} " else "") +
                 (if (move.isEnd) "ends at ${formatTime(timeline.endUs(frame))}" else "starts at ${formatTime(timeline.startUs(frame))}") +
                 " (frame $frame): ${frames(abs(move.shift))} ${if (move.shift < 0) "earlier" else "later"}, ${formatTime(abs(us))}",
-            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary,
         )
         TextButton({ onGoTo(frame) }) { Text("Go to") }
     }
@@ -363,7 +385,15 @@ private fun OptionsSheet(
 @Composable
 fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismiss, sheetState = state, dragHandle = { if (!keyboardIsTight()) BottomSheetDefaults.DragHandle() }) {
+    ModalBottomSheet(
+        onDismiss, sheetState = state, shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp),
+        dragHandle = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                HorizontalDivider()
+                if (!keyboardIsTight()) BottomSheetDefaults.DragHandle(color = ReelColors.Stone)
+            }
+        },
+    ) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
@@ -389,7 +419,7 @@ fun TypingDialog(onDismiss: () -> Unit, content: @Composable (tight: Boolean) ->
         val tight = keyboardIsTight()
         Surface(
             Modifier.safeDrawingPadding().padding(horizontal = 24.dp).widthIn(max = if (tight) 560.dp else 360.dp),
-            RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.shapes.extraLarge, MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, ReelColors.Hairline),
         ) { content(tight) }
     }
 
@@ -399,7 +429,7 @@ fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, onChoose: (T) -> Un
 @Composable
 fun <T> Chips(all: List<T>, chosen: T, label: (T) -> String, isPossible: (T) -> Boolean, onChoose: (T) -> Unit) =
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        all.forEach { FilterChip(it == chosen, { onChoose(it) }, { Text(label(it)) }, enabled = isPossible(it)) }
+        all.forEach { RayChip(it == chosen, { onChoose(it) }, { Text(label(it)) }, enabled = isPossible(it)) }
     }
 
 @Composable
@@ -473,6 +503,7 @@ private fun ReencodeChoice(
     val export = { onExport(edit.copy(sound = wanted)) }
     Choice(
         title = title,
+        isMain = draft.effectsProblem != null,
         description = "$about Re-encodes the picture" +
             plan?.takeIf { it.problem == null }?.picture?.run { " to ${codecLabel(codec)}, $width×$height" }.orEmpty() +
             ", which takes longer and loses some quality.",
@@ -535,18 +566,19 @@ private fun colorText(draft: Draft, main: OpenVideo, output: OutputPicture?): St
 @Composable
 fun Choice(
     title: String, description: String, problem: String?, button: String, onClick: () -> Unit,
-    ready: Boolean = true, exports: Boolean = true, settings: @Composable () -> Unit = {}, details: @Composable () -> Unit,
+    ready: Boolean = true, isMain: Boolean = false, settings: @Composable () -> Unit = {}, details: @Composable () -> Unit,
 ) {
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
+    RayCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = MaterialTheme.typography.bodyMedium)
             // They may be what solves the problem.
             settings()
             if (problem == null) details()
             else Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            val colors = if (exports) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors()
-            Button(onClick, Modifier.fillMaxWidth(), enabled = ready && problem == null, colors = colors) { Text(button) }
+            // Only one of all the choices is the white one.
+            if (isMain) RayPrimaryButton(onClick, Modifier.fillMaxWidth(), ready && problem == null) { Text(button) }
+            else RayTertiaryButton(onClick, Modifier.fillMaxWidth(), ready && problem == null) { Text(button) }
         }
     }
 }

@@ -2,7 +2,6 @@
 package app.reelseam
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,5 +47,5 @@ fun TransitionSheet(draft: Draft, model: EditorViewModel, onDismiss: () -> Unit)
         Picker(seconds(now.lengthUs), LENGTHS.filter { it <= (longest ?: 0) }, ::seconds) { model.changeTransition(listOf(at), now.copy(lengthUs = it)) }
     }
     Small("This one makes the edit ${seconds(now.lengthUs)} shorter.")
-    OutlinedButton({ model.changeTransition(cuts, now) }, Modifier.fillMaxWidth()) { Text("Use on every cut") }
+    RayTertiaryButton({ model.changeTransition(cuts, now) }, Modifier.fillMaxWidth()) { Text("Use on every cut") }
 }

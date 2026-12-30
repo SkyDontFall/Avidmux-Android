@@ -3,6 +3,7 @@ package app.reelseam
 
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import app.reelseam.engine.Project
@@ -47,7 +48,8 @@ class VersionsTest : ScreenTest() {
         mark(0..9)
         press("Delete marked part")
         assertTrue(draft.timeline != then.timeline)
-        choose("Open")
+        screen.onNodeWithContentDescription("Open").performClick()
+        screen.waitForIdle()
         choose("Earlier versions of edits…")
         waitFor("listed") { screen.onAllNodesWithContentDescription("Open h264_bf.mp4", substring = true).fetchSemanticsNodes().isNotEmpty() }
         picture("versions")

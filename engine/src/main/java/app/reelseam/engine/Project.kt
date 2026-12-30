@@ -9,7 +9,7 @@ import org.json.JSONObject
 data class ProjectSource(val uri: String, val name: String, val size: Long, val frames: Int)
 
 /** Frames [first] to [last] of the project's source number [source]. */
-data class ProjectSegment(val source: Int, val first: Int, val last: Int, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL, val transition: Transition? = null)
+data class ProjectSegment(val source: Int, val first: Int, val last: Int, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL, val transition: Transition? = null, val split: Boolean = false)
 
 /** A layer that shows either a [video] or other [content]. */
 data class ProjectLayer(val video: ProjectSegment?, val content: LayerContent?, val startUs: Long, val style: LayerStyle) {
@@ -40,11 +40,12 @@ data class ProjectSubtitles(val track: Int, val file: SubtitleFile?, val video: 
 /**
  * What the user chose for exports. A null [container] or [name] leaves the choice to the main video. [leaveOut] are the
  * facts from the main video that new files do not repeat, and [chapters] says whether named markers become chapters.
- * Without a [video], re-encoding goes by what the app does for every video.
+ * Without a [video], re-encoding goes by what the app does for every video. [tags] are as in [Extras].
  */
 data class ExportChoices(
     val container: Container? = null, val sound: Sound = Sound.Original, val name: String? = null, val look: Look = Look(),
     val leaveOut: Set<Fact> = Extras.PRIVATE, val chapters: Boolean = true, val video: VideoSettings? = null,
+    val tags: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -94,7 +95,7 @@ data class Project(
     fun toDraft(videos: List<Footage>, files: List<AddedSound> = emptyList()): Draft {
         require(videos.size == sources.size && videos.indices.all { videos[it].index.count == sources[it].frames })
         require(files.size == sounds.size)
-        fun ProjectSegment.open() = Segment(videos[source], first..last, effects, motion, transition)
+        fun ProjectSegment.open() = Segment(videos[source], first..last, effects, motion, transition, split = split)
         val draft = Draft(Timeline.of(segments.map { it.open() }), Markers(markStart, markEnd), position, named = named,
             subtitles = subtitles?.map { s ->
                 SubtitleTrack(s.file?.let { SubtitlesFrom.Added(it, videos[s.video]) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
@@ -157,7 +158,7 @@ data class Project(
             val shown = segments.map { it.source }
             // One that only a layer shows comes last, as the first one is the main video.
             val videos = (listOf(main).filter { it in shown } + shown + draft.layers.videos.map { it.source }).distinct()
-            fun Segment.saved() = ProjectSegment(videos.indexOf(source), frames.first, frames.last, effects, motion, transition)
+            fun Segment.saved() = ProjectSegment(videos.indexOf(source), frames.first, frames.last, effects, motion, transition, split)
             return Project(
                 videos.map(describe),
                 segments.map { it.saved() },
@@ -236,11 +237,12 @@ data class Project(
             put("source", segment.source).put("first", segment.first).put("last", segment.last).put("effects", segment.effects.takeUnless { it.isNone }?.toJson())
             if (!segment.motion.isUsual) put("motion", segment.motion.toJson())
             put("transition", segment.transition?.toJson())
+            if (segment.split) put("split", true)
         }
 
         private fun JSONObject.readSegment() = ProjectSegment(
             getInt("source"), getInt("first"), getInt("last"), optJSONObject("effects")?.let(Effects::fromJson) ?: Effects.NONE,
-            optJSONObject("motion")?.readMotion() ?: Motion.USUAL, optJSONObject("transition")?.toTransition(),
+            optJSONObject("motion")?.readMotion() ?: Motion.USUAL, optJSONObject("transition")?.toTransition(), optBoolean("split"),
         )
 
         internal fun JSONObject.write(track: ProjectTrack) {
@@ -315,11 +317,12 @@ data class Project(
             optJSONArray("leaveOut")?.let { list -> Fact.entries.filterTo(mutableSetOf()) { f -> (0..<list.length()).any { list.getString(it) == f.id } } } ?: Extras.PRIVATE,
             optBoolean("chapters", true),
             optJSONObject("video")?.let(VideoSettings::fromJson),
+            optJSONObject("tags")?.let { all -> all.keys().asSequence().associateWith(all::getString) }.orEmpty(),
         )
 
         internal fun ExportChoices.toJson() = JSONObject().put("container", container?.extension).put("sound", sound.id).put("name", name)
             .put("look", look.takeUnless { it.isPlain }?.toJson()).put("leaveOut", JSONArray(leaveOut.sorted().map { it.id })).put("chapters", chapters)
-            .put("video", video?.toJson())
+            .put("video", video?.toJson()).put("tags", if (tags.isEmpty()) null else JSONObject(tags))
 
         private val Fact.id get() = name.lowercase()
 

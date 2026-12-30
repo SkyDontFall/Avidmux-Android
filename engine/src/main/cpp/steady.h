@@ -19,11 +19,18 @@ struct Steady {
     bool operator==(const Steady&) const = default;
 };
 
+/** The same as Steadying in Kotlin. */
+struct Steadying {
+    int shakiness = 5;
+    int smoothing = 15;  // frames before and after that make the smooth path of the camera, as vid.stab's default
+    bool zooms = true;
+};
+
 /**
  * Examines how the camera shakes in these frames, with vid.stab, and how each one has to move so that the camera moves smoothly. The
  * frames are made at most 640 pixels large for that, upright as players show them.
  */
-std::vector<Steady> examineShake(const Source& source, int first, int last, const Progress& progress);
+std::vector<Steady> examineShake(const Source& source, int first, int last, const Progress& progress, const Steadying& how = {});
 
 /** As a file holds them, one frame on each line: time x y angle zoom. */
 std::string steadyText(const std::vector<Steady>& steps);

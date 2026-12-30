@@ -26,8 +26,8 @@ class QueueScreenTest : ScreenTest() {
 
     private fun export() {
         closePlayProblem()
-        // A message about the queue can lie over the button. The controls scroll out from under it.
-        scrollControls(10_000f)
+        // On a wide screen, the button at the top scrolls with the controls.
+        scrollControls(-10_000f)
         choose("Export…")
         waitForSheet { screen.onAllNodesWithText("Lossless").fetchSemanticsNodes().isNotEmpty() }
         val button = "Export without re-encoding"
@@ -37,7 +37,7 @@ class QueueScreenTest : ScreenTest() {
     }
 
     private fun scrollControls(by: Float) {
-        screen.onNode(hasScrollAction() and hasAnyDescendant(hasText("Export…")))
+        screen.onNode(hasScrollAction() and hasAnyDescendant(hasText("Set start")))
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
         screen.waitForIdle()
     }

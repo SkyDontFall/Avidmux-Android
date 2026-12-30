@@ -8,6 +8,7 @@ import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.UnstableApi
 import app.reelseam.engine.Blend
 import app.reelseam.engine.KeyColor
+import app.reelseam.engine.KeyMatrix
 import app.reelseam.engine.Layer
 import app.reelseam.engine.PictureSize
 import kotlin.math.cos
@@ -102,9 +103,12 @@ class LayerProgram {
         GLES20.glUniform2f(at("uKeyEdge"), if (key == null) -1f else key.strength / 200f, (key?.softness ?: 0) / 200f)
         if (key == null) return
         val (r, g, b) = listOf(16, 8, 0).map { (key.color shr it and 0xFF) / 255f }
-        val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
-        val u = (b - y) / 1.8556f
-        val v = (r - y) / 1.5748f
+        // shortcut: without a chosen matrix, colors count as in BT.709 for all videos, use the matrix of the output if keys look different in old videos.
+        val (red, blue) = (key.matrix ?: KeyMatrix.Bt709).run { red.toFloat() to blue.toFloat() }
+        GLES20.glUniform3f(at("uWeights"), red, 1 - red - blue, blue)
+        val y = red * r + (1 - red - blue) * g + blue * b
+        val u = (b - y) / (2 * (1 - blue))
+        val v = (r - y) / (2 * (1 - red))
         GLES20.glUniform4f(at("uKey"), y, u, v, 1 - (hypot(u, v) / 0.4f).coerceAtMost(1f))
     }
 
@@ -125,7 +129,6 @@ class LayerProgram {
             }
         """
 
-        // shortcut: the key color counts as in BT.709 for all videos, use the matrix of the output if keys look different in old videos.
         private const val FRAGMENTS = """
             #extension GL_OES_EGL_image_external : require
             precision highp float;
@@ -135,6 +138,7 @@ class LayerProgram {
             uniform mat4 uStored, uColors;
             uniform mat3 uSeen;
             uniform vec4 uCrop, uKey, uMaskBox;
+            uniform vec3 uWeights;
             uniform vec2 uSize, uKeyEdge, uSurface;
             uniform float uOpacity, uSoft;
             uniform int uMask;
@@ -166,8 +170,8 @@ class LayerProgram {
                 if (max(abs(place.x), abs(place.y)) > 1.0001) color = vec3(0.0);
                 color = clamp((uColors * vec4(color, 1.0)).rgb, 0.0, 1.0);
                 if (uKeyEdge.x >= 0.0) {
-                    float y = dot(color, vec3(0.2126, 0.7152, 0.0722));
-                    float far = length(vec3((color.b - y) / 1.8556 - uKey.y, (color.r - y) / 1.5748 - uKey.z, (y - uKey.x) * uKey.w)) - uKeyEdge.x;
+                    float y = dot(color, uWeights);
+                    float far = length(vec3((color.b - y) / (2.0 - 2.0 * uWeights.z) - uKey.y, (color.r - y) / (2.0 - 2.0 * uWeights.x) - uKey.z, (y - uKey.x) * uKey.w)) - uKeyEdge.x;
                     cover *= uKeyEdge.y > 0.0 ? clamp(far / uKeyEdge.y, 0.0, 1.0) : step(0.0, far);
                 }
                 if (uMask >= 0) cover *= masked(vPlace * uSize);

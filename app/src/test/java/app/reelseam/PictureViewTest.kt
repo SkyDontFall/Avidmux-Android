@@ -126,11 +126,11 @@ class PictureViewTest : ScreenTest() {
     fun theHandleResizesThePictureAndRemembersIt() {
         openAndLook("size_1080x1920.mp4")
         val own = bounds().height
-        drag("Size of the picture", 0, 190)
+        drag("Size of the picture", 0, 260)
         val large = bounds().height
         assertTrue("$own to $large", large > own + 100.dp)
         assertEquals("one of the sizes", 0.7f, SettingsStore(screen.activity).settings.value.pictureHeight)
-        assertEquals(560f, large.value, 1f)
+        assertEquals(558f, large.value, 1f) // without the thin frame
         picture("large_picture")
         press("More") // the controls can still be scrolled to
         choose("Mark everything".also { screen.runOnUiThread { model.goTo(5); model.setStart() }; screen.waitForIdle() })
@@ -140,7 +140,7 @@ class PictureViewTest : ScreenTest() {
         assertEquals("each direction has its own size", large, bounds().height)
         assertTrue(wide.width > 100.dp)
         drag("Size of the picture", 0, -500)
-        assertEquals(200f, bounds().height.value, 1f)
+        assertEquals(198f, bounds().height.value, 1f)
         screen.onNodeWithContentDescription("Size of the picture").performSemanticsAction(SemanticsActions.SetProgress) { it(0.45f) }
         screen.waitForIdle()
         assertEquals("back to its own size", own, bounds().height)
@@ -153,7 +153,7 @@ class PictureViewTest : ScreenTest() {
         openAndLook()
         val own = bounds().width
         drag("Size of the picture", -140, 0)
-        assertEquals(320f, bounds().width.value, 1f)
+        assertEquals(318f, bounds().width.value, 1f) // without the thin frame
         drag("Size of the picture", 300, 0)
         assertEquals("the controls keep their room", own, bounds().width)
     }

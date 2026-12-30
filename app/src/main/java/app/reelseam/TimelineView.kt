@@ -3,7 +3,6 @@ package app.reelseam
 
 import app.reelseam.engine.Easing
 import app.reelseam.engine.Layer
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import android.view.HapticFeedbackConstants
@@ -389,10 +388,10 @@ private fun MovementBar(draft: Draft, layer: Layer, model: EditorViewModel) {
             style = MaterialTheme.typography.bodySmall,
         )
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ model.changePoints { it.withPoint(time) } }, enabled = here == null && inside && (times.isNotEmpty() || time > 0)) {
+            RayTertiaryButton({ model.changePoints { it.withPoint(time) } }, enabled = here == null && inside && (times.isNotEmpty() || time > 0)) {
                 Text("Add point")
             }
-            OutlinedButton({ model.changePoints { it.withoutPoint(here!!) } }, enabled = here != null) { Text("Remove point") }
+            RayTertiaryButton({ model.changePoints { it.withoutPoint(here!!) } }, enabled = here != null) { Text("Remove point") }
             if (here != null) Picker(layer.easingAt(here)!!.label, Easing.entries, { it.label }) { easing -> model.changePoints { it.eased(here, easing) } }
             TextButton({ model.editPoints(null) }) { Text("Done") }
         }
@@ -457,10 +456,10 @@ private fun DrawScope.drawTimeline(
 
     val visible = timeline.frameAt(view.startUs.toLong())..timeline.frameAt(view.endUs.toLong())
     val shownSegments = timeline.segmentAt(visible.first)..timeline.segmentAt(visible.last)
-    box(colors.surfaceVariant, 0, timeline.durationUs, top, tall)
+    box(ReelColors.Hairline, 0, timeline.durationUs, top, tall)
     val from = timeline.markerUs(draft.markers.start)
     val to = timeline.markerUs(draft.markers.end)
-    if (!draft.markers.isEmpty) box(colors.primaryContainer, from, to, middle, low)
+    if (!draft.markers.isEmpty) box(ReelColors.AccentBlue.copy(alpha = 0.15f), from, to, middle, low)
 
     if (withPictures) clipRect(0f, top, size.width, middle) {
         for (slot in slots(timeline, view.startUs, view.endUs, view.spanUs / width * PicturesTall.toPx()))
@@ -469,7 +468,7 @@ private fun DrawScope.drawTimeline(
         if (from > 0) box(shade, 0, from, top, middle - top)
         if (to < timeline.durationUs) box(shade, to, timeline.durationUs, top, middle - top)
     }
-    if (wave != null) drawWave(wave, colors.onSurface.copy(alpha = 0.45f), middle, low, ::x)
+    if (wave != null) drawWave(wave, ReelColors.Mute, middle, low, ::x)
     if (curve.isNotEmpty() || curving) {
         // +12 dB at the top, −40 dB at the bottom.
         fun y(db: Double) = middle + ((CurvePoint.HIGHEST_DB - db) / DB_SPAN * low).toFloat()
@@ -516,7 +515,7 @@ private fun DrawScope.drawTimeline(
 
     // Marks closer together than this would merge into a solid bar.
     if (visible.count() * 5.dp.toPx() < width) for (frame in visible)
-        mark(colors.outline.copy(alpha = 0.5f), timeline.startUs(frame), middle + low * 0.8f, low * 0.2f, 1.dp)
+        mark(ReelColors.Ash.copy(alpha = 0.5f), timeline.startUs(frame), middle + low * 0.8f, low * 0.2f, 1.dp)
     val keyframes = shownSegments.sumOf { i ->
         timeline.segments[i].run { source.index.keyframeCount.toDouble() * frames.count() / source.index.count }
     }
@@ -524,7 +523,7 @@ private fun DrawScope.drawTimeline(
     if (keyframes * visible.count() / shownFrames * 5.dp.toPx() < width) {
         for (i in shownSegments) for (key in timeline.segments[i].run { source.index.keyframesIn(frames) }) {
             val frame = timeline.frameOf(i, key)
-            if (frame in visible) mark(colors.outline, timeline.startUs(frame), middle + low * 0.6f, low * 0.4f, 1.dp)
+            if (frame in visible) mark(ReelColors.Ash, timeline.startUs(frame), middle + low * 0.6f, low * 0.4f, 1.dp)
         }
     }
 
@@ -534,9 +533,9 @@ private fun DrawScope.drawTimeline(
     }
     for (i in shownSegments) if (i > 0) mark(colors.background, timeline.startUsOf(i), top, tall, 3.dp)
     for ((us, side) in listOf(from to -1, to to 0)) {
-        mark(colors.primary, us, top, tall, 2.dp)
+        mark(ReelColors.AccentBlue, us, top, tall, 2.dp)
         val at = x(us)
-        if (at in left - 1..left + width + 1) drawGrip(Offset(at + side * Grip.width.toPx(), size.height - Grip.height.toPx()), colors)
+        if (at in left - 1..left + width + 1) drawGrip(Offset(at + side * Grip.width.toPx(), size.height - Grip.height.toPx()))
     }
 
     // Small flags for the named markers.
@@ -547,9 +546,10 @@ private fun DrawScope.drawTimeline(
     }
 
     val now = draft.positionUs
-    if (x(now) in left - 1..left + width + 1) drawRoundRect(
-        colors.onSurface, Offset(x(now) - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height), CornerRadius(2.dp.toPx()),
-    )
+    if (x(now) in left - 1..left + width + 1) {
+        drawRoundRect(ReelColors.Primary, Offset(x(now) - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height), CornerRadius(1.dp.toPx()))
+        drawRoundRect(ReelColors.Primary, Offset(x(now) - 5.dp.toPx(), 0f), Size(10.dp.toPx(), 5.dp.toPx()), CornerRadius(2.5.dp.toPx()))
+    }
 
     if (dragged != null) {
         val own = timeline.framesOf(dragged.segment)
@@ -592,11 +592,11 @@ private fun DrawScope.drawWave(wave: Wave, color: Color, top: Float, tall: Float
     drawPath(path, color)
 }
 
-private fun DrawScope.drawGrip(at: Offset, colors: ColorScheme) {
-    drawRoundRect(colors.primary, at, Grip.toSize(), CornerRadius(4.dp.toPx()))
+private fun DrawScope.drawGrip(at: Offset) {
+    drawRoundRect(ReelColors.AccentBlue, at, Grip.toSize(), CornerRadius(4.dp.toPx()))
     for (i in -1..1 step 2) {
         val x = at.x + Grip.width.toPx() / 2 + i * 2.dp.toPx()
-        drawLine(colors.onPrimary, Offset(x, at.y + 6.dp.toPx()), Offset(x, at.y + Grip.height.toPx() - 6.dp.toPx()), 1.5.dp.toPx())
+        drawLine(ReelColors.OnPrimary, Offset(x, at.y + 6.dp.toPx()), Offset(x, at.y + Grip.height.toPx() - 6.dp.toPx()), 1.5.dp.toPx())
     }
 }
 
@@ -627,10 +627,10 @@ private fun Overview(draft: Draft, zoom: TimelineZoom) {
         val y = (size.height - tall) / 2
         fun x(us: Double) = left + (us / durationUs * width).toFloat()
         val round = CornerRadius(tall / 2)
-        drawRoundRect(colors.surfaceVariant, Offset(left, y), Size(width, tall), round)
+        drawRoundRect(ReelColors.Hairline, Offset(left, y), Size(width, tall), round)
         val from = x(zoom.view.startUs)
         drawRoundRect(
-            colors.outline, Offset(from, y - 1.dp.toPx()),
+            ReelColors.Ash, Offset(from, y - 1.dp.toPx()),
             Size((x(zoom.view.endUs) - from).coerceAtLeast(6.dp.toPx()), tall + 2.dp.toPx()), round,
         )
         val now = x(draft.positionUs.toDouble())

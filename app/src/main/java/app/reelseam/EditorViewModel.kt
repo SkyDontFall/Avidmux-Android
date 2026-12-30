@@ -61,6 +61,7 @@ import app.reelseam.engine.SoundTrack
 import app.reelseam.engine.OutputPicture
 import app.reelseam.engine.withoutHdr
 import app.reelseam.engine.SourceFrame
+import app.reelseam.engine.Steadying
 import app.reelseam.engine.SubtitleFile
 import app.reelseam.engine.SubtitleTrack
 import app.reelseam.engine.SubtitlesFrom
@@ -73,6 +74,7 @@ import app.reelseam.engine.chapterMarkers
 import app.reelseam.engine.findBlack
 import app.reelseam.engine.findBorders
 import app.reelseam.engine.examineShake
+import app.reelseam.engine.speech
 import app.reelseam.engine.follow
 import app.reelseam.engine.findScenes
 import app.reelseam.engine.Scenes
@@ -471,6 +473,32 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (beats == null) say("No steady beat was found in this track.")
             else changeBeats { Beats(beats.times.map { (it * 1e6).roundToLong() }.filter { it >= 0 }.distinct().take(Beats.MOST)) }
         }
+    }
+
+    /** What was found last, and in what. Jumping again finds the next place at once. */
+    private var speech: Pair<Any, List<LongRange>>? = null
+
+    /** Goes to where someone next begins to speak in the track that is heard. */
+    fun goToSpeech() {
+        val s = state.value
+        val draft = s.draft ?: return
+        val track = s.heardTrack ?: return
+        val segments = draft.timeline.segments
+        val key = segments to track
+        fun jump(found: List<LongRange>) {
+            speech = key to found
+            // The first frame that begins with the speech or after it, so that the next jump goes on from there.
+            val next = found.map { draft.timeline.frameAt(it.first) }.firstOrNull { it > draft.frame }
+            if (next != null) goTo(next) else say(if (found.isEmpty()) "Nobody speaks in this track, as far as the app can tell." else "Nobody begins to speak after this frame.")
+        }
+        speech?.takeIf { it.first == key }?.let { return jump(it.second) }
+        val edit = Edit(s.mainOf(segments).source, segments, ExportMode.Reencode, tracks = listOf(track))
+        listen("Looking for speech…", { progress -> edit.speech(track, progress) }, ::jump)
+    }
+
+    /** Cuts the segment in two at the current frame. */
+    fun splitHere() {
+        edit { it.split() }
     }
 
     /** Moves an added file so that it sounds with the videos, such as the recording of a separate recorder. */
@@ -1261,7 +1289,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
      * Stabilizes these frames, as far as they come from the video [only] (G2): vid.stab examines each video's part first, with
      * progress, and the user can cancel. Until then, nothing changes.
      */
-    fun stabilize(frames: IntRange, only: Footage?) {
+    fun stabilize(frames: IntRange, only: Footage?, how: Steadying) {
         pause()
         val draft = state.value.draft ?: return
         if (searchJob?.isActive == true) return
@@ -1273,14 +1301,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val found = withContext(Dispatchers.Default) {
                     var done = 0
                     parts.mapValues { (source, segments) ->
-                        (source as VideoSource).examineShake(segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }) { part ->
+                        (source as VideoSource).examineShake(segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }, how) { part ->
                             _state.update { it.copy(searching = ((done + part) / parts.size).toFloat()) }
                             isActive
                         }.also { done++ }
                     }
                 }
                 changeEffects(frames, only) { s -> found[s.source]?.let { s.effects.copy(steady = it) } ?: s.effects }
-                _state.update { it.copy(message = "The picture is stabilized. It is a little larger, so that no edge shows.") }
+                _state.update { it.copy(message = "The picture is stabilized. " + if (how.zooms) "It is a little larger, so that no edge shows." else "Its edges are filled where it moved.") }
             } catch (e: EngineException) {
                 _state.update { it.copy(message = e.message) }
             } finally {
@@ -1588,7 +1616,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Looks for silent parts of the track that is heard, in the marked part, or in all if nothing is marked. */
-    fun findSilences(limitDb: Int, shortestUs: Long) {
+    fun findSilences(limitDb: Int, shortestUs: Long, keptUs: Long) {
         pause()
         val s = state.value
         val draft = s.draft ?: return
@@ -1601,7 +1629,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(track), startUs = draft.exportStartUs)
                 }
                 val times = withContext(Dispatchers.Default) {
-                    Exporter.silences(edit, track, limitDb, shortestUs) { value ->
+                    Exporter.silences(edit, track, limitDb, shortestUs, keptUs) { value ->
                         _state.update { it.copy(searching = value.toFloat()) }
                         isActive
                     }

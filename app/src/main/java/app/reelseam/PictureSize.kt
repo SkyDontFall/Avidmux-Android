@@ -38,6 +38,7 @@ class PictureSize(private val sizes: List<Float>, private val limits: ClosedFloa
     private var moving by mutableStateOf<Float?>(null)
 
     val share: Float get() = moving ?: if (chosen > 0) chosen.coerceIn(limits) else own
+    val isMoving: Boolean get() = moving != null
     /** Whether the controls decide, as nobody chose a size. */
     val isOwn: Boolean get() = moving == null && chosen <= 0
 
@@ -64,7 +65,7 @@ fun rememberPictureSize(chosen: Float, own: Float, sizes: List<Float>, limits: C
 /** The small bar between the picture and the controls. A finger can take it from a little further away. */
 @Composable
 fun SizeHandle(size: PictureSize, wide: Boolean, room: Dp) = Box(
-    Modifier.zIndex(1f).layout { handle, constraints ->
+    Modifier.zIndex(1f).background(ReelColors.Surface).layout { handle, constraints ->
         val thin = HandleRoom.roundToPx()
         val reach = 40.dp.roundToPx()
         val long = 120.dp.roundToPx()
@@ -83,5 +84,5 @@ fun SizeHandle(size: PictureSize, wide: Boolean, room: Dp) = Box(
     },
     Alignment.Center,
 ) {
-    Box(Modifier.size(if (wide) 4.dp else 40.dp, if (wide) 40.dp else 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
+    Box(Modifier.size(if (wide) 3.dp else 32.dp, if (wide) 32.dp else 3.dp).clip(CircleShape).background(if (size.isMoving) ReelColors.Primary else ReelColors.Stone))
 }

@@ -101,6 +101,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class EditorState(
@@ -909,19 +911,27 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Held while a project is written, as two at once could write into one file. */
+    private val saving = Mutex()
+
     /** Saves to [uri], or where the project was saved before. */
     fun saveProject(uri: Uri? = null) {
         val target = uri ?: state.value.projectFile?.uri ?: return
         val project = currentProject() ?: return
         val draft = state.value.draft
+        val origin = state.value.origin
         viewModelScope.launch {
             try {
-                val name = withContext(Dispatchers.IO) {
-                    store.write(project, target)
-                    keepVersion(project, onlyIfDue = false)
-                    loader.displayName(target)
+                val name = saving.withLock {
+                    withContext(Dispatchers.IO) {
+                        store.write(project, target)
+                        keepVersion(project, onlyIfDue = false)
+                        loader.displayName(target)
+                    }.also { name ->
+                        // Another edit may have been opened meanwhile, which has nothing to do with this file.
+                        _state.update { if (it.origin === origin) it.copy(projectFile = ProjectFile(target, name), saved = draft) else it }
+                    }
                 }
-                _state.update { it.copy(projectFile = ProjectFile(target, name), saved = draft) }
                 remember(Recent(target, name, isProject = true))
                 val temporary = state.value.run {
                     val uris = project.sources.map { it.uri } + project.sounds.map { it.uri }

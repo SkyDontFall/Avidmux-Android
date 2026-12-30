@@ -1267,10 +1267,10 @@ Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked
 
 | What | Budget | Measured |
 |---|---|---|
-| Start of the app: reading and recovering a queue of 100 jobs | at most 1 s | 13 ms on the desktop (`JobQueueTest`); the test phone not yet |
-| Looking at one video of a batch, a 10 minute 1080p clip | at most 2 s | not yet |
-| Collecting a project: copying | at least half of what the storage can do | not yet |
-| Memory of the app while the queue runs | as for one export (decision 69), as one job runs at a time | not yet |
+| Start of the app: reading and recovering a queue of 100 jobs | at most 1 s | 13 ms on the desktop (`JobQueueTest`). On the test phone the app started 0.23 s later with 100 jobs than with 3 (1.48 and 1.25 s) |
+| Looking at one video of a batch, a 10 minute 1080p clip | at most 2 s | about 1 s or less on the test phone: the preview was there when the file list closed |
+| Collecting a project: copying | at least half of what the storage can do | 1.15 GB in 1.3 s on the test phone; a plain copy took 1.05 s, and 1.75 s with `sync` |
+| Memory of the app while the queue runs | as for one export (decision 69), as one job runs at a time | on the test phone at most 851 MB during the first 4K export of a queue and 825 MB during the second |
 
 ### 82. The memory of the queue
 

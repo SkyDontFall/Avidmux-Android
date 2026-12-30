@@ -38,6 +38,7 @@ import app.reelseam.engine.Mask
 import app.reelseam.engine.MaskShape
 import app.reelseam.engine.Moving
 import app.reelseam.engine.Placing
+import app.reelseam.engine.Title
 import app.reelseam.engine.TitleEdge
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -51,6 +52,9 @@ private fun Layer.label() = when (val c = content) {
     is LayerContent.Animation -> "Animation ${c.file.label}"
     is LayerContent.Text -> "Text “${c.text.lineSequence().first()}”"
 }
+
+/** Null if a layer cannot have this text. */
+private fun layerText(typed: String) = typed.trim().takeIf { it.isNotEmpty() && it.length <= Title.MOST_CHARACTERS }
 
 private fun percent(share: Double) = "${(share * 100).roundToInt()}"
 
@@ -102,7 +106,7 @@ fun LayersPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClos
         if (chosen != null) LayerSettings(draft, chosen, model, onClose)
     }
     if (typing) TypingDialog({ typing = false }) { tight ->
-        TextEntry("Add text", "Text", "Add", tight, { typing = false }, { text: String -> typing = false; model.addTextLayer(text) }) { it.trim().ifEmpty { null } }
+        TextEntry("Add text", "Text", "Add", tight, { typing = false }, { text: String -> typing = false; model.addTextLayer(text) }, read = ::layerText)
     }
 }
 
@@ -207,11 +211,11 @@ private fun TextSettings(layer: Layer, content: LayerContent.Text, model: Editor
     var typing by rememberSaveable { mutableStateOf(false) }
     fun change(how: (LayerContent.Text) -> LayerContent.Text) = model.changeLayer(layer, layer.copy(content = how(content)))
     OutlinedButton({ typing = true }) { Text("Change text") }
-    Number("Text size", "", "${content.size}", 1.0..1000.0) { n -> change { it.copy(size = n.roundToInt()) } }
+    Number("Text size", "", "${content.size}", 10.0..500.0) { n -> change { it.copy(size = n.roundToInt()) } }
     Setting("Color") { Picker(TEXT_COLORS[content.color] ?: "Other", TEXT_COLORS.keys.toList(), TEXT_COLORS::getValue) { color -> change { it.copy(color = color) } } }
     Setting("Edge") { Picker(content.edge.label, TitleEdge.entries, { it.label }) { edge -> change { it.copy(edge = edge) } } }
     if (typing) TypingDialog({ typing = false }) { tight ->
-        TextEntry("Change text", "Text", "Change", tight, { typing = false }, { text: String -> typing = false; change { it.copy(text = text) } }, content.text) { it.trim().ifEmpty { null } }
+        TextEntry("Change text", "Text", "Change", tight, { typing = false }, { text: String -> typing = false; change { it.copy(text = text) } }, content.text, read = ::layerText)
     }
 }
 

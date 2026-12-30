@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No permissions: this app has no network access and sees nothing but what ReelSeam gives it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity
+            android:name=".InfoActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- ReelSeam declares the permission. See docs/add-ons.md for the rest. -->
+        <service
+            android:name=".CaptionsService"
+            android:exported="true"
+            android:permission="${mainApp}.permission.ADD_ON">
+            <intent-filter>
+                <action android:name="app.reelseam.addon.ADD_ON" />
+            </intent-filter>
+            <meta-data android:name="app.reelseam.addon.oldest" android:value="1" />
+            <meta-data android:name="app.reelseam.addon.newest" android:value="1" />
+            <meta-data android:name="app.reelseam.addon.capability" android:value="captions" />
+            <meta-data android:name="app.reelseam.addon.languages" android:value="@string/languages" />
+        </service>
+    </application>
+</manifest>

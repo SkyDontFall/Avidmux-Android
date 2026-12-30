@@ -42,6 +42,10 @@ desktop.ini
 engine/ffmpeg/out/
 engine/src/main/jniLibs/
 
+# Speech engine and models (captions/get.py)
+captions/out/
+captions/src/test/jniLibs/
+
 # Generated test clips (testclips/make.sh)
 testclips/out/
 

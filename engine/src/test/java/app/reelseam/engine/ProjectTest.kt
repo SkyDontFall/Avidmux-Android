@@ -249,7 +249,7 @@ class ProjectTest {
     @Test
     fun wrongFilesAreRefused() {
         assertTrue(failure("{}").startsWith("This is not"))
-        assertTrue(failure(changed { put("version", 6) }).contains("newer version"))
+        assertTrue(failure(changed { put("version", 7) }).contains("newer version"))
         val damaged = listOf(
             "", "[", project.toJson().dropLast(20), changed { remove("segments") }, changed { put("position", 16) },
             changed { put("position", -1) }, changed { getJSONObject("markers").put("end", 17) },
@@ -259,6 +259,8 @@ class ProjectTest {
             changed { getJSONArray("segments").getJSONObject(0).put("last", 30) },
             changed { getJSONArray("segments").getJSONObject(1).put("first", 30) },
             changed { put("segments", org.json.JSONArray()) },
+            changed { put("subtitles", org.json.JSONArray("""[{"language":"eng","name":"","default":true,"files":[]}]""")) },
+            changed { put("subtitles", org.json.JSONArray("""[{"language":"eng","name":"","default":true,"files":[{"video":0,"file":"a","text":"x"},{"video":9,"file":"a","text":"x"}]}]""")) },
         )
         for (text in damaged) assertEquals(text, "This project file is damaged.", failure(text))
     }

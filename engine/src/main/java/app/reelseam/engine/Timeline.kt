@@ -140,7 +140,7 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 
     // Edit steps
 
-    private fun with(segments: List<Segment>) = Timeline(joined(segments), overlaps)
+    internal fun with(segments: List<Segment>) = Timeline(joined(segments), overlaps)
 
     /** With other effects for these frames, as far as they come from the video [only]. Segments that are only partly meant are split. */
     fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Timeline = changed(frames, only) { it.copy(effects = change(it)) }

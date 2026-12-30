@@ -59,9 +59,12 @@ struct Layout;
 /** A subtitle track of the result. */
 struct Subtitles {
     int number = 0;  // counts the text subtitles of each video
-    /** Instead of those, a file that belongs to this video and follows its cuts. */
-    std::shared_ptr<const TextTrack> added;
-    std::shared_ptr<const Source> of;
+    /** Instead of those, files that each belong to a video and follow its cuts, or without one, have the times of the edit. */
+    struct Added {
+        std::shared_ptr<const TextTrack> text;
+        std::shared_ptr<const Source> of;
+    };
+    std::vector<Added> added;
     std::string language, name;
     bool isDefault = false;
 };

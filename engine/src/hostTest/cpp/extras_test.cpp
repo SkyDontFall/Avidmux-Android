@@ -180,8 +180,7 @@ static void checkSubtitles(const SourcePtr& s, bool copy) {
     }
     for (const char* file : {"cues.srt", "styled.ass"}) {
         Subtitles t;
-        t.added = TextTrack::read(readFile(file));
-        t.of = s;
+        t.added = {{TextTrack::read(readFile(file)), s}};
         tracks.emplace_back(file, t);
     }
     for (auto& [name, t] : tracks) t.language = "ger", t.name = "My " + name;
@@ -208,8 +207,8 @@ static void checkSubtitles(const SourcePtr& s, bool copy) {
             if (!TextTrack::isText(st)) continue;
             const auto& [name, wanted] = tracks[size_t(++n)];
             const std::string which = where + name + " ";
-            checkTexts(which, *r, *r->texts()[size_t(n)], parts, wanted.added ? nullptr : s->texts()[size_t(wanted.number)].get());
-            const bool ass = wanted.added ? name == "styled.ass" : s->texts()[size_t(wanted.number)]->params()->codec_id == AV_CODEC_ID_ASS;
+            checkTexts(which, *r, *r->texts()[size_t(n)], parts, !wanted.added.empty() ? nullptr : s->texts()[size_t(wanted.number)].get());
+            const bool ass = !wanted.added.empty() ? name == "styled.ass" : s->texts()[size_t(wanted.number)]->params()->codec_id == AV_CODEC_ID_ASS;
             const AVCodecID codec = c != Container::Mkv ? AV_CODEC_ID_MOV_TEXT : ass ? AV_CODEC_ID_ASS : AV_CODEC_ID_SUBRIP;
             if (st->codecpar->codec_id != codec) throw Error(which + "became " + avcodec_get_name(st->codecpar->codec_id));
             if (c == Container::Mkv && ass)

@@ -1,0 +1,115 @@
+{
+ "subtitles": [
+  {
+   "default": true,
+   "name": "",
+   "language": "deu",
+   "track": 1
+  },
+  {
+   "default": false,
+   "file": "a.srt",
+   "name": "Added",
+   "language": "eng",
+   "video": 1,
+   "text": "1\n00:00:00,000 --> 00:00:01,000\nHi\n"
+  }
+ ],
+ "named": [],
+ "sources": [
+  {
+   "size": 1000,
+   "frames": 100,
+   "name": "a",
+   "uri": "content://videos/a"
+  },
+  {
+   "size": 1000,
+   "frames": 30,
+   "name": "b",
+   "uri": "content://videos/b"
+  }
+ ],
+ "format": "reelseam-project",
+ "beats": {
+  "found": [
+   5,
+   500000
+  ],
+  "shiftUs": -20000,
+  "perMinute": 120.5
+ },
+ "version": 5,
+ "tracks": [
+  {
+   "default": false,
+   "shiftMs": 0,
+   "gainDb": 0,
+   "language": "und",
+   "mixed": true,
+   "track": 0
+  },
+  {
+   "default": false,
+   "ducking": {
+    "attackMs": 100,
+    "depthDb": 20,
+    "releaseMs": 1500
+   },
+   "shiftMs": 0,
+   "gainDb": 0,
+   "sound": 0,
+   "language": "und",
+   "mixed": true,
+   "track": 0
+  }
+ ],
+ "segments": [
+  {
+   "last": 59,
+   "source": 0,
+   "first": 0
+  },
+  {
+   "last": 29,
+   "source": 1,
+   "first": 0,
+   "transition": {
+    "kind": "zoom",
+    "lengthUs": 400000
+   }
+  }
+ ],
+ "sounds": [{
+  "size": 1,
+  "durationUs": 123456789,
+  "name": "music",
+  "uri": "content://sounds/music"
+ }],
+ "layers": [{
+  "hidden": false,
+  "locked": false,
+  "muted": true,
+  "items": [{
+   "style": {},
+   "startUs": 200000,
+   "video": {
+    "last": 9,
+    "source": 0,
+    "first": 0
+   }
+  }]
+ }],
+ "position": 0,
+ "markers": {
+  "start": 0,
+  "end": 80
+ },
+ "export": {
+  "container": "mkv",
+  "chapters": true,
+  "sound": "original",
+  "name": "x",
+  "leaveOut": ["place"]
+ }
+}

@@ -62,8 +62,10 @@ sealed interface SubtitlesFrom {
     /** Each part's own video. Those with fewer subtitle tracks have none there. */
     data class Videos(val track: Int) : SubtitlesFrom
 
-    /** A file that belongs to one video and follows its cuts. */
-    data class Added(val file: SubtitleFile, val video: Footage) : SubtitlesFrom
+    /** Files that each belong to a video and follow its cuts. The one under null has the times of the edit, as an added sound has. */
+    data class Added(val files: Map<Footage?, SubtitleFile>) : SubtitlesFrom {
+        constructor(file: SubtitleFile, video: Footage) : this(mapOf(video to file))
+    }
 }
 
 /** A subtitle track of the result. Viewers can turn it on and off; if it is [isDefault], it is on at first. */
@@ -71,8 +73,12 @@ data class SubtitleTrack(val from: SubtitlesFrom, val language: String = SoundTr
     /** What this track has in each of these videos that has some. */
     fun infoIn(videos: List<Footage>): Map<Footage, SubtitleInfo> = when (from) {
         is SubtitlesFrom.Videos -> videos.mapNotNull { v -> v.info.subtitles.getOrNull(from.track)?.text?.let { v to it } }.toMap()
-        is SubtitlesFrom.Added -> if (from.video in videos) mapOf(from.video to from.file.info) else emptyMap()
+        // Every edit has a first video, which stands for the edit itself.
+        is SubtitlesFrom.Added -> filesIn(from, videos).mapValues { it.value.info }
     }
+
+    private fun filesIn(from: SubtitlesFrom.Added, videos: List<Footage>): Map<Footage, SubtitleFile> =
+        videos.mapIndexedNotNull { i, v -> (from.files[v] ?: from.files[null].takeIf { i == 0 })?.let { v to it } }.toMap()
 
     companion object {
         /** Every subtitle track that these parts have, described as in the first video with one of that number. */

@@ -382,9 +382,12 @@ object Exporter {
             val starts = LongArray(chapters.size) { chapters[it].startUs * 1000 }
             val titles = Array(chapters.size) { chapters[it].name }
             val texts = if (container.storesSubtitles) (edit.extras.subtitles ?: SubtitleTrack.allOf(edit.segments)).kept(edit.segments, edit.extras.leaveOut) else emptyList()
-            val videos = LongArray(texts.size) { ((texts[it].from as? SubtitlesFrom.Added)?.video as VideoSource?)?.handle ?: 0 }
-            val numbers = texts.flatMap { listOf((it.from as? SubtitlesFrom.Videos)?.track ?: 0, if (it.isDefault) 1 else 0) }.toIntArray()
-            val words = texts.flatMap { listOf(it.language, it.name, (it.from as? SubtitlesFrom.Added)?.file?.text.orEmpty()) }.toTypedArray()
+            // One entry for each file. Those of one track follow each other and have its number.
+            val files = texts.flatMapIndexed { i, t -> (t.from as? SubtitlesFrom.Added)?.files?.map { Triple(i, it.key, it.value.text) } ?: listOf(Triple(i, null, "")) }
+                .filter { (_, video) -> video == null || edit.segments.any { it.source == video } }
+            val videos = LongArray(files.size) { (files[it].second as VideoSource?)?.handle ?: 0 }
+            val numbers = files.flatMap { (i) -> texts[i].let { listOf(i, (it.from as? SubtitlesFrom.Videos)?.track ?: -1, if (it.isDefault) 1 else 0) } }.toIntArray()
+            val words = files.flatMap { (i, _, text) -> listOf(texts[i].language, texts[i].name, text) }.toTypedArray()
             flat.run {
                 when (edit.mode) {
                     ExportMode.Copy -> Native.exportCopy(

@@ -34,8 +34,14 @@ data class ProjectTrack(val sound: Int?, val settings: SoundTrack, val tempo: In
     }
 }
 
-/** A subtitle track of the result: number [track] of the videos, or a [file] that belongs to the project's source number [video]. */
-data class ProjectSubtitles(val track: Int, val file: SubtitleFile?, val video: Int, val language: String, val name: String, val isDefault: Boolean)
+/**
+ * A subtitle track of the result: number [track] of the videos, or [files] that each belong to one of the project's sources, by its number, or
+ * with null to the edit itself.
+ */
+data class ProjectSubtitles(val track: Int, val files: Map<Int?, SubtitleFile>?, val language: String, val name: String, val isDefault: Boolean) {
+    /** Up to version 5, a track had one file of one video. */
+    val isSimple get() = files == null || files.keys.singleOrNull() != null
+}
 
 /**
  * What the user chose for exports. A null [container] or [name] leaves the choice to the main video. [leaveOut] are the
@@ -82,11 +88,14 @@ data class Project(
         require(markStart in 0..markEnd && markEnd <= frames && position in 0..<frames) { "bad markers or position" }
         require(named.fit(frames)) { "bad named markers" }
         for (t in tracks.orEmpty()) require(t.sound == null || t.sound in sounds.indices) { "no sound ${t.sound}" }
-        for (t in subtitles.orEmpty()) require(t.track >= 0 && (t.file == null || t.video in sources.indices)) { "bad subtitles" }
+        for (t in subtitles.orEmpty()) require(t.track >= 0 && (t.files == null || t.files.isNotEmpty() && t.files.keys.all { it == null || it in sources.indices })) { "bad subtitles" }
         require(canvas == null || PictureSize.isPossible(canvas.width, canvas.height)) { "bad size $canvas" }
     }
 
     private val layerVideos get() = layers.flatMap { t -> t.layers.mapNotNull { it.video } }
+
+    /** Whether it has something that only version 6 knows. */
+    private val captions get() = subtitles.orEmpty().any { !it.isSimple }
 
     /** Whether it has something that only version 5 knows. */
     private val mixes get() = layers.isNotEmpty() || beats != null || segments.any { it.transition != null } || tracks.orEmpty().any { it.settings.mixed || it.settings.ducking != null }
@@ -98,7 +107,7 @@ data class Project(
         fun ProjectSegment.open() = Segment(videos[source], first..last, effects, motion, transition, split = split)
         val draft = Draft(Timeline.of(segments.map { it.open() }), Markers(markStart, markEnd), position, named = named,
             subtitles = subtitles?.map { s ->
-                SubtitleTrack(s.file?.let { SubtitlesFrom.Added(it, videos[s.video]) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
+                SubtitleTrack(s.files?.let { f -> SubtitlesFrom.Added(f.mapKeys { (video) -> video?.let(videos::get) }) } ?: SubtitlesFrom.Videos(s.track), s.language, s.name, s.isDefault)
             }, canvas = canvas, rate = rate, sdr = sdr, beats = beats,
             layers = layers.map { t -> LayerTrack(t.layers.map { Layer(it.content ?: LayerContent.Video(it.video!!.open()), it.startUs, it.style) }, t.muted, t.hidden, t.locked) })
         val part = draft.exportSegments
@@ -114,7 +123,7 @@ data class Project(
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
         // Older versions of the app can open what they know.
-        .put("version", if (mixes) VERSION else if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else BEFORE_LAYERS)
+        .put("version", if (captions) VERSION else if (mixes) BEFORE_CAPTIONS else if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else BEFORE_LAYERS)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
         .put("segments", segments.toArray { write(it) })
         .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
@@ -128,7 +137,9 @@ data class Project(
         .put("tracks", tracks?.toArray { write(it) })
         .put("subtitles", subtitles?.toArray { s ->
             put("language", s.language).put("name", s.name).put("default", s.isDefault)
-            if (s.file == null) put("track", s.track) else put("video", s.video).put("file", s.file.name).put("text", s.file.text)
+            fun JSONObject.write(video: Int?, file: SubtitleFile) = put("video", video).put("file", file.name).put("text", file.text)
+            if (s.files == null) put("track", s.track) else if (s.isSimple) s.files.entries.single().let { write(it.key, it.value) }
+            else put("files", s.files.entries.toList().toArray { write(it.key, it.value) })
         })
         .put("layers", if (layers.isEmpty()) null else layers.toArray { t ->
             put("muted", t.muted).put("hidden", t.hidden).put("locked", t.locked).put("items", t.layers.toArray { l ->
@@ -142,7 +153,8 @@ data class Project(
     companion object {
         private const val FORMAT = "reelseam-project"
         private const val OLD_FORMAT = "avidmuxport-project" // the app's former name
-        private const val VERSION = 5
+        private const val VERSION = 6
+        private const val BEFORE_CAPTIONS = 5
         private const val BEFORE_LAYERS = 4
         private const val BEFORE_EFFECTS = 3
 
@@ -173,9 +185,10 @@ data class Project(
                 draft.named,
                 draft.subtitles?.mapNotNull { s ->
                     when (val from = s.from) {
-                        is SubtitlesFrom.Videos -> ProjectSubtitles(from.track, null, 0, s.language, s.name, s.isDefault)
+                        is SubtitlesFrom.Videos -> ProjectSubtitles(from.track, null, s.language, s.name, s.isDefault)
                         // Without its video, a file has nothing to follow.
-                        is SubtitlesFrom.Added -> videos.indexOf(from.video).takeIf { it >= 0 }?.let { ProjectSubtitles(0, from.file, it, s.language, s.name, s.isDefault) }
+                        is SubtitlesFrom.Added -> from.files.filterKeys { it == null || it in videos }.mapKeys { (video) -> video?.let(videos::indexOf) }
+                            .takeIf { it.isNotEmpty() }?.let { ProjectSubtitles(0, it, s.language, s.name, s.isDefault) }
                     }
                 },
                 draft.canvas,
@@ -210,8 +223,9 @@ data class Project(
                     json.optJSONArray("tracks")?.map { readTrack() },
                     json.optJSONArray("named")?.map { NamedMarker(getInt("frame"), getString("name")) }.orEmpty(),
                     json.optJSONArray("subtitles")?.map {
-                        val file = if (has("text")) SubtitleFile(getString("file"), getString("text")) else null
-                        ProjectSubtitles(optInt("track"), file, optInt("video"), getString("language"), getString("name"), getBoolean("default"))
+                        fun JSONObject.readFile() = (if (has("video")) getInt("video") else null) to SubtitleFile(getString("file"), getString("text"))
+                        val files = optJSONArray("files")?.map { readFile() }?.toMap() ?: if (has("text")) mapOf(readFile()) else null
+                        ProjectSubtitles(optInt("track"), files, getString("language"), getString("name"), getBoolean("default"))
                     },
                     json.optJSONObject("canvas")?.run { PictureSize(getInt("width"), getInt("height")) },
                     if (json.has("rate")) FrameRate.read(json.getString("rate")) ?: throw JSONException("unknown rate") else null,

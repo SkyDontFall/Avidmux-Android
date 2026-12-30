@@ -344,18 +344,21 @@ Extras extrasFrom(JNIEnv* env, jobjectArray tags, bool trackNames, jlongArray ch
 
     const auto texts = textsOf(env, subtitleTexts);
     std::vector<jlong> videos(texts.size() / 3);
-    std::vector<jint> ints(2 * videos.size());
+    std::vector<jint> ints(3 * videos.size());
     env->GetLongArrayRegion(subtitleVideos, 0, jsize(videos.size()), videos.data());
     env->GetIntArrayRegion(subtitleInts, 0, jsize(ints.size()), ints.data());
     if (env->ExceptionCheck()) throw JavaException{};
+    // For each: the track that it belongs to, which comes in one piece, its number in the videos or -1 for a file, and whether it is on at first.
     for (size_t i = 0; i < videos.size(); i++) {
-        Subtitles s;
-        s.number = ints[2 * i];
-        s.isDefault = ints[2 * i + 1];
-        s.language = texts[3 * i];
-        s.name = texts[3 * i + 1];
-        if (videos[i]) s.of = sourceAt(videos[i]), s.added = TextTrack::read(texts[3 * i + 2]);
-        e.subtitles.push_back(std::move(s));
+        if (i == 0 || ints[3 * i] != ints[3 * i - 3]) {
+            Subtitles s;
+            s.number = ints[3 * i + 1];
+            s.isDefault = ints[3 * i + 2];
+            s.language = texts[3 * i];
+            s.name = texts[3 * i + 1];
+            e.subtitles.push_back(std::move(s));
+        }
+        if (ints[3 * i + 1] < 0) e.subtitles.back().added.push_back({TextTrack::read(texts[3 * i + 2]), videos[i] ? sourceAt(videos[i]) : nullptr});
     }
     return e;
 }

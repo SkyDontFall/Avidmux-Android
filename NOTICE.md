@@ -28,6 +28,21 @@ in `app/src/main/assets/licenses`, under the information button.
 | Guava, used by Media3 | chosen by Media3 | Apache-2.0 | https://github.com/google/guava |
 | JSpecify annotations | chosen by AndroidX | Apache-2.0 | https://jspecify.dev |
 
+## The captions add-on
+
+ReelSeam Captions is an app of its own, also under GPL-3.0-or-later. `captions/get.py` gets these parts, which are not in this repository. The app shows
+their licenses, which are in `captions/src/main/assets/licenses`.
+
+| Software | Version | License | Where from |
+|---|---|---|---|
+| whisper.cpp with ggml | 1.9.6 | MIT | https://github.com/ggml-org/whisper.cpp |
+| Whisper base by OpenAI, converted for whisper.cpp, 5 bits | q5_1 | MIT | https://huggingface.co/ggerganov/whisper.cpp |
+| Silero VAD, converted for whisper.cpp | 6.2.0 | MIT | https://huggingface.co/ggml-org/whisper-vad |
+| LLVM libc++ | NDK r30 | Apache-2.0 with LLVM exception | https://llvm.org |
+| Kotlin standard library | see `gradle/libs.versions.toml` | Apache-2.0 | https://github.com/JetBrains/kotlin |
+
+## Notes
+
 FFmpeg contains work of the Independent JPEG Group. LAME's home page is https://lame.sourceforge.io. All these libraries except FFmpeg are used unchanged, but for one line in x265's CMake file, which `engine/ffmpeg/build.sh` changes.
 
 Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.

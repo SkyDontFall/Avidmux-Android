@@ -44,7 +44,7 @@ class InfoActivity : Activity() {
     private companion object {
         const val ABOUT = """
             This add-on lets ReelSeam write down what is said in a video. It has no functions of its own: open ReelSeam, then
-            "More", "Subtitles…", "Make captions…".
+            "More", "Subtitles…", "Make captions".
             
             Everything happens on this phone. This app has no network access, gets only sound, and keeps nothing.
             

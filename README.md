@@ -68,6 +68,7 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 
 ### Subtitles, Chapters & Utility Exports
 - **Subtitles & chapters:** SRT/ASS and embedded text subtitles that automatically follow your cuts, plus chapter generation from named markers.
+- **Captions from speech:** With the separate, free add-on **ReelSeam Captions**, the app writes down what is said, on your phone and without the internet. Correct the texts, export them as a subtitle track or an SRT file, or draw them into the picture. *(On the way to 0.8.0, not released yet.)*
 - **Quick exports:** Export PNG/JPEG frame sequences (up to 300 frames), animated GIFs and WebP clips, contact sheets (up to 200 frames), or import image sequences.
 - **Workflow polish:** Save and reopen projects, automatic crash recovery, Android Share / "Open with" integration, and background exports with live notification progress.
 

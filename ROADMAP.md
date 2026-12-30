@@ -119,7 +119,7 @@ Known limits (`README.md` has all of them):
 - The encoders in the app take much time and memory for 4K.
 - Dolby Vision and HDR10+ data is lost when re-encoding.
 - Android's own reader does not find everything in every file type. The app says so before the export.
-- Subtitles that are pictures, data tracks, attached files and further video tracks are named and left out. The app does not show subtitles over the picture.
+- Subtitles that are pictures, data tracks, attached files and further video tracks are named and left out. The app shows subtitles over the picture only if they are drawn into it.
 - AV1 and VP9 with the phone's encoder are offered only where the phone has a chip for them. No test phone has one.
 
 Four parts, built in this order. Each has its own "done when" and leaves a working app to try out, but **a part is not
@@ -563,7 +563,7 @@ Until Phase 5, one picture is shown at a time. In this phase, multiple visual la
 
 ---
 
-## Phase 8: captions add-on & unified add-on protocol (not started)
+## Phase 8: captions add-on & unified add-on protocol (built, not yet tested on a phone)
 
 Automatic on-device speech-to-text captions. Because speech models are large, this ships as a **separate, optional APK** so the main app stays lean. This phase depends only on Phase 5 and the Phase 4 signing key and may be built before Phases 6 and 7.
 

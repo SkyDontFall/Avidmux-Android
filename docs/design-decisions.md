@@ -1308,3 +1308,63 @@ Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked
 
 - **Decision:** a flat folder with the project file (`.reelseam`), the videos and sounds, the app's own files (LUTs, pictures of layers and effects) under their content names, and a subfolder for each series of pictures. The project is written last, so that a half collection does not open. Files are found by name and size; the project then checks frames and length, and asks for what does not fit.
 - The room is asked from the file system of the folder, where that can be done, and 50 MB are left free.
+
+## 9. Decisions of Phase 8
+
+The protocol itself is described in [add-ons.md](add-ons.md).
+
+### 89. whisper.cpp with Whisper base
+
+- **Decision:** whisper.cpp 1.9.6 with OpenAI's multilingual model "base" in 5 bits (60 MB), and Silero VAD 6.2 to find where someone speaks. All are under the MIT license.
+- **Measured** on the desktop, over 34 minutes of LibriSpeech test-clean with pauses of 0.2 to 4 s between the readers, in the final way of decision 90. Spelling ("adviser", "128th") counts as an error.
+
+| Model | Size | Word errors | Time compared to base |
+|---|---|---|---|
+| tiny | 32 MB | 11.9 %, against 10.7 % for base in the same, first way | about half |
+| **base** | 60 MB | **6.4 %** | 1 |
+| small | 190 MB | 6.6 %, against 6.7 % for base in the same way, without listening again | about 3 |
+
+- "small" is better with single words (138 wrong, not 209), but leaves out more. In languages other than English its advantage is larger, by OpenAI's own numbers; that was not measured here. To change the model, change it in `captions/get.py` and the heads for the times in `captions.cpp`.
+- **Rejected:** Parakeet v3 (670 MB and more, 25 languages), SenseVoice (a license of its own), Moonshine (free models are for English only).
+
+### 90. Word times come from what the model listens to, and what it leaves out is heard again
+
+- **Decision:** DTW over the attention of the model instead of its own time marks. DTW gives where the *next* word begins, so each word goes from the end of the one before it to its own; the voice detection then takes the pauses out.
+- **Measured:** the start of a word is typically 45 ms off (160 with its own marks), 90 % are within 145 ms (615), 99 % within 530 ms (1,440).
+- The model writes no time marks at all, as with them it leaves out whole sentences: 10.7 % word errors became 6.7 %. Where it still ends early, usually when another person begins, the voice detection notices more than a second of speech without words, and the rest gets a window of its own: 6.4 %.
+- Windows of up to 29 s are cut at a pause, so memory does not grow with the length of the video.
+
+### 91. A service behind a signature permission, with pipes
+
+- **Decision:** one bound service for each add-on, with sound and words through two pipes. Only ReelSeam declares the permission, and both sides compare certificates as well.
+- **Why pipes:** nothing is written to the storage, nothing has to be deleted after a crash, and the end of either process is seen at once by the other one. Shared memory would need its own way to say how far it is filled.
+- `cancel` names the job. Without that, a second job that was refused as "busy" ended the first one, which a test found.
+- What a job needs is JSON, so that later versions can add to it.
+
+### 92. Captions are subtitle tracks, with a text for each video
+
+- **Decision:** captions become SRT texts in the times of each source video. So they follow cuts, speeds and moves, and everything that knows subtitle tracks (exports, projects, undo, drawing) works with them. A subtitle track can have a text for each video now. What is said in an added sound has the times of the edit, as that sound does.
+- **Projects** are of version 6 only if they have such a track. All others are written as before, so 0.7.0 opens them.
+- **Drawn into the picture,** they are the burned-in subtitles of Phase 5, as a file for each segment. When the texts change, the drawn ones change in the same step.
+- **Known limit:** drawn captions of an added sound stay with their segment when parts before it are added or removed. Switch "Draw into the picture" off and on then.
+
+### 93. Making captions runs like an export
+
+- **Decision:** beside the queue, with the same progress, notification, service and "Cancel". It needs what an export needs (to go on in the background), but its result belongs to the open edit, so it would make no sense in a queue that outlives the app.
+- If the edit has changed meanwhile, the captions still fit, as their times are those of the videos. If another project was opened, they are thrown away.
+
+### 94. Budgets for captions
+
+| What | Budget | Measured on the desktop |
+|---|---|---|
+| Word errors, clear English speech | at most 10 % | 6.4 % |
+| Start of a word | typically within 100 ms, 90 % within 300 ms | 45 ms, 145 ms |
+| Memory of the add-on's process | at most 450 MB | 305 MB, for 13 minutes as for 4 |
+| Memory of ReelSeam for it | no more than for an export | not measured |
+| Time | shorter than the sound on the test phone | 0.04 of it with 4 threads; **not measured on a phone** |
+| Size of the add-on | at most 80 MB | 64 MB |
+
+### 95. The add-on has its own version
+
+- **Decision:** `app.reelseam.captions` begins at 1.0.0 and gets a new version only when it changes. Whether two versions fit together is the business of the protocol, not of these numbers.
+- The app is 34.8 MB (release, 0.7.0 with this phase). `tools/release.py` checks that it holds no part of the speech engine, that both have the same key, and that neither can use the internet.

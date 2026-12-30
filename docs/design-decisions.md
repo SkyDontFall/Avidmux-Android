@@ -1275,7 +1275,7 @@ Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked
 ### 82. The memory of the queue
 
 - **Decision:** one JSON file in the app's storage, written beside itself and renamed over the old one. It keeps the last 20 finished jobs. A job holds its whole project, so it opens its files itself, and runs after a restart as it did before.
-- A death during a job counts as a strike against it only if the app is to blame. Android says why a process ended (Android 11 and later): a stop by the user, by an update or by Android to make room is no strike. Where Android does not say, it is one only if neither the phone nor the app was started anew in between. After **two** strikes a job is not started again by itself, as one that crashes the app each time would do so for ever.
+- A death during a job counts as a strike against it only if the app is to blame. Android says why a process ended (Android 11 and later): a stop by the user or by an update is no strike. Being closed because memory is low is one: the export itself may use too much, and would then be started again for ever. Where Android does not say, it is one only if neither the phone nor the app was started anew in between. After **two** strikes a job is not started again by itself, as one that crashes the app each time would do so for ever.
 - **Why not AtomicFile:** its rename does not replace a file on Windows, where the tests run.
 
 ### 83. The queue waits for a hot or empty phone

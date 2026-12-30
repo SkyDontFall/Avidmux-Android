@@ -32,7 +32,7 @@ class ExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            exports.cancel()
+            exports.cancel(exports.busy.value)
             // Tapped too late, when there is nothing left to cancel.
             if (watching == null) stopSelf(startId) else watch(startId)
             return START_NOT_STICKY

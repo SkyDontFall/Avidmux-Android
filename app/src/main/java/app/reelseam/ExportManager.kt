@@ -456,9 +456,9 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (!appVisible) ExportService.tell(context, result, id)
     }
 
-    /** Stops what runs. A job of the queue is taken out of it. */
-    fun cancel() {
-        if (quickState is ExportState.Running) quick?.cancel() else remove(synchronized(this) { runningId })
+    /** Stops the export that was [shown] to the user, as two can run at once. A job of the queue is taken out of it. */
+    fun cancel(shown: ExportState?) {
+        if ((shown as? ExportState.Running)?.queued == true) remove(synchronized(this) { runningId }) else quick?.cancel()
     }
 
     /** Takes a job out of the queue, and stops it if it runs. Files that are finished stay. */

@@ -1806,7 +1806,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun compared(comparison: Comparison, frame: Int, detail: Boolean) =
         comparison.frame(frame, comparedStills, detail) { state.value.comparison === comparison }
 
-    fun cancelExport() = exports.cancel()
+    fun cancelExport() = exports.cancel(exportState.value)
     fun dismissExport() = exports.dismiss()
 
     fun dismissMessage() = _state.update { it.copy(message = null, done = null) }

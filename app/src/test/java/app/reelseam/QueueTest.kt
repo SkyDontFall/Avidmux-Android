@@ -15,6 +15,7 @@ import app.reelseam.engine.whole
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -235,6 +236,38 @@ class QueueTest {
         waitFor("done") { second.queue.jobs.value.single().state == JobState.Done }
         assertEquals(listOf("a.mp4"), files(pending = 0))
     }
+
+    /** One export of the queue and one apart from it run at once. The app shows the second one, the notification the first. */
+    private fun cancelOneOfTwo(shown: (ExportManager) -> ExportState?, left: String) {
+        val exports = app.exports
+        val waiting = AtomicInteger()
+        val gate = object : CountDownLatch(1) {
+            override fun await() {
+                waiting.incrementAndGet()
+                super.await()
+            }
+        }
+        host.media.gate = gate
+        exports.enqueue(job("queued"))
+        waitFor("the queue runs") { waiting.get() == 1 }
+        val sheet = app.contentResolver.openFileDescriptor(host.clip("h264_bf.mp4"), "r")!!.use { VideoSource.open(it) }
+        sheet.use { source ->
+            val timeline = Timeline.of(listOf(source.whole()))
+            exports.start(ExportJob.Pictures(List(2) { timeline.sourceFrame(it) }, 0, "quick"))
+            waitFor("both run") { waiting.get() == 2 }
+            exports.cancel(shown(exports))
+            gate.countDown()
+            waitFor("over") { !exports.isRunning }
+        }
+        assertEquals(listOf(left), files(pending = 0).map { it.substringBefore('_').substringBefore('.') }.distinct())
+        assertTrue(files(pending = 1).isEmpty())
+    }
+
+    @Test
+    fun cancelInTheNotificationStopsTheExportOfTheQueue() = cancelOneOfTwo({ it.busy.value }, left = "quick")
+
+    @Test
+    fun cancelInTheAppStopsTheExportThatItShows() = cancelOneOfTwo({ it.state.value }, left = "queued")
 
     @Test
     fun aRemovedJobLeavesNothing() {

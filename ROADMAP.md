@@ -345,7 +345,7 @@ repeated, because decoders do not see them.
 **Last steps:** the [design check](docs/archive/design-check.md), then the [phase check](docs/archive/phase-check.md), then the
 [release on GitHub](#last-step-of-every-phase-the-release-on-github).
 
-## Phase 5: video filters (not started)
+## Phase 5: video filters (done, 28 December 2026)
 
 "First", "then" and "last" below are parts, with the same rules as in Phase 4. The brief gives each a "done when".
 
@@ -442,7 +442,7 @@ Any picture filter forces a video re-encode. The app must say so.
 
 ## Later phases (not started)
 
-Phases 6 to 9 are plans in short form. The user decides the details when a phase begins, and its `BUILD_PROMPT.md` records them.
+Phases 8 and 9 are plans in short form. The user decides the details when a phase begins, and its `BUILD_PROMPT.md` records them.
 The order can change too. The longer plan is in [an old version of this file](https://github.com/SkyDontFall/ReelSeam/blob/f4f404d13a990c386893468129b1972bbd89c74b/ROADMAP.md#phase-6-layers-not-started).
 
 ## Autonomous Implementation Mandate (Phase 6 and beyond)
@@ -465,7 +465,7 @@ Starting from Phase 6, the implementing agent has **full architectural, technica
 
 ---
 
-## Phase 6: layers, compositing and motion (not started)
+## Phase 6: layers, compositing and motion (done, 29 December 2026)
 
 Until Phase 5, one picture is shown at a time. In this phase, multiple visual layers and audio tracks are combined simultaneously. Requires the Phase 5 effects pipeline. Parts A, B, and C follow the incremental build rules of Phase 4 (each leaves a working app, with one combined design check, phase check, and GitHub release at the end of the phase unless split earlier by the user).
 
@@ -507,7 +507,7 @@ Until Phase 5, one picture is shown at a time. In this phase, multiple visual la
 
 ---
 
-## Phase 7: batch work and larger projects (not started)
+## Phase 7: batch work and larger projects (done, 30 December 2026)
 
 "Larger projects" has no dependency on the job queue; the agent may implement Parts A, B, and C in whichever order is cleanest.
 

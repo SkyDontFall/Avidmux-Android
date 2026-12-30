@@ -99,6 +99,7 @@ fun Draft.watermarked(file: EffectFile, main: Footage): Draft? {
 fun BrandingSheet(model: EditorViewModel, onDismiss: () -> Unit) {
     val files by model.brand.files.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf(Branding.Intro) }
+    var removing by rememberSaveable { mutableStateOf<Branding?>(null) }
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri: Uri? -> if (uri != null) model.setBrand(choosing, uri) }
     Sheet("Intro, outro and watermark", onDismiss) {
         Text("The app keeps its own copy of each. Add them from “Add video”, or in a batch.", style = MaterialTheme.typography.bodySmall)
@@ -109,10 +110,19 @@ fun BrandingSheet(model: EditorViewModel, onDismiss: () -> Unit) {
                 TextButton({ choosing = kind; picker.launch(arrayOf(kind.types)) }, Modifier.semantics { contentDescription = "Choose ${kind.label}" }) {
                     Text("Choose")
                 }
-                if (kind in files) TextButton({ model.brand.remove(kind) }, Modifier.semantics { contentDescription = "Remove ${kind.label}" }) {
+                if (kind in files) TextButton({ removing = kind }, Modifier.semantics { contentDescription = "Remove ${kind.label}" }) {
                     Text("Remove")
                 }
             }
         }
+    }
+    removing?.let { kind ->
+        Question(
+            "Remove ${kind.label}?",
+            // Edits keep a watermark in a file of their own.
+            if (kind == Branding.Watermark) "The app deletes its copy. Projects and exports that have it already keep it."
+            else "The app deletes its copy, and every older one. Saved projects and waiting exports that use one can then no longer open it.",
+            "Remove", { removing = null; model.brand.remove(kind) }, { removing = null },
+        )
     }
 }

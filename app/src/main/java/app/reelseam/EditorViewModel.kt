@@ -1725,10 +1725,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val addresses = job.parsed.run { sources.map { it.uri } + sounds.map { it.uri } }
         val temporary = state.value.run { (videos.values + sounds.values).filter { it.temporary && it.uri.toString() in addresses }.map { it.name }.distinct() }
+        // Only an export that waits needs the warning: it stays over the buttons until it is closed.
+        if (!wasBusy) return
         if (temporary.isNotEmpty()) say(
             "Android lets this app read ${temporary.joinToString()} only for now, because another app shared it. " +
                 "If the app is closed before the export is done, you have to choose the file again.",
-        ) else if (wasBusy) _state.update { it.copy(done = "Added to the queue.") }
+        ) else _state.update { it.copy(done = "Added to the queue.") }
     }
 
     fun tryInSoftware(id: Long) = exports.tryInSoftware(id)

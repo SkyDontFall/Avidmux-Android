@@ -141,8 +141,7 @@ class Batch(private val app: App) {
 
     /** Queues all that are not left out. */
     fun add() {
-        val jobs = _state.value.items.orEmpty().mapNotNull { it.job }
-        jobs.forEach { app.exports.enqueue(it) }
+        app.exports.enqueue(_state.value.items.orEmpty().mapNotNull { it.job })
         clear()
     }
 

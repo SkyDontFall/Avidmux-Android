@@ -161,9 +161,12 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
     }
 
     /** Puts [job] at the end and returns it with its number. */
+    fun add(job: QueuedJob): QueuedJob = add(listOf(job)).single()
+
+    /** All of [new] or, if the file cannot be written, none. */
     @Synchronized
-    fun add(job: QueuedJob): QueuedJob {
-        val added = job.copy(id = ++lastId)
+    fun add(new: List<QueuedJob>): List<QueuedJob> {
+        val added = new.map { it.copy(id = ++lastId) }
         // Only so many finished jobs stay to be looked at.
         val old = jobs.value.filter { it.state == JobState.Done }.dropLast(MOST_DONE).map { it.id }.toSet()
         write(jobs.value.filter { it.id !in old } + added)

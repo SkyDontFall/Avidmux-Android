@@ -1098,7 +1098,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             showQueue(true)
         } catch (e: IOException) {
             log.error("Adding a batch", e)
-            say("The exports could not all be added, as the list of exports could not be written. Is the storage full?")
+            say("The exports could not be added, as the list of exports could not be written. Is the storage full?")
         }
     }
 

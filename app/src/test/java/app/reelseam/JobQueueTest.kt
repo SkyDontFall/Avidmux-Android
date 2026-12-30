@@ -4,8 +4,10 @@ package app.reelseam
 import android.app.ApplicationExitInfo
 import app.reelseam.engine.ExportMode
 import java.io.File
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +63,18 @@ class JobQueueTest {
         assertEquals(listOf("a.mp4", "b.mp4"), queue().jobs.value.map { it.title })
         assertEquals(first, queue()[first.id])
         assertTrue(queue().add(job()).id > first.id)
+    }
+
+    @Test
+    fun severalJobsAreAddedTogetherOrNotAtAll() {
+        val queue = queue()
+        val blocked = File(file.path + ".new").apply { mkdir() }
+        assertThrows(IOException::class.java) { queue.add(listOf(job("a.mp4"), job("b.mp4"))) }
+        assertTrue(queue.jobs.value.isEmpty())
+        blocked.delete()
+        val ids = queue.add(listOf(job("a.mp4"), job("b.mp4"))).map { it.id }
+        assertEquals(2, ids.toSet().size)
+        assertEquals(listOf("a.mp4", "b.mp4"), queue().jobs.value.map { it.title })
     }
 
     @Test

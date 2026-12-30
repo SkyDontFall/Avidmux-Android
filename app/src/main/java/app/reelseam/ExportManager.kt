@@ -265,10 +265,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     /** Puts an export at the end of the queue and starts it if nothing is before it. */
-    fun enqueue(job: QueuedJob): QueuedJob {
+    fun enqueue(job: QueuedJob): QueuedJob = enqueue(listOf(job)).single()
+
+    /** All of [jobs] or, if the queue cannot be written, none. */
+    fun enqueue(jobs: List<QueuedJob>): List<QueuedJob> {
         halted = false
-        val added = queue.add(job)
-        log.add("Queued: job ${added.id}")
+        val added = queue.add(jobs)
+        log.add("Queued: jobs ${added.map { it.id }}")
         if (quickState !is ExportState.Running) setQuick(ExportState.Idle)
         pump()
         return added

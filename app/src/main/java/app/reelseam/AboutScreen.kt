@@ -42,7 +42,7 @@ import app.reelseam.engine.Engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val APP_SOURCE = "https://github.com/SkyDontFall/ReelSeam"
+const val APP_SOURCE = "https://github.com/SkyDontFall/ReelSeam"
 
 /** [texts] are files in assets/licenses. */
 private class Component(val name: String, val about: String, val source: String, vararg val texts: String)

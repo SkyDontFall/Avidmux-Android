@@ -14,7 +14,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso
 import app.reelseam.engine.Fact
+import app.reelseam.engine.Footage
+import app.reelseam.engine.SubtitleFile
 import app.reelseam.engine.SubtitleTrack
+import app.reelseam.engine.SubtitlesFrom
 import app.reelseam.engine.VideoSource
 import app.reelseam.engine.subtitles
 import java.io.File
@@ -166,6 +169,22 @@ class SubtitleTest : ScreenTest() {
     }
 
     @Test
+    fun oneTrackHasATextForEachVideo() {
+        open("h264_bf.mp4", "insert.mp4")
+        val (first, second) = draft.timeline.segments.map { it.source }
+        fun file(text: String, at: Int) = SubtitleFile("Captions.srt", "1\n00:00:0$at,200 --> 00:00:0$at,700\n$text\n\n")
+        fun export(files: Map<Footage?, SubtitleFile>): List<Any> {
+            model.changeSubtitles { listOf(SubtitleTrack(SubtitlesFrom.Added(files), "eng", "", true)) }
+            openExport("MKV")
+            return export().single()
+        }
+        assertEquals(listOf("eng", "", true, 2, "In one"), export(mapOf(first to file("In one", 1), second to file("In two", 0))))
+        // The start of the marked part is the start of the new file, also for texts that belong to no video.
+        mark(draft.timeline.frameAt(1_000_000)..draft.timeline.lastFrame)
+        assertEquals(listOf("eng", "", true, 1, "In all"), export(mapOf(null to file("In all", 1))))
+    }
+
+    @Test
     fun oldFilesAskWhichLettersAreRight() {
         open("h264_bf.mp4")
         openSubtitles()
@@ -240,7 +259,7 @@ class SubtitleTest : ScreenTest() {
         open("h264_bf.mp4")
         add("film.srt", "1\n00:00:00,500 --> 00:00:01,000\nHello\n")
         assertTrue(state.hasUnsavedEdits)
-        val track = draft.subtitleTracks.single().run { listOf(language, name, isDefault, from.toString().substringBefore("video=")) }
+        val track = draft.subtitleTracks.single().run { listOf(language, name, isDefault, (from as SubtitlesFrom.Added).files.values.map { it.name to it.text }) }
         model.saveProject(host.document("subtitles.reelseam"))
         waitFor("saved") { state.done != null }
         File(host.documents, "film.srt").delete()
@@ -248,7 +267,7 @@ class SubtitleTest : ScreenTest() {
         model.open(listOf(host.document("subtitles.reelseam")))
         waitFor("opened") { state.opening == null && draft.subtitles != null }
         val back = draft.subtitleTracks.single()
-        assertEquals(track, back.run { listOf(language, name, isDefault, from.toString().substringBefore("video=")) })
+        assertEquals(track, back.run { listOf(language, name, isDefault, (from as SubtitlesFrom.Added).files.values.map { it.name to it.text }) })
         assertEquals("Hello", back.infoIn(draft.timeline.segments.map { it.source }).values.single().begin)
     }
 }

@@ -111,7 +111,7 @@ class ExportService : Service() {
         )
         val waiting = running?.waiting?.takeIf { it > 0 }?.let { ", $it more waiting" }.orEmpty()
         return base(this)
-            .setContentTitle("Exporting ${running?.title.orEmpty()}")
+            .setContentTitle("${running?.doing ?: "Exporting"} ${running?.title.orEmpty()}")
             .setContentText("${running?.tryText.orEmpty()}$percent%$waiting")
             .setProgress(100, percent, false)
             .setOngoing(true)
@@ -141,7 +141,7 @@ class ExportService : Service() {
         fun tell(context: Context, state: ExportState, id: Long) {
             val text = when (state) {
                 is ExportState.Saved -> "Saved to ${state.place}"
-                is ExportState.Failed -> if (state.waits) state.message else "Export failed. ${state.message}"
+                is ExportState.Failed -> state.text
                 else -> return
             }
             context.getSystemService(NotificationManager::class.java).notify(

@@ -66,6 +66,12 @@ import app.reelseam.engine.SubtitleFile
 import app.reelseam.engine.SubtitleTrack
 import app.reelseam.engine.SubtitlesFrom
 import app.reelseam.engine.Timeline
+import app.reelseam.engine.captionsFor
+import app.reelseam.engine.drawing
+import app.reelseam.engine.draws
+import app.reelseam.engine.lengthUs
+import app.reelseam.engine.srt
+import app.reelseam.engine.toSrt
 import app.reelseam.engine.VideoSource
 import app.reelseam.engine.withEffectsOf
 import app.reelseam.engine.ZoomPart
@@ -84,6 +90,7 @@ import app.reelseam.engine.whole
 import app.reelseam.engine.withAdded
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.io.InputStream
 import java.util.concurrent.CancellationException
 import kotlin.math.roundToInt
@@ -760,6 +767,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun say(message: String) = _state.update { it.copy(message = message) }
 
+    fun cannotBrowse() = say("No app on this phone can open web pages.")
+
     fun cannotView(saved: ExportState.Saved) = say("No app on this phone can open ${saved.place}.")
 
     /** Runs [work] with the progress bar shown, after any earlier opening has stopped. */
@@ -1434,6 +1443,83 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val file = SubtitleFile(unread.name, SubtitleFile.decode(unread.bytes, coding))
             withContext(Dispatchers.IO) { file.info }
             add(file, unread.video)
+        }
+    }
+
+    // Captions
+
+    /** Lets the add-on write down what is said in this [track] of the whole edit. Without [language], it finds that out. */
+    fun makeCaptions(addOn: FoundAddOn.Ready, track: SoundTrack, language: String?) {
+        pause()
+        val s = state.value
+        val draft = s.draft ?: return
+        if (exportState.value.let { it is ExportState.Running && !it.queued }) return say("Wait until the export is done, or stop it.")
+        val segments = draft.timeline.segments
+        val edit = Edit(s.mainOf(segments).source, segments, ExportMode.Reencode, tracks = listOf(track))
+        viewModelScope.launch {
+            val (found, words) = exports.alongside("Making", "captions") { progress -> edit.words(getApplication(), addOn, track, language, progress) } ?: return@launch
+            // Another project may be open by now. The times are those of the edit as it was heard.
+            if (state.value.origin !== s.origin) return@launch
+            val captions = draft.captionsFor(words, track)
+            if (captions.isEmpty()) return@launch say("The add-on heard nobody speak in this track.")
+            edit { now ->
+                val names = now.subtitleTracks.mapNotNull { (it.from as? SubtitlesFrom.Added)?.files?.values?.first()?.name }
+                val name = generateSequence(1) { it + 1 }.map { if (it == 1) "Captions.srt" else "Captions $it.srt" }.first { it !in names }
+                val code = (found ?: language)?.let { runCatching { Locale.forLanguageTag(it).isO3Language }.getOrNull() }.orEmpty().ifEmpty { SoundTrack.UNKNOWN_LANGUAGE }
+                val new = SubtitleTrack(SubtitlesFrom.Added(captions.mapValues { SubtitleFile(name, it.value.toSrt()) }), code, isDefault = now.subtitleTracks.none { it.isDefault })
+                now.copy(subtitles = now.subtitleTracks + new)
+            }
+            log.add("Captions: ${words.size} words, ${captions.values.sumOf { it.size }} texts")
+            _state.update { it.copy(done = "The captions are ready. Look for wrong words: “More”, “Subtitles…”.") }
+        }
+    }
+
+    /** Changes the texts of subtitle track [number], also where they are drawn into the picture. */
+    fun changeCaptions(number: Int, change: (Timeline, SubtitlesFrom.Added) -> SubtitlesFrom.Added) =
+        withTexts(number) { timeline, from ->
+            val new = change(timeline, from)
+            (if (timeline.draws(from)) timeline.drawing(new, true) else timeline) to new
+        }
+
+    fun drawCaptions(number: Int, on: Boolean) = withTexts(number) { timeline, from -> timeline.drawing(from, on) to from }
+
+    private fun withTexts(number: Int, change: (Timeline, SubtitlesFrom.Added) -> Pair<Timeline, SubtitlesFrom.Added>) {
+        val draft = state.value.draft ?: return
+        val track = draft.subtitleTracks.getOrNull(number) ?: return
+        val from = track.from as? SubtitlesFrom.Added ?: return
+        viewModelScope.launch {
+            try {
+                val (timeline, new) = withContext(Dispatchers.IO) { change(draft.timeline, from) }
+                // Unless something else has changed meanwhile, which only a very fast finger could do.
+                edit { now ->
+                    if (now.timeline != draft.timeline || now.subtitleTracks != draft.subtitleTracks) null
+                    else now.copy(timeline = timeline, subtitles = now.subtitleTracks.mapIndexed { i, t -> if (i == number) track.copy(from = new) else t })
+                }
+            } catch (e: IOException) {
+                log.error("Keeping captions", e)
+                say("The captions could not be written. Is the storage full?")
+            }
+        }
+    }
+
+    /** Writes the texts of this track in the marked part as an SRT file. */
+    fun saveCaptions(number: Int, uri: Uri) {
+        val draft = state.value.draft ?: return
+        val from = draft.subtitleTracks.getOrNull(number)?.from as? SubtitlesFrom.Added ?: return
+        viewModelScope.launch {
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    val start = draft.exportStartUs
+                    val srt = draft.timeline.srt(from, start, start + draft.exportSegments.lengthUs).orEmpty()
+                    getApplication<App>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(srt.toByteArray()) }
+                    loader.displayName(uri)
+                }
+                _state.update { it.copy(done = "Saved as $name.") }
+            } catch (e: Exception) {
+                if (e !is IOException && e !is SecurityException && e !is NullPointerException) throw e
+                log.error("Saving captions", e)
+                say("The file could not be written.")
+            }
         }
     }
 

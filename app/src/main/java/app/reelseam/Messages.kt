@@ -95,7 +95,7 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
         ExportState.Idle -> {}
         is ExportState.Failed -> {
             val again = state.software
-            val text = if (state.waits) state.message else "Export failed. ${state.message}"
+            val text = state.text
             if (again == null) Notice(text, model::dismissExport)
             else Message(text, MaterialTheme.colorScheme.errorContainer, many = true) {
                 val color = MaterialTheme.colorScheme.onErrorContainer
@@ -111,7 +111,7 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
                     val waiting = if (state.waiting > 0) ", ${state.waiting} more waiting" else ""
-                    Text("Exporting ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%$waiting", style = MaterialTheme.typography.bodyMedium)
+                    Text("${state.doing} ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%$waiting", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
                 }
                 if (state.queued) TextButton({ model.showQueue(true) }) { Text("List") }

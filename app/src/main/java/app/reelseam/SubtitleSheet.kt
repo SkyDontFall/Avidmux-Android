@@ -35,7 +35,9 @@ import app.reelseam.engine.SubtitleFile
 import app.reelseam.engine.SubtitleInfo
 import app.reelseam.engine.SubtitleTrack
 import app.reelseam.engine.SubtitlesFrom
+import app.reelseam.engine.draws
 import app.reelseam.engine.kept
+import app.reelseam.engine.shown
 import app.reelseam.engine.storesStyles
 import app.reelseam.engine.storesSubtitles
 
@@ -47,10 +49,10 @@ fun SubtitleSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDi
     val tracks = draft.subtitleTracks
     val own = SubtitleTrack.allOf(segments)
     Sheet("Subtitles", onDismiss) {
-        Small("Viewers can turn these tracks on and off. They follow all cuts. MP4, MOV and MKV files can hold them. This app does not show them over the picture.")
+        Small("Viewers can turn these tracks on and off. They follow all cuts. MP4, MOV and MKV files can hold them. This app shows them over the picture only if they are drawn into it.")
         state.message?.let { Notice(it, model::dismissMessage) }
         if (tracks.isEmpty()) Text(if (own.isEmpty()) "There are no subtitles yet." else "All subtitles are removed. Exports will have none.")
-        tracks.forEachIndexed { i, track -> TrackCard(state, videos, i, track, model) }
+        tracks.forEachIndexed { i, track -> TrackCard(state, draft, videos, i, track, model, onDismiss) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             val missing = own.filter { o -> tracks.none { it.from == o.from } }
             if (missing.isNotEmpty()) Picker(
@@ -63,6 +65,7 @@ fun SubtitleSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDi
         Small(
             "Files can be SRT or ASS. " + if (videos.size > 1) "An added file belongs to the video at the current frame: ${state.nameAtFrame(draft)}." else "Their times count from the start of the video.",
         )
+        MakeCaptions(state, model, onDismiss)
         if (draft.subtitles != null) TextButton({ model.changeSubtitles { null } }, Modifier.align(Alignment.End)) { Text("Back to the video's own tracks") }
     }
     state.unreadSubtitles?.let { CodingDialog(it, model::answerCoding) }
@@ -71,7 +74,11 @@ fun SubtitleSheet(state: EditorState, draft: Draft, model: EditorViewModel, onDi
 private fun EditorState.nameAtFrame(draft: Draft) = videos.getValue(draft.timeline.sourceFrame(draft.frame).source).name
 
 @Composable
-private fun TrackCard(state: EditorState, videos: List<Footage>, i: Int, track: SubtitleTrack, model: EditorViewModel) {
+private fun TrackCard(state: EditorState, draft: Draft, videos: List<Footage>, i: Int, track: SubtitleTrack, model: EditorViewModel, onClose: () -> Unit) {
+    var reading by rememberSaveable { mutableStateOf(false) }
+    val added = track.from as? SubtitlesFrom.Added
+    // Null if this app cannot change them, such as those of ASS files.
+    val texts = remember(draft.timeline, added) { added?.let { draft.timeline.shown(it) } }
     var choosingLanguage by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     val infos = track.infoIn(videos)
@@ -84,9 +91,11 @@ private fun TrackCard(state: EditorState, videos: List<Footage>, i: Int, track: 
             )
             when (val from = track.from) {
                 is SubtitlesFrom.Added -> {
-                    val video = state.videos[from.video]?.name.takeIf { from.video in infos }
-                    Small("${from.file.name}: ${from.file.info.about}" + if (videos.size > 1 && video != null) " It belongs to $video." else "")
-                    if (video == null) Small("Its video is no longer in the edit, so nothing of it is exported.")
+                    for ((video, file) in from.files) when {
+                        video == null -> Small("${file.name}: ${file.info.about} It has the times of the edit.")
+                        video !in videos -> if (infos.isEmpty()) Small("${file.name}: Its video is no longer in the edit, so nothing of it is exported.")
+                        else -> Small("${file.name}: ${file.info.about}" + if (videos.size > 1) " It belongs to ${state.videos[video]?.name}." else "")
+                    }
                 }
                 is SubtitlesFrom.Videos -> for (video in videos) {
                     val name = if (videos.size > 1) state.videos[video]?.name else "Track ${from.track + 1} of the video"
@@ -95,6 +104,11 @@ private fun TrackCard(state: EditorState, videos: List<Footage>, i: Int, track: 
             }
             if (infos.values.any { it.tellsPlace }) Small("Its text says where the camera was. Exports leave it out unless you choose \"Keep the place\" there.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (texts != null) {
+                    RayChip(false, { reading = true }, { Text("Texts…") })
+                    val drawn = remember(draft.timeline, added) { draft.timeline.draws(added!!) }
+                    RayChip(drawn, { model.drawCaptions(i, !drawn) }, { Text("Draw into the picture") })
+                }
                 RayChip(false, { choosingLanguage = true }, { Text("Language…") })
                 RayChip(false, { naming = true }, { Text("Name…") })
                 RayChip(track.isDefault, {
@@ -104,6 +118,7 @@ private fun TrackCard(state: EditorState, videos: List<Footage>, i: Int, track: 
             }
         }
     }
+    if (reading && texts != null) CaptionSheet(state, draft, i, texts, model, { reading = false }) { reading = false; onClose() }
     if (naming) TypingDialog({ naming = false }) { tight ->
         TextEntry("Name of the track", "Name", "Save", tight, { naming = false }, { name: String -> naming = false; change { it.copy(name = name) } }, track.name, "Players show it beside the language.") { it.trim() }
     }

@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import app.reelseam.addon.AddOnException
 import app.reelseam.engine.Animation
 import app.reelseam.engine.Container
 import app.reelseam.engine.Edit
@@ -111,11 +112,15 @@ sealed interface ExportState {
         val title: String, val progress: Float, val attempt: Int = 1, val waiting: Int = 0, val paused: String? = null,
         /** Whether it is a job of the queue, to which more can be added. */
         val queued: Boolean = false,
+        /** What is done to [title]. */
+        val doing: String = "Exporting",
     ) : ExportState
     /** [note] says anything the user should know about the result. [encoded] is the job of a video that can be compared with it. */
     data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String, val encoded: QueuedJob? = null) : ExportState
     /** [software] is the job that can be done without the phone's decoder, if that was what failed. A job that [waits] has not failed. */
-    data class Failed(val message: String, val software: Long? = null, val waits: Boolean = false) : ExportState
+    data class Failed(val message: String, val software: Long? = null, val waits: Boolean = false, val isExport: Boolean = true) : ExportState {
+        val text get() = if (waits || !isExport) message else "Export failed. $message"
+    }
 }
 
 /** Such as "try 2 of 3, ", or nothing in the first one. */
@@ -262,6 +267,44 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             tell(result, 0)
             setQuick(result)
         }
+    }
+
+    /**
+     * Does other long [work] on [title] now, which is shown, kept alive and cancelled like an export. Returns null if it was cancelled or
+     * failed, which the user is told, or if something else runs.
+     */
+    suspend fun <T : Any> alongside(doing: String, title: String, work: suspend (Progress) -> T): T? {
+        if (quickState is ExportState.Running) return null
+        setQuick(ExportState.Running(title, 0f, doing = doing))
+        ExportService.start(context)
+        var result: T? = null
+        val job = scope.launch {
+            var end: ExportState = ExportState.Idle
+            try {
+                result = work { value ->
+                    // The last of these can come from another thread after the end.
+                    synchronized(this@ExportManager) {
+                        if (isActive && quickState is ExportState.Running) setQuick(ExportState.Running(title, value.toFloat(), doing = doing))
+                    }
+                    isActive
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error(doing, e)
+                end = ExportState.Failed(if (e is EngineException || e is AddOnException) e.message!! else throw e, isExport = false)
+                tell(end, 0)
+            } finally {
+                setQuick(end)
+            }
+        }
+        quick = job
+        try {
+            job.join()
+        } finally {
+            job.cancel()
+        }
+        return result
     }
 
     /** Puts an export at the end of the queue and starts it if nothing is before it. */

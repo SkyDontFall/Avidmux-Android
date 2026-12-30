@@ -62,3 +62,40 @@ extern "C" JNIEXPORT jint JNICALL Java_app_reelseam_HostFiles_descriptor(JNIEnv*
 #endif
 }
 extern "C" JNIEXPORT void JNICALL Java_app_reelseam_HostFiles_close(JNIEnv*, jobject, jint fd) { close(fd); }
+
+// Pipes as Android has them, with what Java's files hold: a handle on Windows, else a descriptor. Robolectric's are files.
+
+extern "C" JNIEXPORT jlongArray JNICALL Java_app_reelseam_HostFiles_pipe(JNIEnv* env, jobject) {
+#ifdef _WIN32
+    HANDLE read, write;
+    if (!CreatePipe(&read, &write, nullptr, 1 << 16)) return nullptr;
+    const jlong ends[] = {reinterpret_cast<jlong>(read), reinterpret_cast<jlong>(write)};
+#else
+    int both[2];
+    if (pipe(both)) return nullptr;
+    const jlong ends[] = {both[0], both[1]};
+#endif
+    jlongArray out = env->NewLongArray(2);
+    env->SetLongArrayRegion(out, 0, 2, ends);
+    return out;
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_app_reelseam_HostFiles_copyEnd(JNIEnv*, jobject, jlong end) {
+#ifdef _WIN32
+    HANDLE copy;
+    const HANDLE self = GetCurrentProcess();
+    return DuplicateHandle(self, reinterpret_cast<HANDLE>(end), self, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS) ? reinterpret_cast<jlong>(copy) : -1;
+#else
+    return dup(int(end));
+#endif
+}
+
+/** As on Android, a thread that waits for this end is woken. */
+extern "C" JNIEXPORT void JNICALL Java_app_reelseam_HostFiles_closeEnd(JNIEnv*, jobject, jlong end) {
+#ifdef _WIN32
+    CancelIoEx(reinterpret_cast<HANDLE>(end), nullptr);
+    CloseHandle(reinterpret_cast<HANDLE>(end));
+#else
+    close(int(end));
+#endif
+}

@@ -35,6 +35,7 @@ import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowParcelFileDescriptor
 import org.robolectric.util.ReflectionHelpers
@@ -51,12 +52,43 @@ object HostFiles {
     /** A new descriptor for this file of Java's: a handle on Windows, else a descriptor. */
     external fun descriptor(file: Long): Int
     external fun close(fd: Int)
+
+    /** Both ends of a pipe, as Java's files hold them. */
+    external fun pipe(): LongArray
+    external fun copyEnd(end: Long): Long
+    external fun closeEnd(end: Long)
 }
 
 /** On Windows, Java's files have no descriptor that the engine could use. */
 @Implements(ParcelFileDescriptor::class)
 class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
     private var fd = -1
+    /** One end of a pipe. */
+    private var end: FileDescriptor? = null
+
+    companion object {
+        private val field = if (onWindows) "handle" else "fd"
+
+        private fun of(end: Long): ParcelFileDescriptor {
+            // Robolectric needs a file for each, which nothing reads.
+            val made = ParcelFileDescriptor.open(File.createTempFile("pipe", null).also { it.deleteOnExit() }, ParcelFileDescriptor.MODE_READ_WRITE)
+            Shadow.extract<HostParcelFileDescriptor>(made).end = FileDescriptor().also {
+                if (onWindows) ReflectionHelpers.setField(it, field, end) else ReflectionHelpers.setField(it, field, end.toInt())
+            }
+            return made
+        }
+
+        @JvmStatic @Implementation(methodName = "createPipe")
+        fun hostPipe(): Array<ParcelFileDescriptor> = HostFiles.pipe().map(::of).toTypedArray()
+    }
+
+    private fun numberOf(end: FileDescriptor): Long = ReflectionHelpers.getField<Number>(end, field).toLong()
+
+    @Implementation
+    public override fun getFileDescriptor(): FileDescriptor = end ?: super.getFileDescriptor()
+
+    @Implementation
+    public override fun dup(): ParcelFileDescriptor = end?.let { of(HostFiles.copyEnd(numberOf(it))) } ?: super.dup()
 
     @Implementation
     public override fun getFd(): Int {
@@ -76,6 +108,13 @@ class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
 
     @Implementation
     public override fun close() {
+        end?.let {
+            synchronized(it) {
+                val number = numberOf(it)
+                if (onWindows) ReflectionHelpers.setField(it, field, -1L) else ReflectionHelpers.setField(it, field, -1)
+                if (number >= 0) HostFiles.closeEnd(number)
+            }
+        }
         if (fd >= 0) HostFiles.close(fd)
         fd = -1
         super.close()

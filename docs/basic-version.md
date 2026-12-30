@@ -26,6 +26,8 @@ Phase 6 changed two things since then, and neither has been measured again: the 
 (`gif`, `apng`, `webp_anim` in `engine/ffmpeg/build.sh`), so FFmpeg is a little larger; and `media3-inspector`, a Java part of Media3, was
 added. It has the same license as Media3, which `NOTICE.md` already lists.
 
+Phase 7 (the export queue, presets, templates, versions and collected projects) added no library. A basic version could leave all of it out; only the queue is then worth keeping, as every video export runs through it.
+
 Leaving out the four video encoders (x264, x265, SVT-AV1, libvpx) saves about 13 MB. A usual export does not need them, as it uses the
 phone's own encoder.
 

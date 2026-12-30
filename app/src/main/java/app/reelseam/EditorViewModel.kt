@@ -10,11 +10,14 @@ import java.io.File
 import kotlin.math.roundToLong
 import app.reelseam.engine.SoundFrom
 import android.app.Application
+import android.content.Context
 import app.reelseam.engine.LayerTrack
 import app.reelseam.engine.LayerPicture
 import app.reelseam.engine.LayerContent
 import app.reelseam.engine.Layer
 import android.graphics.Bitmap
+import android.content.Intent
+import android.provider.DocumentsContract
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
@@ -46,6 +49,8 @@ import app.reelseam.engine.Motion
 import app.reelseam.engine.Markers
 import app.reelseam.engine.NamedMarker
 import app.reelseam.engine.PictureSize
+import app.reelseam.engine.Preset
+import app.reelseam.engine.Template
 import app.reelseam.engine.Project
 import app.reelseam.engine.ProjectSound
 import app.reelseam.engine.ProjectSource
@@ -169,12 +174,23 @@ data class EditorState(
     val comparison: Comparison? = null,
     /** Whether the still picture shows the current frame without its effects, for a comparison (G1). */
     val showsBefore: Boolean = false,
+    /** Whether the list of exports is open. */
+    val showsQueue: Boolean = false,
+    /** Whether the sheet for templates and batches is open. */
+    val showsBatch: Boolean = false,
 ) {
     /** All that this was made from must still be open. */
-    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let { isOpen(it.edit) } == true
+    fun canCompare(saved: ExportState.Saved?): Boolean = saved?.encoded?.let(::exportOf) != null
 
-    /** Whether all of its videos are still open. */
-    fun isOpen(edit: Edit): Boolean = (edit.segments + edit.layers?.tracks.orEmpty().videos).all { it.source in videos }
+    /** The video that this job made, from the files that are open, or null if one of them is not. */
+    fun exportOf(job: QueuedJob): ExportJob.Video? {
+        val project = job.parsed
+        val found = project.sources.map { wanted ->
+            videos.values.find { it.uri.toString() == wanted.uri && it.size == wanted.size && it.source.index.count == wanted.frames }?.source ?: return null
+        }
+        val added = project.sounds.map { wanted -> sounds.values.find { it.uri.toString() == wanted.uri && it.size == wanted.size }?.source ?: return null }
+        return job.work(project.toDraft(found, added), found[0]) as? ExportJob.Video
+    }
 
     val draft: Draft? get() = history?.present
 
@@ -244,6 +260,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val loader = VideoLoader(app)
     private val store = ProjectStore(app)
+    val versions = Versions(File(app.filesDir, "versions"))
     private val log = (app as App).log
     private val stills = Stills()
     /** Of its own, so that the editor keeps its decoders. */
@@ -264,6 +281,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val lastSaved: StateFlow<ExportState.Saved?> = exports.lastSaved
 
     private val settingsStore = (app as App).settings
+    private val presetStore = (app as App).presets
+    val presets: StateFlow<List<Preset>> = presetStore.all
     val settings: StateFlow<Settings> = settingsStore.settings
     fun change(settings: (Settings) -> Settings) = settingsStore.change(settings)
 
@@ -316,7 +335,47 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Collections
+
+    /** Copies the project and every file that it needs into the folder [tree]. */
+    fun collect(tree: Uri) = whileOpening {
+        val project = currentProject() ?: return@whileOpening
+        val name = state.value.run { projectFile?.name?.substringBeforeLast('.') ?: exportName } ?: return@whileOpening
+        try {
+            val files = withContext(Dispatchers.IO) { Collector(getApplication()).collect(project, tree, name) { p -> _state.update { it.copy(opening = p) } } }
+            _state.update { it.copy(done = "The project and ${if (files == 1) "1 file" else "$files files"} are in the folder.") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.error("Collecting a project", e)
+            say(explain(e))
+        }
+    }
+
+    /** A folder that was chosen as a whole, to open the collection in it. */
+    private suspend fun openCollected(tree: Uri) {
+        val resolver = getApplication<App>().contentResolver
+        try {
+            val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            resolver.takePersistableUriPermission(tree, access)
+        } catch (e: SecurityException) {
+            log.error("Keeping access to a folder", e)
+        }
+        val collected = try {
+            withContext(Dispatchers.IO) { Collector(getApplication()).open(tree) }
+        } catch (e: Exception) {
+            log.error("Opening a collected project", e)
+            return say(explain(e))
+        }
+        openProject(collected.project, ProjectFile(collected.file, collected.name), unsaved = false)
+        if (state.value.draft != null) discardSession()
+    }
+
     private fun replaceWith(uris: List<Uri>) = whileOpening {
+        // A folder as a whole, not a file in it.
+        if (uris.size == 1 && ImageSeries.of(uris[0]) == null && DocumentsContract.isTreeUri(uris[0]) && uris[0].pathSegments.size == 2) {
+            return@whileOpening openCollected(uris[0])
+        }
         val project = try {
             if (uris.size == 1 && ImageSeries.of(uris[0]) == null && Photo.of(uris[0]) == null) withContext(Dispatchers.IO) { store.read(uris[0]) } else null
         } catch (e: Exception) {
@@ -324,7 +383,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             return@whileOpening say(explain(e))
         }
         if (project != null) {
-            openProject(project, ProjectFile(uris[0], loader.displayName(uris[0])), unsaved = false)
+            // An earlier version is no file of the user's, so what it opens is not saved yet.
+            if (versions.holds(uris[0])) openProject(project, null, unsaved = true)
+            else openProject(project, ProjectFile(uris[0], loader.displayName(uris[0])), unsaved = false)
         } else {
             val parts = loadAll(uris)
             if (parts.isNotEmpty()) startWith(asOpened(parts))
@@ -619,6 +680,49 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Intro, outro and watermark
+
+    val brand: BrandStore get() = getApplication<App>().brand
+
+    fun setBrand(kind: Branding, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val input = getApplication<App>().contentResolver.openInputStream(uri) ?: throw IOException("no stream")
+                    input.use { brand.set(kind, loader.displayName(uri), it) }
+                }
+            } catch (e: Exception) {
+                if (e !is IOException && e !is SecurityException) throw e
+                log.error("Keeping a ${kind.label}", e)
+                say("${kind.label}: the file could not be copied. Is the storage full?")
+            }
+        }
+    }
+
+    /** Adds it in one step, and says if the videos can then no longer be joined as they are. */
+    fun addBrand(kind: Branding) {
+        val file = brand.files.value[kind] ?: return
+        if (kind == Branding.Watermark) return keepFile(Uri.fromFile(file), { it.pictureSize(); null }) { picture ->
+            val main = state.value.main?.source ?: return@keepFile
+            if (!edit { it.watermarked(picture, main) }) say("There is no room for another layer.")
+        }
+        whileOpening {
+            val parts = loadAll(listOf(Uri.fromFile(file)))
+            if (parts.isEmpty()) return@whileOpening
+            edit { if (kind == Branding.Intro) it.copy(frame = 0, atEnd = false).insert(parts) else it.append(parts) }
+            val draft = state.value.draft ?: return@whileOpening
+            val container = state.value.export.container ?: Container.defaultFor(state.value.main!!.source.info)
+            val problem = withContext(Dispatchers.IO) {
+                try {
+                    Exporter.joinProblem(draft.exportSegments, container) { state.value.videos.getValue(it).name }
+                } catch (e: EngineException) {
+                    e.message
+                }
+            }
+            if (problem != null) say("The ${kind.label.lowercase()} cannot be joined as it is, so the export has to re-encode. $problem")
+        }
+    }
+
     private fun say(message: String) = _state.update { it.copy(message = message) }
 
     fun cannotView(saved: ExportState.Saved) = say("No app on this phone can open ${saved.place}.")
@@ -792,8 +896,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         state.value.missing?.answer?.complete(uri)
     }
 
-    private fun currentProject(): Project? = state.value.run {
-        val draft = draft ?: return null
+    private fun currentProject(export: ExportChoices = state.value.export, draft: Draft? = state.value.draft): Project? = state.value.run {
+        if (draft == null) return null
         val describeSound = { sound: AddedSound -> sounds.getValue(sound).run { ProjectSound(uri.toString(), name, size, source.durationUs) } }
         Project.of(draft, main!!.source, export, describeSound) { source ->
             videos.getValue(source).run { ProjectSource(uri.toString(), name, size, source.index.count) }
@@ -809,6 +913,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val name = withContext(Dispatchers.IO) {
                     store.write(project, target)
+                    keepVersion(project, onlyIfDue = false)
                     loader.displayName(target)
                 }
                 _state.update { it.copy(projectFile = ProjectFile(target, name), saved = draft) }
@@ -832,6 +937,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A version that cannot be kept must not get in the way of the work itself. */
+    private fun keepVersion(project: Project, onlyIfDue: Boolean) {
+        try {
+            versions.add(project, onlyIfDue)
+        } catch (e: IOException) {
+            log.error("Keeping a version", e)
+        }
+    }
+
     fun choose(export: ExportChoices) = _state.update { it.copy(export = export) }
 
     /** Keeps the edit in a file, in case the app crashes or Android stops it. */
@@ -849,6 +963,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: IOException) {
                     log.error("Keeping the session", e)
                 }
+                if (session.unsaved) keepVersion(session.project, onlyIfDue = true)
             }
         }
 
@@ -912,6 +1027,64 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val lost = before.timeline.transitionCount - after.timeline.transitionCount
         if (lost > 0 && saysLost) say(if (lost == 1) "A transition was removed, as its two parts have changed." else "$lost transitions were removed, as their parts have changed.")
         return true
+    }
+
+    // Presets
+
+    /** Gives the edit and its export the settings of [preset], as one step that can be undone. Returns what could not be done. */
+    fun applyPreset(preset: Preset): List<String> {
+        val main = state.value.main ?: return emptyList()
+        var applied: Preset.Applied? = null
+        edit { draft -> preset.applyTo(draft, main.source).also { applied = it }.draft }
+        val result = applied ?: return emptyList()
+        choose(result.export.copy(name = nameFrom(preset.pattern, main.name.substringBeforeLast('.'))))
+        return result.problems
+    }
+
+    /** Saves the settings that an export of the edit would have now. */
+    fun savePreset(name: String, pattern: String, reencodes: Boolean) {
+        val main = state.value.main ?: return
+        val draft = state.value.draft ?: return
+        val export = state.value.export
+        val effective = export.copy(
+            container = export.container ?: Container.defaultFor(main.source.info), video = export.video ?: settingsStore.settings.value.video,
+        )
+        presetStore.save(Preset.of(name, pattern, draft, main.source, effective, reencodes))
+    }
+
+    fun removePreset(preset: Preset) = presetStore.remove(preset)
+
+    // Templates and batches
+
+    private val templateStore = (getApplication<Application>() as App).templates
+    val templates: StateFlow<List<Template>> get() = templateStore.all
+    val batch = Batch(getApplication<Application>() as App)
+
+    fun showBatch(on: Boolean) {
+        if (!on) batch.clear()
+        _state.update { it.copy(showsBatch = on) }
+    }
+
+    /** [Template.refusal] must be null for the edit. */
+    fun saveTemplate(name: String, fromEnd: List<Boolean>) {
+        val draft = state.value.draft?.takeIf { Template.refusal(it) == null } ?: return
+        templateStore.save(Template.of(name, draft, fromEnd))
+        batch.change { it.copy(template = name) }
+    }
+
+    fun removeTemplate(template: Template) {
+        templateStore.remove(template)
+        batch.change { it.copy(template = null) }
+    }
+
+    fun addBatch() {
+        try {
+            batch.add()
+            showQueue(true)
+        } catch (e: IOException) {
+            log.error("Adding a batch", e)
+            say("The exports could not all be added, as the list of exports could not be written. Is the storage full?")
+        }
     }
 
     // Effects
@@ -1525,13 +1698,73 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // Exporting
 
-    fun export(edit: Edit, container: Container) {
-        exports.start(ExportJob.Video(edit, container, state.value.exportName ?: return))
+    /** Queues the marked part of [draft], which is made of the open files, with the choices that [edit] holds. */
+    fun export(edit: Edit, container: Container, draft: Draft? = state.value.draft) {
+        val choices = state.value.export.copy(
+            container = container, sound = edit.sound, name = state.value.exportName ?: return, look = edit.look,
+            leaveOut = edit.extras.leaveOut, chapters = edit.extras.chapters.isNotEmpty(), video = edit.video,
+        )
+        val project = currentProject(choices, draft?.copy(sound = edit.tracks)) ?: return
+        enqueue(QueuedJob("${choices.name}.${container.extension}", project.toJson(), edit.mode, phoneDecoder = edit.phoneDecoder))
     }
 
     /** Saves only the audio track number [track] of this edit. */
     fun exportSound(edit: Edit, track: Int, container: SoundContainer) {
-        exports.start(ExportJob.Audio(edit, track, container, "${state.value.exportName ?: return}_audio"))
+        val choices = state.value.export.copy(name = "${state.value.exportName ?: return}_audio")
+        val project = currentProject(choices) ?: return
+        enqueue(QueuedJob("${choices.name}.${container.extension}", project.toJson(), mode = null, track = track, sound = container))
+    }
+
+    private fun enqueue(job: QueuedJob) {
+        val wasBusy = exports.isRunning
+        try {
+            exports.enqueue(job)
+        } catch (e: IOException) {
+            log.error("Adding a job", e)
+            return say("The export could not be added, as the list of exports could not be written. Is the storage full?")
+        }
+        val addresses = job.parsed.run { sources.map { it.uri } + sounds.map { it.uri } }
+        val temporary = state.value.run { (videos.values + sounds.values).filter { it.temporary && it.uri.toString() in addresses }.map { it.name }.distinct() }
+        // Only an export that waits needs the warning: it stays over the buttons until it is closed.
+        if (!wasBusy) return
+        if (temporary.isNotEmpty()) say(
+            "Android lets this app read ${temporary.joinToString()} only for now, because another app shared it. " +
+                "If the app is closed before the export is done, you have to choose the file again.",
+        ) else _state.update { it.copy(done = "Added to the queue.") }
+    }
+
+    fun tryInSoftware(id: Long) = exports.tryInSoftware(id)
+
+    /** Lets the queue run although the phone is hot or its battery low. */
+    fun goOnAnyway() = exports.guard.overrule()
+
+    val jobs: StateFlow<List<QueuedJob>> = exports.queue.jobs
+    val busy: StateFlow<ExportState.Running?> = exports.busy
+
+    fun showQueue(on: Boolean) = _state.update { it.copy(showsQueue = on) }
+
+    fun removeJob(id: Long) = exports.remove(id)
+
+    fun tryAgain(id: Long) = exports.tryAgain(id)
+
+    fun clearFinished() = jobs.value.filter { it.state == JobState.Done }.forEach { exports.remove(it.id) }
+
+    fun pauseWhenHot(on: Boolean) {
+        change { it.copy(pauseWhenHot = on) }
+        exports.guard.recheck()
+    }
+
+    /** [uri] is the file, or the folder of pictures, that job [id] misses. */
+    fun relink(id: Long, uri: Uri) {
+        val missing = exports.queue[id]?.missing?.let(Uri::parse) ?: return
+        val address = Photo.of(missing)?.let { Photo(uri, it.frames).address } ?: ImageSeries.of(missing)?.copy(folder = uri)?.uri ?: uri
+        viewModelScope.launch { exports.relink(id, address)?.let(::say) }
+    }
+
+    fun view(context: Context, job: QueuedJob) {
+        val uri = Uri.parse(job.output ?: return)
+        val saved = ExportState.Saved("${job.folder}/${job.saved}", null, uri, context.contentResolver.getType(uri) ?: "*/*")
+        if (!context.view(saved)) cannotView(saved)
     }
 
     /** Saves something else than a video or sound. */
@@ -1543,7 +1776,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows this export beside its original. */
     fun compare(saved: ExportState.Saved) = whileOpening {
-        val (edit, container) = saved.encoded ?: return@whileOpening
+        val (edit, container) = saved.encoded?.let(state.value::exportOf) ?: return@whileOpening
         var opened: OpenVideo? = null
         val result = try {
             loader.load(saved.uri, { p -> _state.update { it.copy(opening = p) } }) { opened = it }.source
@@ -1579,6 +1812,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissMessage() = _state.update { it.copy(message = null, done = null) }
 
     override fun onCleared() {
+        batch.clear()
         editPlayer.release()
         endComparison()
         state.value.videos.values.forEach { close(it.source) }

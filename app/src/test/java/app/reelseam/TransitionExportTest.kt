@@ -68,7 +68,7 @@ class TransitionExportTest : ScreenTest() {
 
                 model.export(
                     Edit(main, edited.exportSegments, ExportMode.Reencode, startUs = edited.exportStartUs, output = output, video = VideoSettings(VideoEncoder.X264, kbps = 20_000)),
-                    Container.Mp4,
+                    Container.Mp4, edited,
                 )
                 val export = saved()
                 screen.activity.contentResolver.openFileDescriptor(export.uri, "r")!!.use { VideoSource.open(it) }.use { result ->

@@ -46,7 +46,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as App).exports.appVisible = true
+        (application as App).exports.run {
+            appVisible = true
+            resume()
+        }
     }
 
     override fun onStop() {

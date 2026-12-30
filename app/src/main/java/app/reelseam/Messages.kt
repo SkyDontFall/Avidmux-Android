@@ -93,20 +93,27 @@ private fun ExportStatus(editor: EditorState, state: ExportState, model: EditorV
     when (state) {
         ExportState.Idle -> {}
         is ExportState.Failed -> {
-            val again = state.software?.takeIf { editor.isOpen(it.edit) }
-            if (again == null) Notice("Export failed. ${state.message}", model::dismissExport)
-            else Message("Export failed. ${state.message}", MaterialTheme.colorScheme.errorContainer, many = true) {
+            val again = state.software
+            val text = if (state.waits) state.message else "Export failed. ${state.message}"
+            if (again == null) Notice(text, model::dismissExport)
+            else Message(text, MaterialTheme.colorScheme.errorContainer, many = true) {
                 val color = MaterialTheme.colorScheme.onErrorContainer
-                TextButton({ model.save(again) }) { Text("Export with software", color = color) }
+                TextButton({ model.tryInSoftware(again) }) { Text("Export with software", color = color) }
                 TextButton(model::dismissExport) { Text("OK", color = color) }
             }
         }
-        is ExportState.Running -> Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
+        is ExportState.Running -> if (state.paused != null) {
+            Message("The queue waits, as ${state.paused}. It goes on by itself.", MaterialTheme.colorScheme.surfaceVariant) {
+                TextButton(model::goOnAnyway) { Text("Go on now") }
+            }
+        } else Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 6.dp) {
             Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
-                    Text("Exporting ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                    val waiting = if (state.waiting > 0) ", ${state.waiting} more waiting" else ""
+                    Text("Exporting ${state.title}, ${state.tryText}${(state.progress * 100).toInt()}%$waiting", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
                 }
+                if (state.queued) TextButton({ model.showQueue(true) }) { Text("List") }
                 TextButton(model::cancelExport) { Text("Cancel") }
             }
         }

@@ -200,20 +200,11 @@ data class Project(
                     // Up to version 2, the end marker belonged to the marked part.
                     else (getInt("first")..getInt("last")).let { require(!it.isEmpty()); Markers(it.first, it.last + 1) }
                 }
-                val export = json.optJSONObject("export") ?: JSONObject()
                 return Project(
                     json.getJSONArray("sources").map { ProjectSource(getString("uri"), getString("name"), getLong("size"), getInt("frames")) },
                     json.getJSONArray("segments").map { readSegment() },
                     markers.start, markers.end, json.getInt("position"),
-                    ExportChoices(
-                        Container.entries.find { it.extension == export.optString("container") },
-                        Sound.entries.find { it.id == export.optString("sound") } ?: Sound.Original,
-                        if (export.isNull("name")) null else export.getString("name"),
-                        export.optJSONObject("look")?.run { Look(getInt("turn"), getInt("wide"), getInt("high")) } ?: Look(),
-                        export.optJSONArray("leaveOut")?.let { list -> Fact.entries.filterTo(mutableSetOf()) { f -> (0..<list.length()).any { list.getString(it) == f.id } } } ?: Extras.PRIVATE,
-                        export.optBoolean("chapters", true),
-                        export.optJSONObject("video")?.let(VideoSettings::fromJson),
-                    ),
+                    (json.optJSONObject("export") ?: JSONObject()).toExportChoices(),
                     json.optJSONArray("sounds")?.map { ProjectSound(getString("uri"), getString("name"), getLong("size"), getLong("durationUs")) }.orEmpty(),
                     json.optJSONArray("tracks")?.map { readTrack() },
                     json.optJSONArray("named")?.map { NamedMarker(getInt("frame"), getString("name")) }.orEmpty(),
@@ -252,7 +243,7 @@ data class Project(
             optJSONObject("motion")?.readMotion() ?: Motion.USUAL, optJSONObject("transition")?.toTransition(),
         )
 
-        private fun JSONObject.write(track: ProjectTrack) {
+        internal fun JSONObject.write(track: ProjectTrack) {
             val s = track.settings
             put("sound", track.sound).put("track", s.from.track).put("language", s.language).put("default", s.isDefault).put("shiftMs", s.shiftMs)
             when (val level = s.level) {
@@ -275,7 +266,7 @@ data class Project(
             s.encoding?.let { put("convert", JSONObject().put("codec", it.codec.name.lowercase()).put("kbps", it.kbps).put("bits", it.bits)) }
         }
 
-        private fun JSONObject.readTrack(): ProjectTrack {
+        internal fun JSONObject.readTrack(): ProjectTrack {
             fun JSONObject.number(name: String) = if (isNull(name)) null else getInt(name)
             val level = optJSONObject("normalize")?.run {
                 Level.Normalized(if (getBoolean("measured")) Peak(if (isNull("peakDb")) null else getDouble("peakDb"), emptyList()) else null)
@@ -316,7 +307,17 @@ data class Project(
             getBoolean("reversed"), getBoolean("silent"), if (has("still")) getInt("still") else null, getLong("hold"),
         )
 
-        private fun ExportChoices.toJson() = JSONObject().put("container", container?.extension).put("sound", sound.id).put("name", name)
+        internal fun JSONObject.toExportChoices() = ExportChoices(
+            Container.entries.find { it.extension == optString("container") },
+            Sound.entries.find { it.id == optString("sound") } ?: Sound.Original,
+            if (isNull("name")) null else getString("name"),
+            optJSONObject("look")?.run { Look(getInt("turn"), getInt("wide"), getInt("high")) } ?: Look(),
+            optJSONArray("leaveOut")?.let { list -> Fact.entries.filterTo(mutableSetOf()) { f -> (0..<list.length()).any { list.getString(it) == f.id } } } ?: Extras.PRIVATE,
+            optBoolean("chapters", true),
+            optJSONObject("video")?.let(VideoSettings::fromJson),
+        )
+
+        internal fun ExportChoices.toJson() = JSONObject().put("container", container?.extension).put("sound", sound.id).put("name", name)
             .put("look", look.takeUnless { it.isPlain }?.toJson()).put("leaveOut", JSONArray(leaveOut.sorted().map { it.id })).put("chapters", chapters)
             .put("video", video?.toJson())
 

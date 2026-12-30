@@ -108,7 +108,6 @@ class ExportTest {
             val video = VideoSettings(fileSize = 3_000_000, side = 1080)
             val work = ExportJob.Video(Edit.exactTrim(source, 5..source.index.lastFrame).copy(video = video), Container.Mp4, "reelseam_test")
             val result = run(work) as ExportState.Saved
-            assertEquals(work, result.encoded)
             app.contentResolver.openFileDescriptor(result.uri, "r")!!.use { file ->
                 assertTrue("${file.statSize}", file.statSize in 1_500_000..3_000_000)
                 val stills = Stills()

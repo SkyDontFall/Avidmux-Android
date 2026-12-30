@@ -146,7 +146,8 @@ class ExportingTest : ScreenTest() {
         ready("Export without re-encoding").performScrollTo().performClick()
         waitFor("stopped") { model.exportState.value.let { it !is ExportState.Running && it != ExportState.Idle } }
         val result = model.exportState.value
-        assertTrue("$result", result is ExportState.Failed && "could not be read to its end" in result.message)
+        // The queue opens the file again itself, and waits for it to be chosen again.
+        assertTrue("$result", result is ExportState.Failed && result.waits && "mine.mp4 could not be opened" in result.message)
         assertTrue("nothing stays behind", host.media.entries.isEmpty())
     }
 
@@ -262,7 +263,7 @@ class ExportingTest : ScreenTest() {
         picture("hidden_sound")
         open("two_audio.mp4")
         openSheet()
-        choose("FLV")
+        screen.onNodeWithText("FLV").performScrollTo().performClick()
         says(2, "FLV files hold only one audio track, and this edit has 2.")
         open("rot90.mp4")
         openSheet()

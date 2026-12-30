@@ -76,7 +76,9 @@ class ImageFolders(private val context: Context) {
 
     /** Name, ID and size of each file. */
     private fun filesIn(folder: Uri): List<Triple<String, String, Long?>> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        // A folder in a chosen one has a document of its own in its address.
+        val id = if (folder.pathSegments.size > 2) DocumentsContract.getDocumentId(folder) else DocumentsContract.getTreeDocumentId(folder)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, id)
         val columns = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_DOCUMENT_ID, Document.COLUMN_SIZE)
         return try {
             context.contentResolver.query(children, columns, null, null, null)?.use { rows ->

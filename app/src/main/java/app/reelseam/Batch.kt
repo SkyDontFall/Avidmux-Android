@@ -63,6 +63,8 @@ class Batch(private val app: App) {
 
     /** The videos that were opened, only used while [lock] is held. */
     private val opened = mutableMapOf<Uri, Result<OpenVideo>>()
+    /** Those of them that the app may read only as long as they are held. */
+    private val held = mutableSetOf<Uri>()
     private val lock = Mutex()
     private var check: Job? = null
 
@@ -93,8 +95,8 @@ class Batch(private val app: App) {
     /** Only while [lock] is held. */
     private suspend fun open(uri: Uri): Result<OpenVideo> =
         opened[uri] ?: try {
-            // Kept for as long as a job needs it, and given back otherwise.
-            if (uri.scheme != "file") app.exports.grants.take(uri)
+            // Kept until the batch is over, then for as long as a job needs it, and given back otherwise.
+            if (uri.scheme != "file" && held.add(uri)) app.grants.hold(uri)
             var found: OpenVideo? = null
             try {
                 VideoLoader(app, claims = false).load(uri, {}) { found = it }
@@ -140,6 +142,8 @@ class Batch(private val app: App) {
             lock.withLock {
                 opened.values.forEach { it.getOrNull()?.source?.close() }
                 opened.clear()
+                held.forEach(app.grants::letGo)
+                held.clear()
             }
             app.exports.releaseGrants()
         }

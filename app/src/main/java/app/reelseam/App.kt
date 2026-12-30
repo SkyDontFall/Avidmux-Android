@@ -10,6 +10,8 @@ import java.io.File
 
 class App : Application() {
     val log by lazy { DiagnosticLog(this) }
+    /** The only one, as its lock and what it holds are its own. */
+    val grants by lazy { Grants(this) }
     val exports by lazy { ExportManager(this, log) }
     val settings by lazy { SettingsStore(this) }
     val presets by lazy { NamedStore(this, "presets", Preset::name, Preset::toJson, Preset::fromJson) }

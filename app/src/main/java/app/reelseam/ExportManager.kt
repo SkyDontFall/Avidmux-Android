@@ -149,7 +149,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     val lastSaved: StateFlow<ExportState.Saved?> = _lastSaved.asStateFlow()
 
     val queue = JobQueue(File(context.filesDir, "queue.json")) { log.error("Reading the queue", it) }
-    val grants = Grants(context)
+    private val grants = (context.applicationContext as App).grants
     private val outputs = MediaOutputs(context)
     private val decoders = PhoneDecoders(context)
 
@@ -516,11 +516,20 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
      * is not the file, or null.
      */
     suspend fun relink(id: Long, address: Uri): String? {
+        val file = permissionOf(address.toString())
+        val lasting = grants.hold(file)
+        return try {
+            relink(id, address, lasting)
+        } finally {
+            grants.letGo(file)
+        }
+    }
+
+    private suspend fun relink(id: Long, address: Uri, lasting: Boolean): String? {
         val missing = queue[id]?.missing ?: return null
         val project = queue[id]!!.parsed
         val video = project.sources.find { it.uri == missing }
         val sound = project.sounds.find { it.uri == missing }
-        val lasting = grants.take(permissionOf(address.toString()))
         val loader = VideoLoader(context, claims = false)
         val name = try {
             if (video != null) loader.load(address, {}) { it.source.close() }.let { found ->
@@ -550,11 +559,11 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return "Android lets this app read $name only for now, so it may have to be chosen again after the app was closed.".takeUnless { lasting }
     }
 
-    fun releaseGrants() = grants.release(
+    fun releaseGrants() = grants.release {
         queue.jobs.value.filter { it.state != JobState.Done }.flatMap { job ->
             runCatching { job.parsed.run { sources.map { it.uri } + sounds.map { it.uri } } }.getOrDefault(emptyList()).map(::permissionOf)
-        }.toSet(),
-    )
+        }.toSet()
+    }
 
     /** Closes a file once no export can need it any more. */
     fun closeWhenIdle(source: AutoCloseable) {

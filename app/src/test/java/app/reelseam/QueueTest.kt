@@ -2,6 +2,7 @@
 package app.reelseam
 
 import android.net.Uri
+import android.os.Looper
 import app.reelseam.engine.Container
 import app.reelseam.engine.Draft
 import app.reelseam.engine.ExportChoices
@@ -15,6 +16,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The queue with real exports of the desktop engine into a made-up shared storage. */
@@ -51,6 +54,12 @@ class QueueTest {
             assertTrue("Timed out: $what", System.currentTimeMillis() < end)
             Thread.sleep(10)
         }
+    }
+
+    /** As [waitFor], for what the main thread does meanwhile. */
+    private fun waitForMain(what: String, condition: () -> Boolean) = waitFor(what) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
     }
 
     private fun ExportManager.settle() = waitFor("the queue is done: ${queue.jobs.value.map { it.state to it.note }}") {
@@ -224,9 +233,45 @@ class QueueTest {
         assertEquals(listOf("a.mp4"), files(pending = 0))
     }
 
+    /** A batch has looked at a video and waits for the user, while another job may end. */
+    private fun aBatchKeepsItsVideo(anotherJobEnds: Boolean) {
+        val exports = app.exports
+        // The clean-up at the start gives permissions back, too, so it has to be over.
+        exports.enqueue(job("first"))
+        exports.settle()
+        val video = host.document("batch.mp4", "h264_bf.mp4")
+        fun held() = app.contentResolver.persistedUriPermissions.any { it.uri == video && it.isReadPermission }
+        val batch = Batch(app)
+        batch.change { it.copy(videos = listOf(video)) }
+        waitForMain("looked at") { batch.state.value.items?.singleOrNull()?.job != null }
+        assertTrue(held())
+        if (anotherJobEnds) {
+            exports.enqueue(job("other"))
+            exports.settle()
+        }
+        exports.guard.condition = { "the phone is hot" }
+        batch.add()
+        waitForMain("paused") { exports.busy.value?.paused != null }
+        // What the batch had open is closed, and what no job needs is given back.
+        repeat(20) { waitForMain("closed") { true }; Thread.sleep(10) }
+        assertEquals(JobState.Waiting, exports.queue.jobs.value.last().state)
+        assertTrue("the waiting job can read its video after a restart", held())
+        exports.remove(exports.queue.jobs.value.last().id)
+        assertFalse("given back once no job needs it", held())
+        // Else it would go on waiting during the next test.
+        exports.guard.recheck()
+        waitFor("over") { !exports.isRunning }
+    }
+
+    @Test
+    fun aBatchKeepsItsVideoWhileAnotherJobEnds() = aBatchKeepsItsVideo(anotherJobEnds = true)
+
+    @Test
+    fun aBatchKeepsItsVideo() = aBatchKeepsItsVideo(anotherJobEnds = false)
+
     @Test
     fun onlyPermissionsThatTheQueueTookAreGivenBack() {
-        val grants = Grants(app)
+        val grants = app.grants
         fun held() = app.contentResolver.persistedUriPermissions.mapNotNull { it.uri.lastPathSegment }.sorted()
         val editors = host.clip("h264_bf.mp4")
         VideoLoader(app).keepPermission(editors)
@@ -234,9 +279,9 @@ class QueueTest {
         val both = host.clip("h264.mpg")
         listOf(editors, queued, both).forEach { assertTrue(grants.take(it)) }
         VideoLoader(app).keepPermission(both)
-        grants.release(setOf(queued))
+        grants.release { setOf(queued) }
         assertEquals(3, held().size)
-        grants.release(emptySet())
+        grants.release { emptySet() }
         assertEquals(listOf("h264.mpg", "h264_bf.mp4"), held())
         assertNull(app.contentResolver.persistedUriPermissions.find { it.uri == queued })
     }

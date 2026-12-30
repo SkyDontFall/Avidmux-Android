@@ -126,7 +126,7 @@ private class NeedsFile(message: String, val address: String) : Exception(messag
 private class NeedsSpace(message: String) : Exception(message)
 
 /** Why the job of the queue that runs is stopped. */
-private enum class Stop { User, TimeLimit, Guard }
+private enum class Stop { User, TimeLimit }
 
 private const val NOT_WRITTEN = "The list of exports could not be written. Is the storage full?"
 
@@ -359,7 +359,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             null -> return
             Stop.User -> queue.changeAnyway(id) { it.takeIf { job -> job.state == JobState.Done } }
             // Stopped for no fault of the job, which stays where it was.
-            Stop.TimeLimit, Stop.Guard -> queue.changeAnyway(id) { if (it.state == JobState.Done) it else it.copy(state = JobState.Waiting, output = null, run = null) }
+            Stop.TimeLimit -> queue.changeAnyway(id) { if (it.state == JobState.Done) it else it.copy(state = JobState.Waiting, output = null, run = null) }
         }
         stop = null
         if (queueState is ExportState.Running) queueState = ExportState.Idle
@@ -369,13 +369,8 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     private suspend fun CoroutineScope.execute(id: Long) {
         val job = queue[id] ?: return
         var attempt = 1
-        var looked = 0L
         val progress = Progress { value ->
             setQueue(ExportState.Running(job.title, value.toFloat(), attempt, waiting(), queued = true))
-            if (System.nanoTime() - looked > LOOK_EVERY_NS) {
-                looked = System.nanoTime()
-                if (guard.reason() != null) pauseForPhone()
-            }
             isActive
         }
         setQueue(ExportState.Running(job.title, 0f, waiting = waiting(), queued = true))
@@ -478,13 +473,6 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             writing { queue.change(id) { null } }
             releaseGrants()
         }
-    }
-
-    @Synchronized
-    private fun pauseForPhone() {
-        if (stop != null) return
-        stop = Stop.Guard
-        current?.cancel()
     }
 
     /**
@@ -756,8 +744,6 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
 
     private companion object {
         const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        /** How often a running job looks whether the phone is still fine. */
-        const val LOOK_EVERY_NS = 5_000_000_000
         /** Room that stays free beside an export. */
         const val ALWAYS_FREE = 50_000_000L
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/ReelSeam"

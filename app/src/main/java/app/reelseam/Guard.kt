@@ -15,7 +15,7 @@ private const val LOW_BATTERY = 15
 private const val LOOK_AGAIN_MS = 30_000L
 
 /**
- * Whether the queue should wait, because the phone is hot or its battery low. [isOn] is the user's choice; [condition]
+ * Whether the next job of the queue should wait, because the phone is hot or its battery low. [isOn] is the user's choice; [condition]
  * says what is wrong with the phone, and can be replaced for tests.
  */
 class Guard(private val context: Context, private val isOn: () -> Boolean) {

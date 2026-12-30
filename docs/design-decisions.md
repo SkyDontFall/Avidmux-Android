@@ -1280,8 +1280,9 @@ Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked
 
 ### 83. The queue waits for a hot or empty phone
 
-- **Decision:** it waits from the thermal status "severe" on, and at 15 % battery or less without a charger. On by default, with a switch and "Go on now".
+- **Decision:** the next export waits from the thermal status "severe" on, and at 15 % battery or less without a charger. On by default, with a switch and "Go on now". An export that runs is finished.
 - **Why:** nobody watches a queue. A hot phone slows the encoder down anyway, and an empty one ends the job.
+- **Why the one that runs goes on:** until 0.7.0 it was stopped, too. An export cannot be continued, so it began again from zero each time, and one that heats the phone up by itself would never have been done. Android slows a hot phone down on its own.
 
 ### 84. What a preset keeps
 

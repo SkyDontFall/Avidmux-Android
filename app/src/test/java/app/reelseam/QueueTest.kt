@@ -304,20 +304,22 @@ class QueueTest {
     }
 
     @Test
-    fun heatStopsARunningJobWithoutAStrikeAndTheUserMayGoOn() {
+    fun heatHoldsBackOnlyTheNextJobAndTheUserMayGoOn() {
         val exports = app.exports
         var wrong: String? = null
         exports.guard.condition = { wrong }
         exports.onStep = { if (it == JobState.Running) wrong = "the battery is low" }
-        val id = exports.enqueue(job("a")).id
+        val running = exports.enqueue(job("a")).id
+        val next = exports.enqueue(job("b")).id
         waitFor("paused") { exports.busy.value?.paused != null }
-        assertEquals(JobState.Waiting, exports.queue[id]!!.state)
-        assertEquals(0, exports.queue[id]!!.strikes)
-        assertTrue(host.media.entries.isEmpty())
+        // It would begin again from zero, and a long one never end.
+        assertEquals(JobState.Done, exports.queue[running]!!.state)
+        assertEquals(JobState.Waiting, exports.queue[next]!!.state)
+        assertEquals(listOf("a.mp4"), files(pending = 0))
         exports.guard.overrule()
         exports.settle()
-        assertEquals(JobState.Done, exports.queue[id]!!.state)
-        assertEquals(listOf("a.mp4"), files(pending = 0))
+        assertEquals(JobState.Done, exports.queue[next]!!.state)
+        assertEquals(listOf("a.mp4", "b.mp4"), files(pending = 0))
     }
 
     /** A batch has looked at a video and waits for the user, while another job may end. */

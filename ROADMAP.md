@@ -34,7 +34,7 @@ have passed on phones with chips from at least two makers.
 
 ## Last step of every phase: the release on GitHub
 
-When a phase is done, it is released on [GitHub](https://github.com/SkyDontFall/Avidmux-Android/releases), with the user's OK.
+When a phase is done, it is released on [GitHub](https://github.com/SkyDontFall/ReelSeam/releases), with the user's OK.
 The APKs are built from the last commit of the phase.
 
 - **Phase 3:** the debug APK only.
@@ -238,7 +238,7 @@ replace it and the other way round without losing data.
 - More outputs: MOV, FLV, TS, PS, raw streams.
 - **Raw streams** are H.264 and HEVC in Annex B form, video only, for use in other programs. They have no timestamps, no
   sound and mostly no Android support, so they are the one output that needs only the FFmpeg check below, on frames and
-  their order. The app says all this before the export and saves them to `Download/AvidmuxPort`, not among the videos.
+  their order. The app says all this before the export and saves them to `Download/ReelSeam`, not among the videos.
 - **Change rotation or aspect ratio without re-encoding,** by setting it in the output file. Warn that some
   players ignore it. Offer only what the chosen container can store.
 - Media information screen (codec, color, HDR metadata).
@@ -442,29 +442,180 @@ Any picture filter forces a video re-encode. The app must say so.
 
 ## Later phases (not started)
 
-Phases 6 to 9 are directions only. What each one contains, how it works, its limits and when it is done are all open. The user
-decides that when the phase begins, and its `BUILD_PROMPT.md` records it. The order can change too.
+Phases 6 to 9 are plans in short form. The user decides the details when a phase begins, and its `BUILD_PROMPT.md` records them.
+The order can change too. The longer plan is in [an old version of this file](https://github.com/SkyDontFall/ReelSeam/blob/f4f404d13a990c386893468129b1972bbd89c74b/ROADMAP.md#phase-6-layers-not-started).
 
-### Phase 6: layers
+## Autonomous Implementation Mandate (Phase 6 and beyond)
 
-Show more than one picture and hear more than one sound at a time: for example transitions, overlays and background music.
+Starting from Phase 6, the implementing agent has **full architectural, technical, and implementation autonomy**. Everything below defines product outcomes, hard invariants, boundaries, and acceptance criteria—not prescriptive implementation recipes.
 
-### Phase 7: batch work and larger projects
+- **Full ownership of technical choices:** The agent decides internal architecture, rendering/compositing pipelines, storage schemas, concurrency models, IPC mechanisms, UI patterns, caching policies, retention limits, and third-party libraries or ML models.
+- **No blocking on external briefs:** Rather than deferring decisions (such as concurrency caps, cache sizes, model selection, or performance thresholds) to separate planning briefs, the agent benchmarks on the target device, selects the best trade-off, documents the rationale in [docs/design-decisions.md](docs/design-decisions.md), and proceeds.
+- **Non-negotiable invariants:**
+  - **Copying stays the core:** Any edit without effects or layers must continue to export losslessly without re-encoding. Whenever layers, transitions, or effects require re-encoding, the app must clearly inform the user beforehand.
+  - **Non-destructive & undoable:** Edits, transitions, overlays, and add-on outputs must preserve original files, integrate cleanly with undo/redo, and reopen identically from saved projects.
+  - **Landscape parity:** Every new screen, panel, canvas interaction, and control must work properly in both portrait and landscape orientations.
+  - **Offline & private:** Neither the main app nor any add-on may request network access or transmit user data off-device.
+  - **GPL-3.0-or-later compliance:** Audit every new library and ML model license before integration, and update `NOTICE.md`, the in-app license screen, and [docs/basic-version.md](docs/basic-version.md) automatically.
+- **Autonomous engineering guardrails (apply to Phases 6–9):**
+  - **Deterministic golden-media test harness:** Generate synthetic test clips (color bars, burned-in frame timecode, 1 kHz audio beep pulses at known timestamps, dual-camera shifted tracks) so automated tests mathematically verify A/V sync within tolerance (`< 20 ms`), frame-exact transitions, alpha transparency, and chroma key output.
+  - **Explicit performance & memory budgets:** Define and verify concrete pass/fail budgets per phase (peak RSS memory ceiling during 4K export, preview frame-drop threshold that triggers quality step-down, and startup recovery latency) and record measured numbers in [docs/design-decisions.md](docs/design-decisions.md).
+  - **Project schema migration contract:** Every phase that extends the project format (layers, keyframes, transitions, presets, sidecar captions/masks) must bump the schema version and include automated forward-migration tests loading real fixture files from all prior versions (`v1` through `vN`).
+  - **Self-directed quality gate:** Before marking any phase done, run the [design check](docs/design-check.md) (evaluating speed, memory, battery, and simplicity), pass the [phase check](docs/phase-check.md) on desktop and a real phone, fix all regressions, and prepare both debug and signed shipping APKs for release approval.
 
-Make it easier to export many videos, to repeat the same work, and to keep and move large projects.
+---
 
-### Phase 8: captions
+## Phase 6: layers, compositing and motion (not started)
 
-Turn speech into captions, probably as an add-on beside the main app.
+Until Phase 5, one picture is shown at a time. In this phase, multiple visual layers and audio tracks are combined simultaneously. Requires the Phase 5 effects pipeline. Parts A, B, and C follow the incremental build rules of Phase 4 (each leaves a working app, with one combined design check, phase check, and GitHub release at the end of the phase unless split earlier by the user).
 
-### Phase 9: more add-ons
+### Part A: transitions, sound mixing and slideshows
 
-Other functions that may be too large for the main app, such as removing noise, removing backgrounds or translating captions.
+- **Multi-track audio mixing:** Mix multiple simultaneous audio sources into a single output track without digital clipping. If automatic attenuation or limiting is applied to prevent clipping, notify the user.
+- **Segment transitions:**
+  - Support **crossfade** (video and audio), **wipe**, **slide**, and **zoom** between adjacent segments.
+  - Transitions consume only existing frames inside the adjacent segments—shortening the total edit by the transition duration and displaying that clearly—and cannot exceed the length of the shorter segment.
+  - Cutting, moving, or deleting a segment in a way that invalidates a transition must atomically remove that transition in the same undo step and notify the user.
+- **Photo slideshow generator:** Let the user select photos, set their order, per-photo duration, transition type, and optional slow zoom. Respect EXIF orientation tags automatically. The result must materialize as a standard editable timeline project that can be modified further.
+
+### Part B: multi-layer video, graphics and compositing
+
+- **Layer tracks & track controls:** Support multiple overlay tracks above the main video track holding video clips, static images, animated images, or text. Provide per-track **Mute**, **Hide**, and **Lock** toggles so synced tracks cannot be shifted accidentally.
+- **Multi-video compositing & direct manipulation:** Support playing and compositing multiple videos simultaneously. Users can move and resize layers directly on the canvas with touch gestures or via exact numeric inputs. Each layer has independent crop, opacity, z-order, start/end timing, and volume controls.
+- **Canvas alignment snapping & safe-area guides:** Provide center-line and rule-of-thirds snapping when dragging layers or text on the canvas, plus toggleable safe-area overlays (e.g., 9:16 social/Reels/Shorts margins).
+- **Blend modes & basic shape masking:** Support standard layer blend modes (`Multiply`, `Screen`, `Overlay`) and simple geometric masks (rectangle, circle, vignette) with configurable edge feathering.
+- **Split-screen layouts:** Provide side-by-side, top-and-bottom, and up to 4-pane grid layouts with draggable divider borders.
+- **Animated overlays:** Support GIF and APNG with transparency (play-once or loop). Benchmark and include animated WebP if licensing (`libwebp`) and performance fit cleanly.
+- **Adaptive concurrency & preview scaling:** Benchmark concurrent decode and composite throughput on the target phone to set a safe layer concurrency limit. If real-time preview falls behind, dynamically lower preview quality and notify the user. Export quality is never reduced.
+- **HDR/SDR consistency:** Mixed HDR and SDR layers must follow the mixed-edit color-space and tone-mapping rules from Phase 5.
+- **Audio-based multi-source alignment:** Align two recordings of the same event (e.g., dual cameras or camera plus external recorder) by analyzing their audio tracks. Display a confidence score, leave alignment untouched when no reliable match is found, and measure/report clock drift on long recordings.
+- **Background proxy media:** Optionally generate lightweight stand-in copies of heavy source videos in a bounded app cache for smooth editing and playback. Automatically regenerate evicted proxies when needed. Exports, still previews, and frame grabs always use the original source files.
+
+### Part C: keyframed motion, chroma key and audio workflows
+
+- **Keyframe animation with easing:** Animate a layer's position, scale, rotation, and opacity over time via timeline keyframes. Support per-keyframe easing curves (`Linear`, `Ease In`, `Ease Out`, `Ease In-Out`).
+- **Green screen (chroma key):** Make a chosen key color transparent with configurable strength/threshold and edge softness.
+- **Speech-driven audio ducking:** Automatically lower background music volume when speech is detected, with user-configurable attenuation depth and attack/release speed.
+- **Beat detection & rhythm snapping:** Analyze music tracks to place beat markers on the timeline that integrate with Phase 4 snapping. Allow manual tempo (BPM) entry and beat-grid offset shifting for tracks where auto-detection is inaccurate.
+- **Live voiceover recording:** Record voiceover directly while the edit plays. Request microphone permission only when the user taps "Record", stop recording immediately if the app leaves the foreground, save the recording as a standalone project-referenced audio file, and compensate for device audio latency so the recording lands where it was spoken.
+
+**Compositing performance mandate:** Before building Part B, benchmark dual-1080p and dual-4K compositing across available decoder options and adopt the rendering path (GPU/OpenGL/Vulkan vs. CPU) that meets performance and memory budgets. Document the findings in [docs/design-decisions.md](docs/design-decisions.md).
+
+**Done when:** Using both real clips and the golden-media test harness, an edit combining a crossfade, two simultaneous videos, a masked/blended layer, a keyframed eased animated overlay, and ducked background music plays smoothly, exports with matching visuals and A/V sync within `< 20 ms`, and reopens identically from a saved project (including backward compatibility with prior project versions).
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the [release on GitHub](#after-the-phase-check-the-release-on-github).
+
+---
+
+## Phase 7: batch work and larger projects (not started)
+
+"Larger projects" has no dependency on the job queue; the agent may implement Parts A, B, and C in whichever order is cleanest.
+
+### Part A: export presets, edit templates and batch naming
+
+- **Export presets:** Save reusable export profiles containing encoder/container settings, audio processing, and filter chains—with no timestamps, file paths, or track indices so they apply to any video. Validate compatibility against each video and device before enqueueing, surfacing unsupported options upfront.
+- **Edit templates:** Repeat the cut structure of a single-video, chronologically ordered edit across multiple videos (e.g., trimming identical intros/outros from a series), optionally paired with an export preset.
+  - Reject edits containing multiple source videos, layers, or external audio tracks with a clear reason.
+  - Store cuts as time offsets (never frame numbers) anchored to either the start or the end of the file, landing on the first frame at or after that time (with standard keyframe snapping for lossless exports).
+  - Never guess or silently alter incompatible files: exclude videos that are too short or produce overlapping cuts, explaining why.
+  - Show a pre-flight summary of every video's resulting length, adjusted cut points, and errors before execution begins.
+- **Batch output naming templates:** Support filename pattern tokens (e.g., `{name}_cut`, `{name}_{date}`, `{index}`) for queued exports and templates while preserving the never-overwrite guarantee from Phase 4.
+
+### Part B: fault-tolerant background job queue
+
+- **Scope:** Queue video exports and audio-only exports in the background. Frame grabs remain immediate and outside the queue.
+- **Persistence & survival contract:** Persist queue state after every state transition so the queue satisfies every row below:
+
+| What happens | Required queue behavior | Strike against the running job |
+|---|---|---|
+| The app is backgrounded or screen turned off | Keeps running | No |
+| App crashes, or Android kills it for memory/resources | Preserved; resumes when the user reopens the app (never auto-restarts silently) | Yes |
+| Phone restarts or app is updated | Preserved; resumes when the user reopens the app | No (unclear cause counts, e.g., Android 10) |
+| User force-stops the app | Preserved; resumes when the user reopens the app | No (unclear cause counts, e.g., Android 10) |
+| Android background execution time limit is reached | Pauses cleanly; resumes when the user opens the app | No |
+| Insufficient free space before a job starts | Job waits as "needs space"; remaining jobs proceed | No |
+| Source video moved, changed, or unreadable | Job waits as "needs its file" (with relink flow); remaining jobs proceed | No |
+| Device overheats or battery drops below threshold (if enabled) | Pauses cleanly; resumes when safe or user resumes | No |
+
+- **Thermal & battery-aware throttling:** Provide a user-toggleable guard (using Android thermal status APIs such as `PowerManager.getCurrentThermalStatus()` and battery state) to pause batch exports during overheating or low battery without counting as a strike.
+- **Poison-pill protection (two-strike rule):** Interrupted jobs delete their partial outputs and restart from the beginning. After two self-attributable interruptions (crashes, resource kills, or unidentifiable kills on older Android versions), mark the job as failed with the reason so it cannot block the queue forever. Provide a manual "Try again" action that resets strikes to zero. Use `ApplicationExitInfo` on Android 11+ and reliable reboot detection to avoid false strikes.
+- **Exactly-once, idempotent output publication:** Persist lifecycle milestones before advancing to the next step so no job is ever lost or exported twice across process death:
+  1. Running (recording pending/hidden output file URIs/paths).
+  2. Output complete (written, closed, and flushed to storage).
+  3. Output published (visible to other apps / MediaStore).
+  4. Job finished.
+  - On startup, recover Step 1 jobs by deleting unfinished files and re-queuing under strike rules; recover Step 2/3 jobs by idempotently publishing if still pending (`IS_PENDING`) and marking finished with no strike. Handle already-visible or user-deleted outputs gracefully (flagging Step 2 missing files as "result missing" with "Try again").
+  - **Startup ordering:** Recovery must finish *before* orphan-file cleanup (`ExportManager.cleanUp`) or new exports begin, and must handle Android 10 safely via the persisted Step 1 output addresses.
+- **Storage & URI permission hygiene:**
+  - Verify free storage before each queued job starts.
+  - Take persistable read permissions when adding media (warning immediately if the source provider disallows it). Manage Android's persistable URI quota carefully: release only permissions acquired by the queue when confirmed unused by any job, active edit, recent file, or saved project (when in doubt, keep it).
+- **Android 15+ background time limits:** Handle `mediaProcessing` foreground service timeouts (`Service.onTimeout` / 6 hours per 24 hours in background): stop the active job within the grace window, delete partial output, return it to the front of the queue with no strike, notify the user of remaining jobs and to reopen the app, and auto-resume upon foreground entry. If a single job exhausts an entire background window on its own, classify it as "too long for the background" (requiring foreground execution) so other jobs can proceed. Verify foreground-open exemption on-device.
+
+### Part C: larger projects
+
+- **Collect a project:** Archive a project and all referenced media (videos, sounds, images, and sidecar add-on outputs) into a user-chosen folder by **copying** (never moving) after checking free space. On another phone or fresh install, picking that folder once relinks every asset automatically via metadata (name, size, duration).
+- **Reusable intro, outro and watermark:** Save branding assets once for one-tap insertion into any edit or preset-driven batch application. Automatically adapt overlays to the edit's resolution and aspect ratio; intros/outros follow Phase 2 lossless join rules and warn if they force a re-encode.
+- **Automatic project versions:** Automatically retain timestamped, edit-only project snapshots (bounded retention chosen and documented by the agent) that users can open as new projects without duplicating media files.
+
+**Done when:** Using debug-only crash-injection hooks (simulating process death at all 4 lifecycle steps, low disk space, and `adb`-shortened Android 15+ FGS timeouts), a queue of 5+ jobs (including a missing-file job) completes every recovery scenario with zero lost or duplicated outputs and accurate strike counts (two force-stops on Android 11+ and two time-limit pauses on any version never fail a job). One edit template executes cleanly across mixed frame rates and lengths (excluding a too-short clip) with batch naming tokens. A collected project (2 videos, external audio, image) reopens after wiping app data or on a second device and exports an identical result.
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the [release on GitHub](#after-the-phase-check-the-release-on-github).
+
+---
+
+## Phase 8: captions add-on & unified add-on protocol (not started)
+
+Automatic on-device speech-to-text captions. Because speech models are large, this ships as a **separate, optional APK** so the main app stays lean. This phase depends only on Phase 5 and the Phase 4 signing key and may be built before Phases 6 and 7.
+
+### Unified ReelSeam Add-On Protocol (v1)
+
+Design one reusable, versioned cross-app contract in Phase 8 that also powers all Phase 9 add-ons without retrofitting:
+
+- **Strict isolation & zero main-app bloat:** The main app works completely without any add-on installed and contains no add-on engines or model weights. Uninstalled add-on menu items explain what the add-on does, its approximate APK size, and where to get it.
+- **Signature-locked IPC:** Restrict cross-app communication exclusively to APKs signed with the same Phase 4 release key (`signature`-level Android permission).
+- **Large-payload streaming:** Transfer audio, frames, and masks via `ParcelFileDescriptor` / shared memory (never hitting Android's 1 MB Binder limit).
+- **Protocol & capability negotiation:** Expose explicit protocol version numbers and capability discovery so version mismatches tell the user clearly which APK to update.
+- **Offline, progress, cancellation & crash isolation:** Neither APK may request network access. Progress updates and cancellation match export UX; if an add-on crashes or is killed by Android, the main app's edit remains intact and displays a clear error.
+
+### Captions Add-On Requirements
+
+- **Data minimization:** The main app sends only the edit's audio payload—never video frames or filenames—and receives timestamped captions back.
+- **Editing & timeline sync:** Present captions in an editable list inside the main app, supporting SRT export and Phase 5 burn-in subtitles. Subsequent timeline cuts keep captions synchronized with their spoken audio.
+- **Silence & speech-segment navigation (optional rough-cut helper):** Leverage caption timestamps to let users jump between spoken segments or highlight/select long silences for quick trimming.
+- **Autonomous engine & model selection:** Benchmark on-device engines and models (starting with `whisper.cpp` and competitive GPL-compatible alternatives) on the test phone for APK size, peak heap/native RAM, cold-start inference speed, word error rate, timestamp accuracy, language support, distribution size limits, and licensing. Document the selection and measured smoke-test budgets in [docs/design-decisions.md](docs/design-decisions.md).
+
+**Done when:** With the add-on installed, a known speech test clip produces captions within documented word-error, timing, memory, and speed budgets. Without the add-on, with a mismatched protocol version, and when the add-on is killed mid-job, the main app stays stable and reports what went wrong. Automated APK inspection confirms zero speech-engine code or weights exist in the main app APK.
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the [release on GitHub](#after-the-phase-check-the-release-on-github), for both apps.
+
+---
+
+## Phase 9: modular on-device AI add-ons (not started)
+
+Each capability below ships as its own standalone APK built on the **ReelSeam Add-On Protocol v1** from Phase 8, inheriting all signature-security, offline, versioning, progress/cancel, crash-isolation, and on-device memory/speed smoke-test requirements. Add-ons ship independently in the order chosen by the user.
+
+| Add-on | Main app sends | Add-on returns | Requires |
+|---|---|---|---|
+| **Speech background noise removal** | Audio of one track | Cleaned audio of exact identical duration | Phase 8 |
+| **Person background removal (no green screen)** | Downscaled frames of one chosen clip (no filename) | Per-frame alpha segmentation mask | Phases 6 & 8 |
+| **Caption translation** | Timestamped caption text | Translated text preserving timestamps | Phase 8 |
+
+- **Non-destructive & portable results:** Original media is never altered. Cleaned audio, segmentation masks, and translations are toggleable, undoable, and stored as sidecar data alongside the project so exports produce identical results even if the add-on is later removed—and travel automatically when a project is collected in Phase 7.
+- **Controls & privacy notices:**
+  - **Noise removal:** Support wet/dry blending with the original track. *(Autonomy note: if benchmarking finds a GPL-compatible noise-suppression model small enough to bundle into the main app with negligible APK impact, document the numbers and decide or propose direct integration.)*
+  - **Background removal:** Show a clear one-time notice the first time video frames leave the main app for this add-on. Support mask edge softness/feathering.
+  - **Caption translation:** Present translations as editable drafts alongside the original text with a clear notice that machine translations may be inaccurate. Decide the cleanest packaging strategy for language-pair models.
+- **Autonomous engine & model selection:** Benchmark candidate engines/models on real hardware for size, peak memory, latency, output quality, and GPL compatibility before implementation, documenting budgets and trade-offs in [docs/design-decisions.md](docs/design-decisions.md).
+
+**Done when (for each add-on):** Output on test clips meets documented quality, A/V sync, peak-memory, and speed budgets; exports succeed identically after uninstalling the add-on; and the main app handles absent add-ons, protocol mismatches, and mid-run kills cleanly.
+
+**Last steps:** the [design check](docs/design-check.md), then the [phase check](docs/phase-check.md), then the [release on GitHub](#after-the-phase-check-the-release-on-github), for the main app and the add-on.
+
+---
 
 ## Idea: a small version for very basic use (not decided)
 
-The user wants to be able to make a stripped-down app later. [docs/basic-version.md](docs/basic-version.md) lists what each library does, its size,
-what is lost without it, and where to start in the code. Update it when a phase adds a library.
+Maintain clean library boundaries so a stripped-down variant can be built later. Update [docs/basic-version.md](docs/basic-version.md) whenever any phase adds a library (recording what it does, its size impact, what breaks without it, and code entry points).
 
 ## Not planned
 
@@ -496,12 +647,8 @@ Possible, but left out by choice:
 
 ## License
 
-Open source, GPL-3.0-or-later. x264, x265 and FFmpeg's GPL filters (for example `eq`, `hqdn3d` and
-`delogo`) can be used. Anyone who receives the app must be offered its source.
+Open source, GPL-3.0-or-later. x264, x265 and FFmpeg's GPL filters (for example `eq`, `hqdn3d` and `delogo`) can be used. Anyone who receives the app must be offered its source.
 
-Before a new library goes in, check that the license of the version used fits the GPL. Then add it to `NOTICE.md`, the
-license screen and its source links. Planned so far: x264, x265, SVT-AV1 and libvpx (Phase 4), and zimg, libass,
-FreeType, FriBidi, HarfBuzz and vid.stab (Phase 5). Animated WebP needs libwebp (Phase 4).
-An add-on that is its own app has its own list.
+Before a new library or ML model goes in, verify that the license of the version used is compatible with GPL-3.0-or-later. Then add it to `NOTICE.md`, the in-app license screen, and its source links. Planned so far: x264, x265, SVT-AV1 and libvpx (Phase 4), and zimg, libass, FreeType, FriBidi, HarfBuzz and vid.stab (Phase 5). Animated WebP needs libwebp (Phase 4). Each add-on of Phases 8 and 9 maintains its own attribution list for its engine and model weights.
 
 Patent licensing for codecs is separate from the GPL and worth checking before wide distribution.

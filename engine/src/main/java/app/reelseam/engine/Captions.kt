@@ -32,7 +32,9 @@ fun captionsIn(srt: String): List<Caption>? {
     if (starts.isEmpty()) return if (srt.isBlank()) emptyList() else null
     return starts.mapIndexedNotNull { n, at ->
         val t = TIMES.matchEntire(lines[at])!!.groupValues.drop(1)
-        fun time(i: Int) = ((t[i].toLong() * 60 + t[i + 1].toLong()) * 60 + t[i + 2].toLong()) * 1000 + t[i + 3].padEnd(3, '0').toLong()
+        // Damaged files can have numbers of any length. These are too late to be shown, and small enough to count with.
+        fun number(i: Int) = (t[i].toIntOrNull() ?: Int.MAX_VALUE).toLong()
+        fun time(i: Int) = ((number(i) * 60 + number(i + 1)) * 60 + number(i + 2)) * 1000 + t[i + 3].padEnd(3, '0').toLong()
         // Before the next times come an empty line and its number.
         var end = starts.getOrNull(n + 1) ?: lines.size
         if (end < lines.size && end - 1 > at && lines[end - 1].trim().toIntOrNull() != null) end--

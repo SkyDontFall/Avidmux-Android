@@ -10,6 +10,7 @@ import app.reelseam.engine.EngineException
 import app.reelseam.engine.Project
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONException
@@ -93,15 +94,22 @@ class ProjectStore(private val context: Context) {
         }
     }
 
-    fun loadSession(): Session? = try {
+    /** Null if there is none, or if it cannot be read, which [onDamaged] is told. */
+    fun loadSession(onDamaged: (Exception) -> Unit): Session? = try {
         val json = JSONObject(sessionFile.readFully().decodeToString())
         val file = json.optJSONObject("file")?.let { ProjectFile(Uri.parse(it.getString("uri")), it.getString("name")) }
         Session(Project.fromJson(json.getString("project")), file, json.getBoolean("unsaved"))
-    } catch (_: IOException) {
+    } catch (_: FileNotFoundException) {
         null // there is none
-    } catch (_: JSONException) {
-        null
-    } catch (_: EngineException) {
+    } catch (e: Exception) {
+        if (e !is IOException && e !is JSONException && e !is EngineException) throw e
+        // Kept for a look at it, as the next edit writes over the file.
+        try {
+            sessionFile.baseFile.copyTo(File(sessionFile.baseFile.path + ".damaged"), overwrite = true)
+        } catch (_: IOException) {
+            // A full phone must not stop the app here.
+        }
+        onDamaged(e)
         null
     }
 

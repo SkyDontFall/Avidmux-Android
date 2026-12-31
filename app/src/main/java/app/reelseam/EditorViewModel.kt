@@ -321,7 +321,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             for (frame in wantedFrame) showFrame(frame)
         }
-        _state.update { it.copy(lastSession = store.loadSession(), recents = store.recents()) }
+        val last = store.loadSession {
+            log.error("Reading the last edit", it)
+            say("The last edit could not be opened. " + if (it is EngineException) it.message else "Its file is damaged.")
+        }
+        _state.update { it.copy(lastSession = last, recents = store.recents()) }
         viewModelScope.launch { keepSession() }
     }
 

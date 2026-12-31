@@ -151,8 +151,10 @@ class CaptionsTest : ScreenTest() {
         make()
         openSubtitles()
         val from = track.from as SubtitlesFrom.Added
+        assertTrue("on at first", track.isDefault)
         tap("Draw into the picture")
         waitFor("drawn") { draft.timeline.draws(from) }
+        assertFalse("players would show the texts twice", track.isDefault)
         screen.onNodeWithText("Draw into the picture").performScrollTo().assertIsSelected()
         fun drawn() = draft.timeline.segments[0].effects.subtitles!!.file!!.file.readText()
         assertTrue(drawn(), "w0." in drawn())

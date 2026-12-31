@@ -233,6 +233,9 @@ set by touch and are right in the exported file. Sharpen and denoise could be se
 
 Not looked at on the screen: the other sound filters, HDR on an HDR screen, the phone's decoder with `PHONES`. Nothing was checked by ear.
 
+On 31 December 2026, on `1b8fabb` (Phase 8): all tests of the engine and the app passed again, and `testclips/shipping_tests.py` in one run
+(35 of 35).
+
 ## Bug 35, repaired
 
 (P) `HardwareDecodingTest`, 26 December 2026, on the third test phone, with the new FFmpeg build. Before the repair,

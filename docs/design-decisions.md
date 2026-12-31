@@ -1361,9 +1361,9 @@ The protocol itself is described in [add-ons.md](add-ons.md).
 |---|---|---|---|
 | Word errors, clear English speech | at most 10 % | 6.4 % | 4.3 % of 1,601 words (another, shorter part of the same collection) |
 | Start of a word | typically within 100 ms, 90 % within 300 ms | 45 ms, 145 ms | not measured again |
-| Memory of the add-on's process | at most 450 MB | 305 MB, for 13 minutes as for 4 | 290 MB (PSS; 375 MB with shared parts), for 10 minutes |
+| Memory of the add-on's process | at most 450 MB | 305 MB, for 13 minutes as for 4 | 285 to 290 MB (PSS; 375 MB with shared parts), for 10 minutes |
 | Memory of ReelSeam for it | no more than for an export | not measured | 182 MB, no more than with the video only open |
-| Time | shorter than the sound on the test phone | 0.04 of it with 4 threads | 0.25: 155 s for 613 s, while the phone stayed cool |
+| Time | shorter than the sound on the test phone | 0.04 of it with 4 threads | 0.18 to 0.25: 111 to 155 s for 613 s, while the phone stayed cool |
 | Size of the add-on | at most 80 MB | 64 MB | the same |
 
 **Other languages** have no budget, and are clearly worse. Two minutes each of read books, German and Spanish, with old words and spelling: 29.6 % and

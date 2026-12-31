@@ -563,7 +563,7 @@ Until Phase 5, one picture is shown at a time. In this phase, multiple visual la
 
 ---
 
-## Phase 8: captions add-on & unified add-on protocol (built, not yet tested on a phone)
+## Phase 8: captions add-on & unified add-on protocol (done, 31 December 2026)
 
 Automatic on-device speech-to-text captions. Because speech models are large, this ships as a **separate, optional APK** so the main app stays lean. This phase depends only on Phase 5 and the Phase 4 signing key and may be built before Phases 6 and 7.
 

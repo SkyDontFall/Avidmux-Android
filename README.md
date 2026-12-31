@@ -68,7 +68,7 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 
 ### Subtitles, Chapters & Utility Exports
 - **Subtitles & chapters:** SRT/ASS and embedded text subtitles that automatically follow your cuts, plus chapter generation from named markers.
-- **Captions from speech:** With the separate, free add-on **ReelSeam Captions**, the app writes down what is said, on your phone and without the internet. Correct the texts, export them as a subtitle track or an SRT file, or draw them into the picture. *(On the way to 0.8.0, not released yet.)*
+- **Captions from speech:** With the separate, free add-on **ReelSeam Captions**, the app writes down what is said, on your phone and without the internet. Correct the texts, export them as a subtitle track or an SRT file, or draw them into the picture. *(New in 0.8.0.)*
 - **Quick exports:** Export PNG/JPEG frame sequences (up to 300 frames), animated GIFs and WebP clips, contact sheets (up to 200 frames), or import image sequences.
 - **Workflow polish:** Save and reopen projects, automatic crash recovery, Android Share / "Open with" integration, and background exports with live notification progress.
 
@@ -114,21 +114,24 @@ To install a side-by-side test build without touching your installed app data:
 
 ## Architecture
 
-ReelSeam is split cleanly into two Gradle modules:
+ReelSeam is split cleanly into Gradle modules. The captions add-on is a second APK.
 
 | Module | Stack | Responsibility |
 | :--- | :--- | :--- |
 | `:app` | Kotlin, Jetpack Compose, Material 3, Media3 ExoPlayer | Editor UI, timeline & waveform cache, split-screen compare, project storage, foreground `ExportService` |
 | `:engine` | C++, JNI, FFmpeg 9.1, dav1d, x264, x265, SVT-AV1, libvpx, vid.stab, libass | Pure native media engine with zero UI dependencies—remuxing, decoding, filters, audio DSP, stabilization, and encoding |
+| `:addon` | Kotlin | The protocol between the app and an add-on |
+| `:captions` | C++, Kotlin, whisper.cpp | The separate **ReelSeam Captions** add-on: speech to text |
 
 ---
 
 <details>
-<summary><strong>Current Status &amp; Known Limitations (v0.7.0 alpha)</strong></summary>
+<summary><strong>Current Status &amp; Known Limitations (v0.8.0)</strong></summary>
 
-ReelSeam is under active development (Phases 1–7 built). The export queue, batches and collected projects passed their checks on one phone ([docs/phase-7-checks.md](docs/phase-7-checks.md)). A few checks by hand from 0.6.0 are still open; [docs/phase-6-checks.md](docs/phase-6-checks.md) lists them. Please keep the following current constraints in mind:
+ReelSeam is under active development (Phases 1–8 built). The export queue, batches and collected projects passed their checks on one phone ([docs/phase-7-checks.md](docs/phase-7-checks.md)). A few checks by hand from 0.6.0 are still open; [docs/phase-6-checks.md](docs/phase-6-checks.md) and [docs/phase-8-checks.md](docs/phase-8-checks.md) list them. Please keep the following current constraints in mind:
 
 - **Device coverage:** Primarily tested so far on one Android 16 phone (`arm64-v8a`, Android 10+ supported). Bug reports from other devices and Android versions are welcome.
+- **Captions:** Clear English speech is written down well. Other languages are clearly worse (measured: German and Spanish).
 - **Smart-cut:** Pure stream-copy cuts snap to keyframes; hybrid smart-cut (re-encoding only boundary GOPs) is not yet enabled in the app UI (see [docs/smart-cut.md](docs/smart-cut.md)).
 - **Open-GOP streams:** Stream-copy boundaries respect IDR keyframe constraints.
 - **HDR metadata:** Dolby Vision and HDR10+ dynamic metadata are dropped when re-encoding.

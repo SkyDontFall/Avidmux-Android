@@ -133,6 +133,7 @@ private class NeedsSpace(message: String) : Exception(message)
 /** Why the job of the queue that runs is stopped. */
 private enum class Stop { User, TimeLimit }
 
+private const val TIME_OVER = "Android ended the time for work in the background."
 private const val NOT_WRITTEN = "The list of exports could not be written. Is the storage full?"
 
 /** A file that an export has written and not yet shown to others. */
@@ -178,6 +179,8 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     // The export that runs at once.
     @Volatile private var quick: Job? = null
     private var quickState: ExportState = ExportState.Idle
+    /** Whether a time limit stopped it, and not the user, who needs no message. */
+    @Volatile private var outOfTime = false
 
     // The queue. These change only while this is locked.
     private var queueState: ExportState = ExportState.Idle
@@ -232,6 +235,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     /** Runs an export now, apart from the queue. */
     fun start(work: ExportJob) {
         if (quickState is ExportState.Running) return
+        outOfTime = false
         setQuick(ExportState.Running(work.title, 0f))
         log.add("Export: ${work.summary}")
         ExportService.start(context)
@@ -258,7 +262,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 created.forEach { outputs.delete(it.toString()) }
                 log.error("Export stopped", e)
                 when (e) {
-                    is CancellationException -> ExportState.Idle
+                    is CancellationException -> if (outOfTime) ExportState.Failed("$TIME_OVER Open ReelSeam and export again.") else ExportState.Idle
                     is EngineException -> ExportState.Failed(e.message!!)
                     is IOException -> ExportState.Failed("The file could not be saved: ${e.message}")
                     else -> throw e
@@ -275,6 +279,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
      */
     suspend fun <T : Any> alongside(doing: String, title: String, work: suspend (Progress) -> T): T? {
         if (quickState is ExportState.Running) return null
+        outOfTime = false
         setQuick(ExportState.Running(title, 0f, doing = doing))
         ExportService.start(context)
         var result: T? = null
@@ -289,6 +294,10 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                     isActive
                 }
             } catch (e: CancellationException) {
+                if (outOfTime) {
+                    end = ExportState.Failed("$doing $title was stopped. $TIME_OVER Open ReelSeam and start it again.", isExport = false)
+                    tell(end, 0)
+                }
                 throw e
             } catch (e: Exception) {
                 log.error(doing, e)
@@ -532,10 +541,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
 
     /**
      * Android's time for work in the background is used up. The job that runs stays first in the queue, and nothing
-     * starts until the app is seen.
+     * starts until the app is seen. What runs apart from the queue ends, and says why.
      */
     fun timeLimit() {
-        quick?.cancel()
+        quick?.takeIf { it.isActive }?.let {
+            outOfTime = true
+            it.cancel()
+        }
         val message = synchronized(this) {
             if (!working) return
             halted = true
@@ -549,7 +561,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 current?.cancel()
             }
             val left = queue.jobs.value.count { it.state == JobState.Waiting || it.state == JobState.Running }
-            val text = "Android ended the time for work in the background. " + (if (left == 1) "1 export waits." else "$left exports wait.") +
+            val text = "$TIME_OVER " + (if (left == 1) "1 export waits." else "$left exports wait.") +
                 " Open ReelSeam to go on." + if (alone) " ${job!!.title} is too long for the background, so it runs only while the app is open." else ""
             ExportState.Failed(text, waits = true).also { notice = it }
         }

@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +32,7 @@ import app.reelseam.engine.Fact
 import app.reelseam.engine.Footage
 import app.reelseam.engine.Languages
 import app.reelseam.engine.Segment
+import app.reelseam.engine.ShownCaption
 import app.reelseam.engine.SubtitleFile
 import app.reelseam.engine.SubtitleInfo
 import app.reelseam.engine.SubtitleTrack
@@ -40,6 +42,8 @@ import app.reelseam.engine.kept
 import app.reelseam.engine.shown
 import app.reelseam.engine.storesStyles
 import app.reelseam.engine.storesSubtitles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The subtitle tracks of the result. */
 @Composable
@@ -77,8 +81,12 @@ private fun EditorState.nameAtFrame(draft: Draft) = videos.getValue(draft.timeli
 private fun TrackCard(state: EditorState, draft: Draft, videos: List<Footage>, i: Int, track: SubtitleTrack, model: EditorViewModel, onClose: () -> Unit) {
     var reading by rememberSaveable { mutableStateOf(false) }
     val added = track.from as? SubtitlesFrom.Added
+    // Not on the main thread, as many texts and cuts take a while. With what they were made from, as those of before stay until then.
+    val found by produceState<Pair<Any, List<ShownCaption>?>?>(null, draft.timeline, added) {
+        value = withContext(Dispatchers.Default) { (draft.timeline to added) to added?.let { draft.timeline.shown(it) } }
+    }
     // Null if this app cannot change them, such as those of ASS files.
-    val texts = remember(draft.timeline, added) { added?.let { draft.timeline.shown(it) } }
+    val texts = found?.second
     var choosingLanguage by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     val infos = track.infoIn(videos)
@@ -104,9 +112,9 @@ private fun TrackCard(state: EditorState, draft: Draft, videos: List<Footage>, i
             }
             if (infos.values.any { it.tellsPlace }) Small("Its text says where the camera was. Exports leave it out unless you choose \"Keep the place\" there.")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (texts != null) {
+                if (texts != null && added != null) {
                     RayChip(false, { reading = true }, { Text("Texts…") })
-                    val drawn = remember(draft.timeline, added) { draft.timeline.draws(added!!) }
+                    val drawn = remember(draft.timeline, added) { draft.timeline.draws(added) }
                     RayChip(drawn, { model.drawCaptions(i, !drawn) }, { Text("Draw into the picture") })
                 }
                 RayChip(false, { choosingLanguage = true }, { Text("Language…") })
@@ -118,7 +126,7 @@ private fun TrackCard(state: EditorState, draft: Draft, videos: List<Footage>, i
             }
         }
     }
-    if (reading && texts != null) CaptionSheet(state, draft, i, texts, model, { reading = false }) { reading = false; onClose() }
+    if (reading && texts != null) CaptionSheet(state, draft, i, texts, found?.first == draft.timeline to added, model, { reading = false }) { reading = false; onClose() }
     if (naming) TypingDialog({ naming = false }) { tight ->
         TextEntry("Name of the track", "Name", "Save", tight, { naming = false }, { name: String -> naming = false; change { it.copy(name = name) } }, track.name, "Players show it beside the language.") { it.trim() }
     }

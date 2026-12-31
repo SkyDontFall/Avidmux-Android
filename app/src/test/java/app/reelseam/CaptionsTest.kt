@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -45,7 +46,10 @@ class CaptionsTest : ScreenTest() {
     }
 
     private fun tap(text: String) {
-        val node = screen.onAllNodesWithText(text).onFirst()
+        // The texts of a track are looked for in the background, and cannot be tapped while they are old.
+        val nodes = screen.onAllNodes(hasText(text) and isEnabled())
+        waitFor(text) { nodes.fetchSemanticsNodes().isNotEmpty() }
+        val node = nodes.onFirst()
         // Dialogs do not scroll.
         runCatching { node.performScrollTo() }
         node.performClick()

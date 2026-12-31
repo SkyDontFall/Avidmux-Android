@@ -136,6 +136,13 @@ private enum class Stop { User, TimeLimit }
 private const val TIME_OVER = "Android ended the time for work in the background."
 private const val NOT_WRITTEN = "The list of exports could not be written. Is the storage full?"
 
+/** Room that stays free beside an export or a collection. */
+internal const val ALWAYS_FREE = 50_000_000L
+
+/** In debuggable builds, a test can say in a file how much is free. */
+internal fun toldFree(context: Context): Long? = File(context.filesDir, "free_bytes")
+    .takeIf { context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && it.exists() }?.readText()?.trim()?.toLongOrNull()
+
 /** A file that an export has written and not yet shown to others. */
 private class Written(val uri: Uri, val mimeType: String, val folder: String, val note: String?)
 
@@ -677,12 +684,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return videos to sounds
     }
 
-    /** In debuggable builds, a test can say in a file how much is free. */
-    private fun free(): Long {
-        val told = File(context.filesDir, "free_bytes")
-        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && told.exists()) told.readText().trim().toLongOrNull()?.let { return it }
-        return (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
-    }
+    private fun free(): Long = toldFree(context) ?: (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
 
     /**
      * A guess, on the large side, of what the file will need. An export that runs out all the same fails, and only the user
@@ -814,8 +816,6 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
 
     private companion object {
         const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        /** Room that stays free beside an export. */
-        const val ALWAYS_FREE = 50_000_000L
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/ReelSeam"
         val AUDIO_FOLDER = Environment.DIRECTORY_MUSIC + "/ReelSeam"
         val PICTURE_FOLDER = Environment.DIRECTORY_PICTURES + "/ReelSeam"

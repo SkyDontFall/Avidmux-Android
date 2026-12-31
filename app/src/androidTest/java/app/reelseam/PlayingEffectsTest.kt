@@ -25,6 +25,7 @@ import app.reelseam.engine.Footage
 import app.reelseam.engine.FrameRate
 import app.reelseam.engine.ImageFiles
 import app.reelseam.engine.KeyColor
+import app.reelseam.engine.KeyMatrix
 import app.reelseam.engine.Layer
 import app.reelseam.engine.LayerContent
 import app.reelseam.engine.LayerStyle
@@ -83,9 +84,13 @@ class PlayingEffectsTest {
         return if (mean == 0.0) 99.0 else 10 * log10(255.0 * 255.0 / mean)
     }
 
-    /** Plays [segments] from [from] for a while, pauses, and compares. Returns what it found, for the message. */
-    private fun compare(name: String, video: VideoSource, segments: List<Segment>, size: PictureSize, from: Int = 0, layers: List<Layer> = emptyList(), uriOf: (Footage) -> Uri): String {
+    /**
+     * Plays [segments] from [from] for a while, pauses, and compares. Returns what it found, for the message.
+     * The picture has to be clearly less like the one with any of [others] in place of [layers].
+     */
+    private fun compare(name: String, video: VideoSource, segments: List<Segment>, size: PictureSize, from: Int = 0, layers: List<Layer> = emptyList(), others: List<Layer> = emptyList(), uriOf: (Footage) -> Uri): String {
         val tracks = layers.map { LayerTrack(listOf(it)) }
+        var next = 0.0
         val timeline = Timeline.of(segments)
         val output = OutputPicture(video, size)
         lateinit var player: EditPlayer
@@ -127,13 +132,18 @@ class PlayingEffectsTest {
                 (-6..2).map { step -> position + step * 33_333L }.map { us ->
                     stills.render(timeline.sourceFrame(0, output, tracks).copy(layers = LayersAt(tracks, us)), 4096).let { psnr(played, it) to it }
                 }
-            } else (frame - 2..frame + 2).filter { it in timeline.all }.map { f -> stills.render(timeline.sourceFrame(f, output, tracks), 4096).let { psnr(played, it) to it } }
+            } else {
+                fun near(tracks: List<LayerTrack>) = (frame - 2..frame + 2).filter { it in timeline.all }.map { f -> stills.render(timeline.sourceFrame(f, output, tracks), 4096).let { psnr(played, it) to it } }
+                next = others.flatMap { near(listOf(LayerTrack(listOf(it)))) }.maxOfOrNull { it.first } ?: 0.0
+                near(tracks)
+            }
         }.maxBy { it.first }
         // For a person who wants to see why.
         val folder = app.getExternalFilesDir("results")
         for ((suffix, picture) in listOf("played" to played, "still" to still))
             File(folder, "${name.replace(' ', '_').replace(",", "")}_$suffix.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return "%s: %.1f dB near frame %d".format(name, best, frame).also(::println).also { if (best <= MIN_DB) failed += it }
+        val also = if (others.isEmpty()) "" else ", %.1f dB for the others".format(next)
+        return "%s: %.1f dB near frame %d$also".format(name, best, frame).also(::println).also { if (best <= MIN_DB || best < next + 3) failed += it }
     }
 
     @Test
@@ -210,7 +220,7 @@ class PlayingEffectsTest {
             // What is moving is slow: the picture on the screen may be a frame beside the one that is compared.
             fun slowly(from: Double, to: Double) = Moving(listOf(MovePoint(0, from, Easing.Both), MovePoint(long, to)))
             fun one(name: String, content: LayerContent, style: LayerStyle, segment: Segment = Segment(main, 0..main.index.lastFrame)) =
-                compare("layer, $name", main, listOf(segment), PictureSize(640, 360), 0, listOf(Layer(content, 0, style)), uris::getValue)
+                compare("layer, $name", main, listOf(segment), PictureSize(640, 360), 0, listOf(Layer(content, 0, style)), uriOf = uris::getValue)
             listOf(
                 one("moving and turning", video(green), LayerStyle(Placing(slowly(0.3, 0.7), slowly(0.4, 0.6), stays, slowly(0.0, 60.0), Moving(70.0)))),
                 one("turned by its file, with effects", video(turned, Effects(mirrored = true, turn = 90)), LayerStyle(Placing(scale = stays), Box(0.1, 0.2, 0.7, 0.6))),
@@ -224,6 +234,25 @@ class PlayingEffectsTest {
             ) + Blend.entries.drop(1).map { one(it.label, video(green), LayerStyle(Placing(scale = Moving(0.8)), blend = it)) }
         } } }
         File(app.getExternalFilesDir("results"), "playing_layers.txt").writeText(results.joinToString("\n", postfix = "\n"))
+        assertTrue(failed.joinToString("; "), failed.isEmpty())
+    }
+
+    /** The key measures distances with the chosen matrix. In these two colors, each matrix leaves clearly another part of the layer: about 78, 15 and 59 percent. */
+    @Test
+    fun playingShowsTheKeyOfEachMatrix() {
+        val picture = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(0, 191, 64)) }
+        val stored = File(app.cacheDir, "key.png").run {
+            outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            inputStream().use { EffectFile.store(it, name) }.also { delete() }
+        }
+        val file = clip("h264_bf.mp4")
+        val results = open(file).use { main ->
+            val layers = KeyMatrix.entries.map { Layer(LayerContent.Image(stored, 6_000_000), 0, LayerStyle(key = KeyColor(0x404040, 80, 24, it))) }
+            layers.map { layer ->
+                compare("key, ${layer.style.key!!.matrix!!.label}", main, listOf(Segment(main, 0..main.index.lastFrame)), PictureSize(640, 360), 0, listOf(layer), layers - layer) { Uri.fromFile(file) }
+            }
+        }
+        File(app.getExternalFilesDir("results"), "playing_keys.txt").writeText(results.joinToString("\n", postfix = "\n"))
         assertTrue(failed.joinToString("; "), failed.isEmpty())
     }
 

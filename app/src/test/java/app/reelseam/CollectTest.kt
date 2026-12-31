@@ -63,6 +63,34 @@ class CollectTest : ScreenTest() {
     }
 
     @Test
+    fun aFolderHoldsOneCollection() {
+        open("h264_bf.mp4")
+        val folder = File(host.documents, "twice").apply { mkdirs() }
+        // As a collection leaves it that was ended in the middle.
+        val old = File(folder, "Old.reelseam").apply { writeText("") }
+        model.collect(host.folders.tree("twice"))
+        waitFor("refused") { state.opening == null && state.message != null }
+        assertTrue(state.message!!, "Old.reelseam" in state.message!! && "delete that file" in state.message!!)
+        assertEquals(listOf("Old.reelseam"), folder.list()!!.toList())
+
+        model.dismissMessage()
+        old.delete()
+        model.collect(host.folders.tree("twice"))
+        waitFor("collected") { state.done != null || state.message != null }
+        assertEquals(null, state.message)
+    }
+
+    @Test
+    fun aFolderWithSeveralProjectsSaysSo() {
+        val folder = File(host.documents, "several").apply { mkdirs() }
+        for (name in listOf("Trip.reelseam", "Trip (1).reelseam")) File(folder, name).writeText("{}")
+        model.open(listOf(host.folders.tree("several")))
+        waitFor("refused") { state.opening == null && state.message != null }
+        assertTrue(state.message!!, "2 projects" in state.message!! && "Trip (1).reelseam, Trip.reelseam" in state.message!!)
+        assertEquals(null, state.draft)
+    }
+
+    @Test
     fun withoutRoomNothingIsLeftBehind() {
         open("h264_bf.mp4")
         File(screen.activity.filesDir, "free_bytes").writeText("1000")

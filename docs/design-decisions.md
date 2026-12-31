@@ -1276,6 +1276,7 @@ Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked
 
 - **Decision:** one JSON file in the app's storage, written beside itself and renamed over the old one. It keeps the last 20 finished jobs. A job holds its whole project, so it opens its files itself, and runs after a restart as it did before.
 - A death during a job counts as a strike against it only if the app is to blame. Android says why a process ended (Android 11 and later): a stop by the user or by an update is no strike. Being closed because memory is low is one: the export itself may use too much, and would then be started again for ever. Where Android does not say, it is one only if neither the phone nor the app was started anew in between. After **two** strikes a job is not started again by itself, as one that crashes the app each time would do so for ever.
+- **No room:** a job that finds too little room before it starts waits, and is tried again at each start of the app. One that fills the storage while it exports has failed, and only "Try again" starts it. For an encode by quality the check before the start is only a guess, so it would else begin from zero at each start of the app.
 - **Why not AtomicFile:** its rename does not replace a file on Windows, where the tests run.
 
 ### 83. The queue waits for a hot or empty phone
@@ -1307,6 +1308,7 @@ Batch work and larger projects. The brief is `BUILD_PROMPT.md`; what was checked
 ### 88. A collected project
 
 - **Decision:** a flat folder with the project file (`.reelseam`), the videos and sounds, the app's own files (LUTs, pictures of layers and effects) under their content names, and a subfolder for each series of pictures. The project is written last, so that a half collection does not open. Files are found by name and size; the project then checks frames and length, and asks for what does not fit.
+- **One collection for each folder** (31 December 2026): collecting into a folder that already holds a `.reelseam` file is refused, and a folder with several does not open. The app names them and says what to do. Before, the first name of the alphabet was opened without a word, which could be an old copy.
 - The room is asked from the file system of the folder, where that can be done, and 50 MB are left free.
 
 ## 9. Decisions of Phase 8

@@ -421,6 +421,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         }
         setQueue(ExportState.Running(job.title, 0f, waiting = waiting(), queued = true))
         val opened = mutableListOf<AutoCloseable>()
+        var writing = false
         val result = try {
             queue.change(id) { it.copy(state = JobState.Running, run = thisRun(context), note = null, output = null, missing = null) } ?: return
             val project = job.parsed
@@ -429,6 +430,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             val work = job.work(draft, videos[0])
             checkSpace(work, videos, project)
             log.add("Export: ${work.summary}")
+            writing = true
             val written = write(work, progress, { attempt = it }) { uri, folder ->
                 queue.change(id) { it.copy(output = uri.toString(), folder = folder) } ?: throw CancellationException()
                 onStep(JobState.Running)
@@ -450,11 +452,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             if (state == JobState.Complete || state == JobState.Published) {
                 ExportState.Failed("${job.title} is written, but could not be shown yet. It appears when the app is started again.", waits = true)
             } else {
+                // Before the unfinished file is gone, which may be what filled it.
+                val full = free() < ALWAYS_FREE
                 // Nothing half-finished stays behind.
                 queue[id]?.output?.let(outputs::delete)
                 queue.changeAnyway(id) { it.copy(output = null) }
                 if (e is CancellationException) return
-                failed(id, job.title, e)
+                failed(id, job.title, e, full, writing)
             }
         } finally {
             opened.forEach { it.close() }
@@ -463,15 +467,20 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         setQueue(result)
     }
 
-    private fun failed(id: Long, title: String, e: Exception): ExportState.Failed {
+    /** [full] is whether the storage was, and [writing] whether the export had begun by then. */
+    private fun failed(id: Long, title: String, e: Exception, full: Boolean, writing: Boolean): ExportState.Failed {
         fun keep(state: JobState, message: String, missing: String? = null) {
             queue.changeAnyway(id) { it.copy(state = state, note = message, missing = missing, run = null) }
         }
-        val full = free() < ALWAYS_FREE
         return when {
             e is NeedsFile -> {
                 keep(JobState.NeedsFile, e.message!!, e.address)
                 ExportState.Failed("The export of $title waits: ${e.message}", waits = true)
+            }
+            writing && full && (e is EngineException || e is IOException) -> {
+                val message = "The storage became full during the export. Make room, then try again."
+                keep(JobState.Failed, message)
+                ExportState.Failed(message)
             }
             e is NeedsSpace || full && (e is EngineException || e is IOException) -> {
                 val message = (e as? NeedsSpace)?.message ?: "The storage is full."
@@ -663,7 +672,10 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
     }
 
-    /** A guess, on the large side, of what the file will need. An export that runs out all the same waits, too. */
+    /**
+     * A guess, on the large side, of what the file will need. An export that runs out all the same fails, and only the user
+     * starts it again: by itself it would begin from zero at each start of the app.
+     */
     private fun checkSpace(work: ExportJob, videos: List<VideoSource>, project: Project) {
         val sizes = videos.indices.associate { videos[it] to project.sources[it].size }
         fun share(segments: List<Segment>) = segments.sumOf { s ->

@@ -27,11 +27,13 @@ import app.reelseam.engine.LayerContent
 import app.reelseam.engine.OutputPicture
 import app.reelseam.engine.Segment
 import app.reelseam.engine.Timeline
+import app.reelseam.engine.TransitionKind
 import java.io.IOException
 import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Draws the frames of an edit with the GPU, each when it is due, also where two videos are seen at once. Frames that would be late are left out.
@@ -440,7 +442,7 @@ open class EditPictures(private val context: Context, private val listener: List
         use("First", first, segment, t.sourceFrame(frame).frame, 0)
         if (mix != null) use("Second", second!!, segment + 1, mix.other.frame, 1) else use("Second", first, segment, t.sourceFrame(frame).frame, 1)
         GLES20.glUniform1i(program.getUniformLocation("uKind"), mix?.transition?.kind?.ordinal ?: 0)
-        GLES20.glUniform1f(program.getUniformLocation("uShare"), mix?.share?.toFloat() ?: 0f)
+        GLES20.glUniform1f(program.getUniformLocation("uShare"), mix?.run { shownShare(transition.kind, share, scene.output.size.width) }?.toFloat() ?: 0f)
         GLES20.glVertexAttribPointer(program.getAttributeArrayLocationAndEnable("aPlace"), 2, GLES20.GL_FLOAT, false, 0, CORNERS)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GlUtil.checkGlError()
@@ -467,6 +469,10 @@ open class EditPictures(private val context: Context, private val listener: List
         const val ALL_MOVING = "movement in all videos of layers"
         const val EACH_PICTURE = "each picture of the videos in layers"
         const val SOME_LAYERS = "some layers"
+
+        /** A wipe or slide moves in steps of two pixels of the [width], as put() in transition.cpp does. */
+        fun shownShare(kind: TransitionKind, share: Double, width: Int): Double =
+            if (kind == TransitionKind.Wipe || kind == TransitionKind.Slide) (share * width / 2).roundToInt() * 2.0 / width else share
 
         val CORNERS: FloatBuffer by lazy { GlUtil.createBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)) }
 

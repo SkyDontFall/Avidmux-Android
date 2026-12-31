@@ -13,6 +13,7 @@ import app.reelseam.engine.Timeline
 import app.reelseam.engine.VideoSource
 import app.reelseam.engine.whole
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -145,6 +146,35 @@ class QueueTest {
         assertEquals(JobState.NeedsSpace, exports.queue[id]!!.state)
         assertTrue(host.media.entries.isEmpty())
         told.delete()
+        exports.tryAgain(id)
+        exports.settle()
+        assertEquals(JobState.Done, exports.queue[id]!!.state)
+    }
+
+    /** Else it would begin from zero at each start of the app. */
+    @Test
+    fun aJobThatFillsTheStorageRunsAgainOnlyWhenAsked() {
+        val told = File(app.filesDir, "free_bytes")
+        val exports = app.exports
+        var begun = 0
+        exports.onStep = {
+            if (it == JobState.Running && begun++ == 0) {
+                told.writeText("0")
+                throw IOException("No space left on device")
+            }
+        }
+        val id = exports.enqueue(job("a")).id
+        exports.settle()
+        assertEquals(JobState.Failed, exports.queue[id]!!.state)
+        assertTrue(exports.queue[id]!!.note!!, "Make room" in exports.queue[id]!!.note!!)
+        assertTrue(host.media.entries.isEmpty())
+        told.delete()
+        exports.resume()
+        // Once this one is done, the other would have run too.
+        exports.enqueue(job("b"))
+        exports.settle()
+        assertEquals(JobState.Failed, exports.queue[id]!!.state)
+        assertEquals(2, begun)
         exports.tryAgain(id)
         exports.settle()
         assertEquals(JobState.Done, exports.queue[id]!!.state)

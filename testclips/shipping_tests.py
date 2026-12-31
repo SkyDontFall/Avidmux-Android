@@ -9,7 +9,7 @@ phone_tests.py covers the engine and the app in full, but only as the debug buil
 build, from which R8 removes what it takes for unused code.
 
 The copy has an ID of its own, app.reelseam.check, so that the installed app and its edits are never touched. It is removed at the end,
-with every file it made. phone_tests.py uses the same ID, so its copy and the clips in it go too: run push.sh again before the next phone tests. The phone must be unlocked, in English, and nobody may touch it for about 6 minutes.
+with every file it made. phone_tests.py uses the same ID, so its copy and the clips in it go too: run push.sh again before the next phone tests. The phone must be unlocked, in English, and nobody may touch it for about 8 minutes.
 Some steps open the app's list of all videos on the phone, or Android's list of folders. What else is in there is neither printed nor kept.
 $ADB can name the adb to use. ffmpeg and ffprobe must be on the PATH.
 """
@@ -191,8 +191,14 @@ def saved(seconds=20):
     return place
 
 
-def export(button, seconds=60, type=None, warned=False):
+def export(button, seconds=60, type=None, warned=False, title=None):
     press("Export…")
+    if title:
+        press("File tags", 20)
+        press("Title")
+        touch(f"text {title}")
+        if "mInputShown=true" in shell("dumpsys input_method"):
+            touch("keyevent KEYCODE_BACK")  # the keyboard lies over the buttons
     if type:
         press(type, 20)
     press(button, 20)
@@ -225,6 +231,79 @@ def open_clip():
     said = shell(f"am start -W -n {ACTIVITY} -a android.intent.action.VIEW -d {uri} -t video/mp4 --grant-read-uri-permission")
     wait(r".*0 of 0–149", 30)
     check("Status: ok" in said, True, "the app starts and opens a video that another app hands over")
+
+
+def tabs():
+    for tab, inside, gone in (("Effects.*", "Turn left", "First frame"), ("Layers", "Main video as layer", "Turn left"), ("Go to…", "First frame", "Main video as layer")):
+        press(tab)
+        wait(inside)
+        check(matching(gone), [], f"the tab {tab!r} shows its panel and no other")
+    press("Audio.*")
+    wait("More for track 1")
+    touch("keyevent KEYCODE_BACK")
+    press("Close")
+    wait("Set start")
+
+
+def split(temp):
+    go_to(60)
+    press("Split")
+    wait(r".* 60 of 0–149")
+    check([n[1] for n in matching("Split")], [False], "one tap splits, and there is nothing more to split at this frame")
+    file = pull(export("Export without re-encoding", title=NAME), temp)
+    check(frame_numbers(file), [*range(150)], "a split moves no cut of a lossless export")
+    check(json.loads(tool("ffprobe", "-show_entries", "format_tags=title", "-of", "json", file))["format"].get("tags"), {"title": NAME}, "the title is in the file")
+    press("Undo")
+    check([n[1] for n in matching("Split")], [True], "undo joins the parts again")
+
+
+def turn(way):
+    """0 is upright, 1 is on the side."""
+    shell(f"settings put system accelerometer_rotation 0; settings put system user_rotation {way}")
+    time.sleep(2)
+
+
+def handle():
+    """Where the middle of the size handle is, when it stands still."""
+    before = None
+    for _ in range(10):
+        now = wait("Size of the picture")[2:]
+        if now == before:
+            return now
+        before = now
+    raise Failed("the size handle does not stand still")
+
+
+def drag(way, to):
+    """Takes the handle beside its thin line, near the edge of what a finger can take, and lets it go at this part of the screen."""
+    x, y = handle()
+    dp = int(re.findall(r"\d+", shell("wm density"))[-1]) / 160
+    beside, along = round(14 * dp), round(45 * dp)
+    end = round(size()[1] * to)
+    touch(f"swipe {x + beside} {y + along} {end} {y + along} 800" if way else f"swipe {x + along} {y + beside} {x + along} {end} 800")
+    return handle()[1 - way]
+
+
+def handles():
+    """The size of the picture, upright and on the side, and after a new start."""
+    chosen = {}
+    for way, name in enumerate(("upright", "on the side")):
+        turn(way)
+        own = handle()[1 - way]
+        small, one, other = drag(way, 0.33), drag(way, 0.6 if way == 0 else 0.42), drag(way, 0.63 if way == 0 else 0.4)
+        check((small < one, one == other, other != own), (True, True, True), f"{name}, the handle moves the picture's edge ({own}, {small}, {one}, {other}) and snaps")
+        chosen[way] = other
+    turn(0)
+    stop_and_start()
+    wait("Your last edit was not saved|.* of 0–129")
+    if matching("Continue", again=False):
+        press("Continue")
+        wait(r".* of 0–129", 30)
+    for way in (0, 1):
+        turn(way)
+        check(handle()[1 - way], chosen[way], "the size is the same after a new start")
+    turn(0)
+    drag(0, 0.33)  # room for the controls
 
 
 def edit():
@@ -465,16 +544,20 @@ def main():
         apk = build(temp)
         if sys.argv[1:]:
             check(code_of(sys.argv[1]), code_of(apk), f"{Path(sys.argv[1]).name} holds the same code, byte for byte")
+        rotation = [(name, shell(f"settings get system {name}")) for name in ("user_rotation", "accelerometer_rotation")]
         try:
             said = adb("install", str(apk))
             check("Success" in said, True, "it can be installed" if "Success" in said else said[-300:])
             shell(f"pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS")  # else Android asks at the first export
             open_clip()
+            tabs()
+            split(temp)
             edit()
             exports(temp)
             picture(temp)
             sound(temp)
             killed()
+            handles()
             project()
             images(temp)
             picker()
@@ -485,6 +568,8 @@ def main():
             print(f"FAILED: {e}\nThe screen: {'not kept, as it may be private' if private else picture_file}\nThe log: {shell('logcat -d -t 400 AndroidRuntime:E *:S')[-1500:]}")
             return 1
         finally:
+            for name, value in rotation:
+                shell(f"settings put system {name} {value}")
             clean()
     print("ALL PASSED")
     return 0

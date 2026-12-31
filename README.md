@@ -25,7 +25,7 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 - **Desktop-Class Codecs in Your Pocket:** Pair your phone's hardware encoders with built-in **x264**, **x265**, **SVT-AV1**, and **VP9 (libvpx)**, complete with quality, bitrate, and target file-size controls.
 - **44–78% Less Battery on Re-encodes:** Hardware-accelerated decoding during re-encoding cuts energy use dramatically while staying verified frame-by-frame against software decoding.
 - **Private by Architecture:** Zero `INTERNET` permission in `AndroidManifest.xml`. No accounts, no analytics, no cloud uploads, and GPS/location metadata is stripped on export by default.
-- **Color-Accurate Dark UI:** Always-dark Material 3 interface (`#0E1416` slate with `#FFC857` amber accents) so a bright surround never skews your eye while grading or comparing frames.
+- **Color-Accurate Dark UI:** Always-dark Material 3 interface (near-black `#07080A` with white accents) so a bright surround never skews your eye while grading or comparing frames.
 
 ---
 

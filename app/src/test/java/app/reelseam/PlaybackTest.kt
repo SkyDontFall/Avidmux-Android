@@ -405,4 +405,15 @@ class HostSurface : ShadowNativeSurface() {
 
     @Implementation
     override fun unlockCanvasAndPost(canvas: Canvas) = Unit
+
+    /** As the export does it: `edge` in transition.cpp. */
+    @Test
+    fun aWipeAndASlideMoveByTwoPixels() {
+        for (kind in listOf(TransitionKind.Wipe, TransitionKind.Slide)) {
+            assertEquals(124 / 640.0, EditPictures.shownShare(kind, 0.1953, 640), 1e-12) // 62.496 pairs
+            assertEquals(126 / 640.0, EditPictures.shownShare(kind, 0.1954, 640), 1e-12) // 62.528 pairs
+        }
+        assertEquals(0.1953, EditPictures.shownShare(TransitionKind.Crossfade, 0.1953, 640), 0.0)
+        assertEquals(0.1953, EditPictures.shownShare(TransitionKind.Zoom, 0.1953, 640), 0.0)
+    }
 }

@@ -40,7 +40,10 @@ const val MOST_VERSIONS = 30
 class Versions(private val folder: File) {
     /** The newest first. One that cannot be read is not shown. */
     @Synchronized
-    fun all(): List<Version> = files().mapNotNull { (time, file) ->
+    fun all(): List<Version> = newestFirst().toList()
+
+    /** Each is read only when it is asked for. */
+    private fun newestFirst(): Sequence<Version> = files().asSequence().mapNotNull { (time, file) ->
         try {
             Version(file, time, Project.fromJson(file.readText()).sources[0].name)
         } catch (_: IOException) {
@@ -58,7 +61,7 @@ class Versions(private val folder: File) {
      */
     @Synchronized
     fun add(project: Project, onlyIfDue: Boolean, now: Long = System.currentTimeMillis()) {
-        val latest = all().find { it.title == project.sources[0].name }
+        val latest = newestFirst().find { it.title == project.sources[0].name }
         if (latest != null && onlyIfDue && now - latest.time in 0..<VERSION_EVERY_MS) return
         val text = project.toJson()
         if (latest != null && latest.file.readText() == text) return

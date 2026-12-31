@@ -580,7 +580,8 @@ JNI(jintArray, pictureSize)(JNIEnv* env, jobject, jstring path) {
 /** Where the area goes from frame first on: the time where the object was lost or -1, then the time and middle of each frame. */
 JNI(jdoubleArray, followArea)(JNIEnv* env, jobject, jlong source, jint first, jint last, jdouble left, jdouble top, jdouble width, jdouble height, jobject progress) {
     return guard(env, [&] {
-        const Source& s = *sourceAt(source);
+        const SourceRef held = sourceAt(source);
+        const Source& s = *held;
         const auto timeOf = [&](int n) { return double(av_rescale_q(s.frame(n).pts - s.frame(0).pts, s.video()->time_base, {1, 1000000})); };
         Effects::Area area;
         area.left = left, area.top = top, area.width = width, area.height = height;

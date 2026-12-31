@@ -7,6 +7,7 @@ import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -23,26 +24,43 @@ class VoiceRecorder private constructor(private val record: AudioRecord, val fil
     @Volatile var firstSampleNanos: Long? = null
         private set
 
+    /** What ended the recording early, such as a full storage. Only known after [stop]. */
+    @Volatile var problem: IOException? = null
+        private set
+
     private val started = System.nanoTime()
 
     private val writer = thread(name = "voice") {
-        RandomAccessFile(file, "rw").use { out ->
-            out.setLength(0)
-            out.seek(HEADER.toLong())
-            val block = ByteArray(RATE / 10 * 2)
-            val time = AudioTimestamp()
+        try {
+            RandomAccessFile(file, "rw").use(::write)
+        } catch (e: IOException) {
+            problem = e
+        }
+    }
+
+    private fun write(out: RandomAccessFile) {
+        out.setLength(0)
+        out.seek(HEADER.toLong())
+        val block = ByteArray(RATE / 10 * 2)
+        val time = AudioTimestamp()
+        var data = 0
+        try {
             while (running) {
                 val count = record.read(block, 0, block.size)
                 if (count < 0) break
                 out.write(block, 0, count)
+                data += count
                 // The phone says when a sample entered the microphone, so that its delay does not count.
                 if (firstSampleNanos == null && record.getTimestamp(time, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS)
                     firstSampleNanos = time.nanoTime - time.framePosition * 1_000_000_000 / RATE
             }
-            val data = (out.length() - HEADER).toInt()
-            out.seek(0)
-            out.write(header(data))
+        } catch (e: IOException) {
+            problem = e
+            // Without what was written of the last block, there is room for the header again.
+            out.setLength((HEADER + data).toLong())
         }
+        out.seek(0)
+        out.write(header(data))
     }
 
     /** Ends the file. False if nothing was recorded, and then there is no file. */

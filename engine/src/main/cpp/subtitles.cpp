@@ -184,9 +184,10 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
         const TextTrack* text = nullptr;
         const int64_t whole = av_rescale_q(s.frameEnd(part.segment.last) - s.frame(part.segment.first).pts, s.video()->time_base, NANO);
         int64_t zero = av_rescale_q(s.frame(part.segment.first).pts, s.video()->time_base, NANO);
-        if (track.added) {
-            if (track.of.get() != &s) continue;
-            text = track.added.get();
+        if (!track.added.empty()) {
+            const auto of = std::find_if(track.added.begin(), track.added.end(), [&](auto& a) { return a.of.get() == &s; });
+            if (of == track.added.end()) continue;
+            text = of->text.get();
             zero -= playerStart(s) * 1000;
         } else {
             if (track.number >= int(s.texts().size())) continue;
@@ -215,6 +216,13 @@ std::vector<Shown> shownIn(const Subtitles& track, const Layout& layout) {
                 latest[&cue] = all.size();
                 all.push_back(one);
             }
+        }
+    }
+    for (auto& [text, of] : track.added) {
+        if (of) continue;
+        for (auto& cue : text->cues()) {
+            const int64_t from = std::max<int64_t>(0, cue.start - layout.start), until = cue.end == INT64_MAX ? layout.length : std::min(layout.length, cue.end - layout.start);
+            if (from < until && toMilli(from) < toMilli(until)) all.push_back({toMilli(from), toMilli(until), &cue, text.get()});
         }
     }
     std::stable_sort(all.begin(), all.end(), [](const Shown& a, const Shown& b) { return a.start < b.start; });
@@ -352,7 +360,7 @@ SubtitleTracks::SubtitleTracks(Output& out, const std::vector<Subtitles>& tracks
         to->disposition = wanted.isDefault ? AV_DISPOSITION_DEFAULT : 0;
         if (!wanted.language.empty()) av_dict_set(&to->metadata, "language", wanted.language.c_str(), 0);
         if (!wanted.name.empty()) av_dict_set(&to->metadata, "title", wanted.name.c_str(), 0);
-        if (!mp4 && copies && first->codec_id == AV_CODEC_ID_ASS && !wanted.added)
+        if (!mp4 && copies && first->codec_id == AV_CODEC_ID_ASS && wanted.added.empty())
             for (auto& part : layout.parts) styled.insert(part.segment.source.get());
         tracks_.push_back(std::move(track));
     }

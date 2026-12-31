@@ -90,8 +90,16 @@ data class Mask(val shape: MaskShape, val box: Box = Box.ALL, val softness: Int 
     }
 }
 
-/** Everything in about this [color] is transparent. [strength] says how far from it a color may be, [softness] how gently that ends, both in percent. */
-data class KeyColor(val color: Int = 0x00FF00, val strength: Int = 40, val softness: Int = 10) {
+/** How much red and blue count in the brightness, as a standard for video says. */
+enum class KeyMatrix(val label: String, val red: Double, val blue: Double) {
+    Bt709("BT.709", 0.2126, 0.0722), Bt601("BT.601", 0.299, 0.114), Bt2020("BT.2020", 0.2627, 0.0593)
+}
+
+/**
+ * Everything in about this [color] is transparent. [strength] says how far from it a color may be, [softness] how gently that ends, both in percent.
+ * Distances are measured in the colors of [matrix], or without one, in those of the result.
+ */
+data class KeyColor(val color: Int = 0x00FF00, val strength: Int = 40, val softness: Int = 10, val matrix: KeyMatrix? = null) {
     init {
         require(color in 0..Fade.WHITE && strength in 0..100 && softness in 0..100) { "bad key color $this" }
     }
@@ -214,7 +222,7 @@ internal fun LayerStyle.toJson() = JSONObject().apply {
             if (now != before) put(key, now.toJson())
     }
     if (crop != Box.ALL) put("crop", crop.toJson())
-    key?.let { put("key", JSONObject().put("color", it.color).put("strength", it.strength).put("softness", it.softness)) }
+    key?.let { put("key", JSONObject().put("color", it.color).put("strength", it.strength).put("softness", it.softness).put("matrix", it.matrix?.name?.lowercase())) }
     mask?.let { put("mask", it.box.toJson().put("shape", it.shape.name.lowercase()).put("softness", it.softness)) }
     if (blend != Blend.Normal) put("blend", blend.name.lowercase())
     if (volumeDb != 0.0) put("volumeDb", volumeDb)
@@ -225,7 +233,7 @@ internal fun JSONObject.toLayerStyle(): LayerStyle {
     return LayerStyle(
         Placing(moving("x", usual.x), moving("y", usual.y), moving("scale", usual.scale), moving("turn", usual.turn), moving("opacity", usual.opacity)),
         optJSONObject("crop")?.toBox() ?: Box.ALL,
-        optJSONObject("key")?.run { KeyColor(getInt("color"), getInt("strength"), getInt("softness")) },
+        optJSONObject("key")?.run { KeyColor(getInt("color"), getInt("strength"), getInt("softness"), if (has("matrix")) enumOf<KeyMatrix>("matrix") else null) },
         optJSONObject("mask")?.run { Mask(enumOf("shape"), toBox(), getInt("softness")) },
         if (has("blend")) enumOf("blend") else Blend.Normal,
         if (has("volumeDb")) getDouble("volumeDb") else 0.0,

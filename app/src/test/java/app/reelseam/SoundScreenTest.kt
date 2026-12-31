@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performTouchInput
@@ -401,9 +403,7 @@ class SoundScreenTest : ScreenTest() {
         tap("Strong")
         assertEquals(Compression.Strong, state.soundTracks.single().shape.compression)
         assertNull("measured again", (state.soundTracks.single().level as Level.Normalized).measured)
-        screen.onAllNodesWithText("As it is").onFirst().performScrollTo().performClick()
-        screen.waitForIdle()
-        screen.onAllNodesWithText("+6 dB").onLast().performScrollTo().performClick()
+        screen.onNodeWithContentDescription("Bass").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
         screen.waitForIdle()
         assertEquals(SoundShape(Compression.Strong, bassDb = 6), state.soundTracks.single().shape)
         shows("Its settings change the sound itself, so it cannot be copied.")

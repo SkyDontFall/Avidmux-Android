@@ -26,7 +26,9 @@ const val PROJECT_ENDING = ".reelseam"
 private const val ANY_FILE = "application/octet-stream"
 
 /** A file or folder in a folder that the user chose. */
-private class Item(val uri: Uri, val name: String, val isFolder: Boolean, val size: Long)
+private class Item(val uri: Uri, val name: String, val isFolder: Boolean, val size: Long) {
+    val isProject get() = !isFolder && name.endsWith(PROJECT_ENDING)
+}
 
 /** A collection: the project, with its files where they are now, and the file of the project. */
 class Collected(val project: Project, val file: Uri, val name: String)
@@ -41,10 +43,13 @@ class Collector(private val context: Context) {
 
     /**
      * Copies what [project] needs into [tree], with the project as [name]. Nothing stays behind if it does not work.
-     * Returns how many files were copied.
+     * Returns how many files were copied. A folder holds one collection only, as their files could not be told apart.
      */
     suspend fun collect(project: Project, tree: Uri, name: String, progress: (Float) -> Unit): Int {
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        list(root).find { it.isProject }?.let {
+            throw EngineException("There is already a project in this folder: ${it.name}. Choose an empty folder, or delete that file first if you do not need it.")
+        }
         val made = mutableListOf<Uri>()
         try {
             val needed = (project.sources.map { it.uri to it.size } + project.sounds.map { it.uri to it.size }).distinctBy { it.first }
@@ -123,8 +128,11 @@ class Collector(private val context: Context) {
     fun open(tree: Uri): Collected {
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val items = list(root)
-        val file = items.filter { !it.isFolder && it.name.endsWith(PROJECT_ENDING) }.minByOrNull { it.name }
-            ?: throw EngineException("There is no project in this folder.")
+        val projects = items.filter { it.isProject }.sortedBy { it.name }
+        if (projects.size > 1) throw EngineException(
+            "There are ${projects.size} projects in this folder: ${projects.joinToString { it.name }}. Move all but the one that you want to another place, then open the folder again.",
+        )
+        val file = projects.firstOrNull() ?: throw EngineException("There is no project in this folder.")
         val bytes = resolver.openInputStream(file.uri)?.use { it.readNBytesAtMost(MOST_PROJECT) }
             ?: throw EngineException("The project could not be read.")
         if (bytes.isEmpty()) throw EngineException("This collection is not complete. Collect the project again.")

@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -150,7 +148,7 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
             Picker(speedName(first), SPEEDS + 0, { if (it == 0) "Another…" else speedName(it) }) {
                 if (it == 0) asking = Ask.Speed else model.changeSpeed(frames, only, it, if (speed.ramp == null) it else last, speed.keepsPitch)
             }
-            if (!speed.isNormal) FilterChip(speed.keepsPitch, { model.changeSpeed(frames, only, first, last, !speed.keepsPitch) }, { Text("Keep the pitch") })
+            if (!speed.isNormal) RayChip(speed.keepsPitch, { model.changeSpeed(frames, only, first, last, !speed.keepsPitch) }, { Text("Keep the pitch") })
         }
         Setting("Speed at the end") {
             Picker(if (speed.ramp == null) "The same" else speedName(last), listOf(0) + SPEEDS, { if (it == 0) "The same" else speedName(it) }) {
@@ -158,8 +156,8 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
             }
         }
         Setting("Direction") {
-            FilterChip(motion.reversed, { model.changeMotion(frames, only) { it.copy(reversed = !motion.reversed) } }, { Text("Backwards") })
-            FilterChip(motion.silent, { model.changeMotion(frames, only) { it.copy(silent = !motion.silent) } }, { Text("Without its sound") })
+            RayChip(motion.reversed, { model.changeMotion(frames, only) { it.copy(reversed = !motion.reversed) } }, { Text("Backwards") })
+            RayChip(motion.silent, { model.changeMotion(frames, only) { it.copy(silent = !motion.silent) } }, { Text("Without its sound") })
         }
         Act("Freeze this frame…", Modifier.fillMaxWidth()) { asking = Ask.Freeze }
 
@@ -179,17 +177,17 @@ fun EffectsPanel(state: EditorState, draft: Draft, model: EditorViewModel, onClo
                     model.changeFade(frames, only, isIn, it, fade?.color ?: Fade.BLACK)
                 }
             }
-            if (fade != null) FilterChip(fade.sound, { model.changeFadeSound(frames, only, isIn, !fade.sound) }, { Text("The sound fades too") })
+            if (fade != null) RayChip(fade.sound, { model.changeFadeSound(frames, only, isIn, !fade.sound) }, { Text("The sound fades too") })
         }
 
         GradeSettings(draft, model, segment, frames, only, reach)
 
         Setting("Interlaced video") {
-            FilterChip(now.deinterlaced, { change { it.copy(deinterlaced = !now.deinterlaced) } }, { Text("Deinterlace") })
+            RayChip(now.deinterlaced, { change { it.copy(deinterlaced = !now.deinterlaced) } }, { Text("Deinterlace") })
         }
         if (main.info.isHdr) {
             Setting("HDR") {
-                FilterChip(draft.sdr, { model.chooseSdr(!draft.sdr) }, { Text("Convert to normal colors (SDR)") })
+                RayChip(draft.sdr, { model.chooseSdr(!draft.sdr) }, { Text("Convert to normal colors (SDR)") })
             }
             if (draft.sdr) Small("Of Dolby Vision and HDR10+, the data for single scenes is not used.")
             else if (draft.timeline.segments.any { it.source.info.transfer != main.info.transfer })
@@ -213,14 +211,14 @@ private fun CopyEffects(draft: Draft, segment: Segment, model: EditorViewModel) 
     var to by remember(draft.timeline.segments.size, index) { mutableStateOf(emptySet<Int>()) }
     Heading("Copy these effects")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (kind in kinds) FilterChip(kind !in left, { left = if (kind in left) left - kind else left + kind }, { Text(kind) })
+        for (kind in kinds) RayChip(kind !in left, { left = if (kind in left) left - kind else left + kind }, { Text(kind) })
     }
     Text("To", style = MaterialTheme.typography.bodyMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (i in draft.timeline.segments.indices) if (i != index) FilterChip(i in to, { to = if (i in to) to - i else to + i }, { Text("Segment ${i + 1}, ${formatTime(draft.timeline.startUsOf(i))}") })
+        for (i in draft.timeline.segments.indices) if (i != index) RayChip(i in to, { to = if (i in to) to - i else to + i }, { Text("Segment ${i + 1}, ${formatTime(draft.timeline.startUsOf(i))}") })
     }
     val chosen = kinds.toSet() - left
-    FilledTonalButton({ model.copyEffects(index, to, chosen); to = emptySet() }, enabled = to.isNotEmpty() && chosen.isNotEmpty()) {
+    RayTertiaryButton({ model.copyEffects(index, to, chosen); to = emptySet() }, enabled = to.isNotEmpty() && chosen.isNotEmpty()) {
         Text(if (to.size == 1) "Copy to 1 segment" else "Copy to ${to.size} segments")
     }
     if (segment.effects.crop != null || segment.effects.hidden.any { it.path.isNotEmpty() } || segment.effects.subtitles?.track?.let { it >= 0 } == true)
@@ -282,13 +280,13 @@ private fun Adjustments(how: Adjusting, now: Effects, info: VideoInfo, frames: I
     if (how.what != Adjust.Crop) {
         Small("Drag the frame on the picture. It moves evenly from the start to the end.")
         Chips(listOf(Adjust.ZoomStart, Adjust.ZoomEnd), how.what, { it.label }) { model.adjust(how.copy(what = it)) }
-        return FilledTonalButton({ model.adjust(null) }) { Text("Done") }
+        return RayTertiaryButton({ model.adjust(null) }) { Text("Done") }
     }
     val whole = now.wholeSize(info)
     Small("Drag the corners, the sides or the middle of the frame on the picture.")
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Chips(listOf(false, true), how.keepsShape, { if (it) "Keep the shape" else "Free" }) { model.adjust(how.copy(keepsShape = it)) }
-        FilledTonalButton({ model.adjust(null) }) { Text("Done") }
+        RayTertiaryButton({ model.adjust(null) }) { Text("Done") }
     }
     val keepsCorners = now.showsCorners(info)
     fun straighten(tilt: Int) = model.changeEffects(frames, only) { it.effects.straightened(tilt.coerceIn(-Effects.MOST_TILT, Effects.MOST_TILT), it.source.info, keepsCorners) }
@@ -304,7 +302,7 @@ private fun Adjustments(how: Adjusting, now: Effects, info: VideoInfo, frames: I
         tilt, { tilt = it }, Modifier.semantics { contentDescription = "Straighten" }, valueRange = -Effects.MOST_TILT.toFloat()..Effects.MOST_TILT.toFloat(),
         onValueChangeFinished = { straighten(tilt.roundToInt()) },
     )
-    if (now.tilt != 0) FilterChip(
+    if (now.tilt != 0) RayChip(
         keepsCorners, { model.changeEffects(frames, only) { it.effects.copy(crop = null).straightened(it.effects.tilt, it.source.info, !keepsCorners) } }, { Text("Show the empty corners") },
     )
     CropEdges(now.crop ?: Crop.of(whole), whole) { model.setPart(it) }
@@ -329,7 +327,7 @@ private fun CropEdges(crop: Crop, whole: PictureSize, onSet: (Crop) -> Unit) {
 
 @Composable
 private fun Act(label: String, modifier: Modifier, onClick: () -> Unit) =
-    FilledTonalButton(onClick, modifier, contentPadding = PaddingValues(horizontal = 2.dp)) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    RayTertiaryButton(onClick, modifier, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 
 /** A shape of a picture, such as 16 to 9. */
 class Shape(val wide: Int, val high: Int) {

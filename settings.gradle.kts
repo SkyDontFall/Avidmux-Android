@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ReelSeam"
-include(":app", ":engine")
+include(":app", ":engine", ":addon", ":captions")

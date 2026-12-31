@@ -28,7 +28,7 @@ class PictureSizeTest : ScreenTest() {
     @Before
     fun forgetDecoders() = MediaCodecUtil.clearDecoderInfoCache()
 
-    /** The size of the picture in version 0.3.0, in dp, measured with this test. */
+    /** The size of the picture in version 0.3.0, in dp, measured with this test. The thin frame around the picture came later. */
     private class Case(val clip: String, val screen: String, val width: Float, val height: Float)
 
     private val before = listOf(
@@ -62,8 +62,8 @@ class PictureSizeTest : ScreenTest() {
         val list = before.zip(now) { case, (w, h) -> "${case.clip} on ${case.screen}: $w x $h dp, before ${case.width} x ${case.height}" }
         for ((case, size) in before zip now) {
             val (width, height) = Regex("w(\\d+)dp-h(\\d+)dp").find(case.screen)!!.destructured
-            val fills = size.first >= width.toFloat() - 1 || size.second >= height.toFloat() - 2 * BAR - 1
-            assertTrue(list.toString(), size.first >= case.width && size.second >= case.height && (fills || size.first > case.width))
+            val fills = size.first >= width.toFloat() - FRAME - 1 || size.second >= height.toFloat() - 2 * BAR - FRAME - 1
+            assertTrue(list.toString(), size.first >= case.width - FRAME && size.second >= case.height - FRAME && (fills || size.first > case.width))
         }
         System.getenv("SCREENSHOTS")?.let { File(it, "sizes.txt").writeText(list.joinToString("\n")) }
     }
@@ -72,5 +72,6 @@ class PictureSizeTest : ScreenTest() {
         const val PORTRAIT = "w360dp-h800dp-port-xhdpi"
         const val LANDSCAPE = "w800dp-h360dp-land-xhdpi"
         const val BAR = 24
+        const val FRAME = 2
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.reelseam.engine.Draft
+import app.reelseam.engine.KEPT_OF_SILENCE_US
 import app.reelseam.engine.SHORTEST_SILENCE_US
 import app.reelseam.engine.SILENCE_LIMIT
 import app.reelseam.engine.Timeline
@@ -30,13 +31,16 @@ class Silences(val timeline: Timeline, val parts: List<IntRange>) {
 }
 
 private val LIMITS = listOf(-60, -50, -40, -30, -20)
+private fun keptName(us: Long) = "${plain(us / 1e6)} s"
+private val KEPT = listOf(50_000L, 100_000L, 200_000L, 300_000L, 500_000L)
 private val SHORTEST = listOf(300_000L, 500_000L, 1_000_000L, 2_000_000L, 5_000_000L)
 
-/** Asks how quiet and how long silence is: [onFind] hears the limit in dB and the length in microseconds. */
+/** Asks how quiet and how long silence is: [onFind] hears the limit in dB, the length and what stays at each end, both in microseconds. */
 @Composable
-fun FindSilencesDialog(state: EditorState, draft: Draft, onClose: () -> Unit, onFind: (Int, Long) -> Unit) {
+fun FindSilencesDialog(state: EditorState, draft: Draft, onClose: () -> Unit, onFind: (Int, Long, Long) -> Unit) {
     var limit by rememberSaveable { mutableIntStateOf(SILENCE_LIMIT) }
     var shortest by rememberSaveable { mutableLongStateOf(SHORTEST_SILENCE_US) }
+    var kept by rememberSaveable { mutableLongStateOf(KEPT_OF_SILENCE_US) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Find silent parts") },
@@ -46,14 +50,15 @@ fun FindSilencesDialog(state: EditorState, draft: Draft, onClose: () -> Unit, on
                 Chips(LIMITS, limit, { "−${-it} dB" }) { limit = it }
                 Text("For at least")
                 Chips(SHORTEST, shortest, ::formatSeconds) { shortest = it }
+                Setting("Stays at each end") { Picker(keptName(kept), KEPT, ::keptName) { kept = it } }
                 Text(
                     "In track ${state.heardNumber + 1}, which you hear, " + (if (draft.markers.isEmpty || draft.allMarked) "in all of the video" else "in the marked part") +
-                        ". 0.1 s stays at each end, so that words are not cut. You see them before anything is removed.",
+                        ". What stays keeps words from being cut. You see them before anything is removed.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
-        confirmButton = { TextButton({ onFind(limit, shortest) }) { Text("Find") } },
+        confirmButton = { TextButton({ onFind(limit, shortest, kept) }) { Text("Find") } },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },
     )
 }

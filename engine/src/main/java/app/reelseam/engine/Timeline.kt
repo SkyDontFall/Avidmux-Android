@@ -140,7 +140,7 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 
     // Edit steps
 
-    private fun with(segments: List<Segment>) = Timeline(joined(segments), overlaps)
+    internal fun with(segments: List<Segment>) = Timeline(joined(segments), overlaps)
 
     /** With other effects for these frames, as far as they come from the video [only]. Segments that are only partly meant are split. */
     fun withEffects(frames: IntRange, only: Footage? = null, change: (Segment) -> Effects): Timeline = changed(frames, only) { it.copy(effects = change(it)) }
@@ -244,7 +244,7 @@ class Timeline private constructor(val segments: List<Segment>, private val over
         when {
             from > to -> null
             from == 0 && to == s.count - 1 -> s
-            else -> s.only(from, to).copy(transition = s.transition.takeIf { from == 0 })
+            else -> s.only(from, to).copy(transition = s.transition.takeIf { from == 0 }, split = s.split && from == 0)
         }
     }
 
@@ -257,6 +257,10 @@ class Timeline private constructor(val segments: List<Segment>, private val over
         if (places.isEmpty()) return this
         return (pieces(0..<places.first) + pieces(places.last + 1..<firstPlaces.last()).elsewhere()).let { if (it.isEmpty()) null else with(it) }
     }
+
+    /** With the segment there in two, the second one from this place on. */
+    internal fun splitAt(place: Int): Timeline =
+        with(pieces(0..<place) + pieces(place..<firstPlaces.last()).mapIndexed { i, s -> if (i == 0) s.copy(split = true) else s })
 
     /** [parts] go in front of frame [at]; the frame count means after the end. */
     fun withInserted(parts: List<Segment>, at: Int): Timeline {
@@ -285,17 +289,17 @@ class Timeline private constructor(val segments: List<Segment>, private val over
 
         /**
          * Neighbors that continue each other in the same source with the same effects and motion become one segment, as there is no cut between
-         * them. Transitions that no longer fit are left out.
+         * them, unless the user split them. Transitions that no longer fit are left out.
          */
         private tailrec fun joined(segments: List<Segment>): List<Segment> {
             require(segments.isNotEmpty()) { "no segments" }
             val joined = mutableListOf<Segment>()
             for (s in segments) {
                 val before = joined.lastOrNull()
-                val fits = before != null && s.transition == null && before.source == s.source && before.effects == s.effects && before.motion == s.motion && s.motion.holdUs == 0L
+                val fits = before != null && !s.split && s.transition == null && before.source == s.source && before.effects == s.effects && before.motion == s.motion && s.motion.holdUs == 0L
                 if (fits && !s.motion.reversed && before.frames.last + 1 == s.frames.first) joined[joined.lastIndex] = before.copy(frames = before.frames.first..s.frames.last)
                 else if (fits && s.motion.reversed && before.frames.first - 1 == s.frames.last) joined[joined.lastIndex] = before.copy(frames = s.frames.first..before.frames.last)
-                else joined += s
+                else joined += if (before == null && s.split) s.copy(split = false) else s
             }
             val whole = joined.withoutBrokenTransitions()
             // Without one, two more may continue each other.

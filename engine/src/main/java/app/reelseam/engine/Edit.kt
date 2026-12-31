@@ -32,9 +32,11 @@ data class Look(val turn: Int = 0, val wide: Int = 0, val high: Int = 0) {
 /**
  * What goes into a new file beside picture and sound, as far as its type can hold it: what the main video says about
  * itself without the facts in [leaveOut], [chapters], whose times count from the start of the new file, and [subtitles],
- * where null stands for all that the videos have.
+ * where null stands for all that the videos have. [tags] are what the user wrote, by FFmpeg's names, instead of what the main video says there.
  */
-data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter> = emptyList(), val subtitles: List<SubtitleTrack>? = null) {
+data class Extras(
+    val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter> = emptyList(), val subtitles: List<SubtitleTrack>? = null, val tags: Map<String, String> = emptyMap(),
+) {
     companion object {
         /** What new files do not tell unless the user wants it. */
         val PRIVATE = setOf(Fact.Place)
@@ -43,11 +45,12 @@ data class Extras(val leaveOut: Set<Fact> = PRIVATE, val chapters: List<Chapter>
 
 /**
  * A run of frames, first and last included, what is done to their pictures, how they are played, and how they follow what is before them: with a cut if [transition] is null.
+ * [split] keeps it apart from a segment before it that it continues, as the user wants them to be two. Exports ignore that: see [Draft.exportSegments].
  * Only what [Timeline.part] makes leaves out [skipUs] at the start of its first segment and [dropUs] at the end of its last one.
  */
 data class Segment(
     val source: Footage, val frames: IntRange, val effects: Effects = Effects.NONE, val motion: Motion = Motion.USUAL, val transition: Transition? = null,
-    val skipUs: Long = 0, val dropUs: Long = 0,
+    val skipUs: Long = 0, val dropUs: Long = 0, val split: Boolean = false,
 ) {
     init {
         require(frames.first >= 0 && frames.last < source.index.count && !frames.isEmpty()) { "bad range $frames" }
@@ -352,13 +355,13 @@ object Exporter {
 
     /**
      * The parts of the edit where [track], as it is heard, stays below [limitDb] dBFS in all channels for at least [shortestUs], in
-     * microseconds of the edit. [KEPT_OF_SILENCE_US] of each end stays, so that words are not cut.
+     * microseconds of the edit. [keptUs] of each end stays, so that words are not cut.
      */
-    fun silences(edit: Edit, track: SoundTrack, limitDb: Int, shortestUs: Long, progress: Progress? = null): List<LongRange> {
-        require(limitDb in SILENCE_LIMITS && shortestUs in SHORTEST_SILENCES) { "bad limit $limitDb or length $shortestUs" }
+    fun silences(edit: Edit, track: SoundTrack, limitDb: Int, shortestUs: Long, keptUs: Long = KEPT_OF_SILENCE_US, progress: Progress? = null): List<LongRange> {
+        require(limitDb in SILENCE_LIMITS && shortestUs in SHORTEST_SILENCES && keptUs >= 0) { "bad limit $limitDb, length $shortestUs or rest $keptUs" }
         val source = track.sourceTrack(edit.main, edit.segments)
         val times = edit.flat(listOf(PlannedTrack(track, source, track.formatFor(source ?: SILENT))))
-            .run { Native.silences(sources, ranges, start, longs, ints, gains, languages, 10.0.pow(limitDb / 20.0), shortestUs, KEPT_OF_SILENCE_US, progress) }
+            .run { Native.silences(sources, ranges, start, longs, ints, gains, languages, 10.0.pow(limitDb / 20.0), shortestUs, keptUs, progress) }
         return (times.indices step 2).map { times[it]..<times[it + 1] }
     }
 
@@ -373,15 +376,18 @@ object Exporter {
     ): ExportReport =
         if (edit.mode == ExportMode.Reencode && edit.video.fileSize != null) exportToSize(edit, container, output, progress, notes!!, onTry)
         else write(edit, planSound(edit, container), progress) { flat, rest ->
-            val tags = edit.main.info.tagsFor(container, edit.extras.leaveOut).flatMap { listOf(it.key, it.value) }.toTypedArray()
+            val tags = edit.main.info.tagsFor(container, edit.extras.leaveOut, edit.extras.tags).flatMap { listOf(it.key, it.value) }.toTypedArray()
             val names = Fact.Title !in edit.extras.leaveOut
             val chapters = edit.extras.chapters.takeIf { container.storesChapters }.orEmpty()
             val starts = LongArray(chapters.size) { chapters[it].startUs * 1000 }
             val titles = Array(chapters.size) { chapters[it].name }
             val texts = if (container.storesSubtitles) (edit.extras.subtitles ?: SubtitleTrack.allOf(edit.segments)).kept(edit.segments, edit.extras.leaveOut) else emptyList()
-            val videos = LongArray(texts.size) { ((texts[it].from as? SubtitlesFrom.Added)?.video as VideoSource?)?.handle ?: 0 }
-            val numbers = texts.flatMap { listOf((it.from as? SubtitlesFrom.Videos)?.track ?: 0, if (it.isDefault) 1 else 0) }.toIntArray()
-            val words = texts.flatMap { listOf(it.language, it.name, (it.from as? SubtitlesFrom.Added)?.file?.text.orEmpty()) }.toTypedArray()
+            // One entry for each file. Those of one track follow each other and have its number.
+            val files = texts.flatMapIndexed { i, t -> (t.from as? SubtitlesFrom.Added)?.files?.map { Triple(i, it.key, it.value.text) } ?: listOf(Triple(i, null, "")) }
+                .filter { (_, video) -> video == null || edit.segments.any { it.source == video } }
+            val videos = LongArray(files.size) { (files[it].second as VideoSource?)?.handle ?: 0 }
+            val numbers = files.flatMap { (i) -> texts[i].let { listOf(i, (it.from as? SubtitlesFrom.Videos)?.track ?: -1, if (it.isDefault) 1 else 0) } }.toIntArray()
+            val words = files.flatMap { (i, _, text) -> listOf(texts[i].language, texts[i].name, text) }.toTypedArray()
             flat.run {
                 when (edit.mode) {
                     ExportMode.Copy -> Native.exportCopy(

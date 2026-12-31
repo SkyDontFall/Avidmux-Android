@@ -41,7 +41,7 @@ A suggestion, for the user to decide:
 - Save a frame as a picture.
 
 It could leave out: encoder settings, other file types, audio editing, subtitles, GIF and WebP, contact sheets, image sequences, projects,
-and the Phase 6 parts: transitions, layers, mixed sound, ducking, beats and voice recording.
+the Phase 6 parts: transitions, layers, mixed sound, ducking, beats and voice recording, and the add-ons of Phase 8.
 
 ## Where to start in the code
 
@@ -52,6 +52,7 @@ and the Phase 6 parts: transitions, layers, mixed sound, ducking, beats and voic
 | Which encoders the app offers | `VideoEncoder` in `VideoSettings.kt` |
 | Which kinds of sound it offers | `Exporter.codecsFor` in `Edit.kt` |
 | Which file types it offers | `Container.kt` |
+| Which add-ons it uses | `AddOns.kt`, `CaptionSheet.kt`, the module `addon`; `captions` is the add-on itself and never part of the app |
 | Which licenses it shows | `AboutScreen.kt`, `NOTICE.md` |
 
 - **Same app or a second one:** one project can build both, as two "flavors" of Gradle with an ID each. Then both get every correction. A copy

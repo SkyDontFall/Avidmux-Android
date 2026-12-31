@@ -42,7 +42,7 @@ import app.reelseam.engine.Engine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val APP_SOURCE = "https://github.com/SkyDontFall/ReelSeam"
+const val APP_SOURCE = "https://github.com/SkyDontFall/ReelSeam"
 
 /** [texts] are files in assets/licenses. */
 private class Component(val name: String, val about: String, val source: String, vararg val texts: String)
@@ -119,6 +119,10 @@ private val components = listOf(
     Component(
         "Noto Sans", "The font of text in the picture. Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1.",
         "https://github.com/notofonts/latin-greek-cyrillic", "NotoSans-OFL",
+    ),
+    Component(
+        "Inter 4.1", "The font of this app's screens, with fewer letters. Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1.",
+        "https://github.com/rsms/inter", "Inter-OFL",
     ),
     Component(
         "AndroidX, Jetpack Compose and Media3", "Screen elements and playback. Apache License 2.0.",

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +55,7 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
     val shown = if (state.playing) state.draft?.run { timeline.sourceFrame(frame, state.output) } else state.pictureFrame
     val aspect = shown?.aspect?.toFloat()
     Box(
-        modifier.background(Color.Black).clipToBounds()
+        modifier.background(ReelColors.Canvas).clipToBounds()
             .then(if (state.playing) Modifier.keepScreenOn() else Modifier).zoomable(aspect, zoomed, onTap),
         Alignment.Center,
     ) {
@@ -74,10 +73,9 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             if (!state.playing && picture != null) AdjustFrame(state, onPart, onDrawn)
             if (!state.playing && (state.arranging || state.pointing)) LayerFrame(state, onLayer, onSplit, snap)
         }
-        if (state.playing) state.playingNote?.let { note -> Text(
-            note, Modifier.align(Alignment.TopCenter).padding(8.dp).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 4.dp),
-            Color.White, style = MaterialTheme.typography.bodySmall,
-        ) }
+        if (state.playing) state.playingNote?.let { note ->
+            RayBadge(note, ReelColors.AccentYellow, Modifier.align(Alignment.TopEnd).padding(8.dp), under = Color.Black.copy(alpha = 0.7f))
+        }
         // Black, as the player's view may still hold the last frame it played.
         if (!state.playing) state.pictureProblem?.let {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
@@ -85,7 +83,7 @@ fun Picture(state: EditorState, player: Player, zoomed: MutableState<PictureZoom
             }
         }
         ZoomEnd(zoomed)
-        if (!state.playing && state.adjusting == null && (state.canCompare || state.showsBefore)) FilledTonalButton(onCompare, Modifier.align(Alignment.TopStart).padding(4.dp)) {
+        if (!state.playing && state.adjusting == null && (state.canCompare || state.showsBefore)) RayTertiaryButton(onCompare, Modifier.align(Alignment.TopStart).padding(4.dp)) {
             Text(if (state.showsBefore) "Before: show after" else "Show before")
         }
         if (onFullScreen != null && state.adjusting == null) IconButton(onFullScreen, Modifier.align(Alignment.BottomEnd)) {
@@ -131,7 +129,7 @@ fun Modifier.enlarged(zoomed: State<PictureZoom>): Modifier = graphicsLayer {
 /** Says how much the picture is enlarged, and ends it. */
 @Composable
 fun BoxScope.ZoomEnd(zoomed: MutableState<PictureZoom>) {
-    if (zoomed.value.isZoomed) FilledTonalButton(
+    if (zoomed.value.isZoomed) RayTertiaryButton(
         { zoomed.value = PictureZoom() }, Modifier.align(Alignment.TopStart).padding(8.dp).semantics { contentDescription = "Show the whole picture" },
     ) { Text(String.format(Locale.ROOT, "%.1f×  ✕", zoomed.value.scale)) }
 }

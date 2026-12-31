@@ -94,6 +94,44 @@ class ProjectsTest : ScreenTest() {
         assertEquals(listOf("a 0..149", "b 0..59"), parts())
     }
 
+    @Test
+    fun aSlowSaveDoesNotGiveItsFileToTheNextEdit() {
+        makeEdit()
+        host.whileReading {
+            model.saveProject(host.document("slow.reelseam"))
+            model.open(listOf(host.clip("noaudio.mp4")))
+            // The edit is not saved yet, so opening asks first.
+            model.answerReceived(EditorViewModel.Received.Replace)
+            waitFor("other video") { state.main?.name == "noaudio.mp4" && state.opening == null }
+        }
+        waitFor("saved") { state.done == "Saved as slow.reelseam." }
+        assertNull(state.projectFile)
+        val file = File(host.documents, "slow.reelseam")
+        val written = file.readText()
+        assertTrue("the edit from before is saved", "a.mp4" in written)
+        model.saveProject()
+        repeat(20) { screen.waitForIdle(); Thread.sleep(10) }
+        assertEquals(written, file.readText())
+    }
+
+    /** Two saves of the same edit, of which the second one has more. */
+    @Test
+    fun savesFollowEachOther() {
+        makeEdit()
+        host.whileReading {
+            model.saveProject(host.document("cut.reelseam"))
+            model.keepMarked()
+            model.saveProject(host.document("cut.reelseam"))
+        }
+        waitFor("saved") { !state.hasUnsavedEdits }
+        val wanted = parts()
+        model.open(listOf(host.clip("noaudio.mp4")))
+        waitFor("other video") { state.main?.name == "noaudio.mp4" }
+        model.open(listOf(host.document("cut.reelseam")))
+        waitFor("project") { state.projectFile != null && state.opening == null }
+        assertEquals(wanted, parts())
+    }
+
     /** Until there are screens for them, transitions and layers only come from a project. */
     @Test
     fun aProjectWithATransitionAndALayerOpens() {

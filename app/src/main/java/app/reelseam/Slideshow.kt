@@ -4,8 +4,6 @@ package app.reelseam
 import android.net.Uri
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,12 +66,12 @@ fun SlideshowSheet(chosen: List<Uri>, state: EditorState, model: EditorViewModel
     Setting("Time for each photo") { Picker("$seconds s", TIMES, { "$it s" }) { seconds = it } }
     Setting("Transition") { Picker(kind?.label ?: "None", listOf(null) + TransitionKind.entries, { it?.label ?: "None" }) { kind = it } }
     Small("A transition takes half a second of both photos, so the slideshow gets shorter by that.")
-    FilterChip(zoom, { zoom = !zoom }, { Text("Slow zoom") })
+    RayChip(zoom, { zoom = !zoom }, { Text("Slow zoom") })
     fun make() {
         model.slideshow(photos, seconds, kind?.let { Transition(it, TRANSITION_US) }, zoom)
         onDismiss()
     }
-    Button({ if (state.lastSession != null || state.draft != null && state.hasUnsavedEdits) asking = true else make() }, Modifier.fillMaxWidth()) { Text("Make slideshow") }
+    RayPrimaryButton({ if (state.lastSession != null || state.draft != null && state.hasUnsavedEdits) asking = true else make() }, Modifier.fillMaxWidth()) { Text("Make slideshow") }
     if (asking) Question("Discard your last edit?", "It was not saved. The slideshow takes its place.", "Discard and make", { asking = false; make() }, { asking = false })
 }
 

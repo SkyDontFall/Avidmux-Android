@@ -60,7 +60,7 @@ private fun List<Layer>.toNative(): String = buildList {
             is LayerContent.Text -> { begin(3); add(Effects(titles = listOf(c.title)).also(TextFont::giveFor).toNative()) }
         }
         if (style.crop != Box.ALL) add("crop ${style.crop.toNative()}")
-        style.key?.run { add("key $color $strength $softness") }
+        style.key?.run { add("key $color $strength $softness" + matrix?.run { " $red $blue" }.orEmpty()) }
         style.mask?.run { add("mask ${shape.ordinal} $softness ${box.toNative()}") }
         val usual = Placing()
         style.placing.run {

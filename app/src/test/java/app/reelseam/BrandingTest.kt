@@ -4,6 +4,12 @@ package app.reelseam
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import app.reelseam.engine.EffectFile
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,6 +75,41 @@ class BrandingTest : ScreenTest() {
 
     @Test
     fun onAHighVideo() = addEach("rot90.mp4", joins = false)
+
+    @Test
+    fun removingAsksFirst() {
+        open("h264_bf.mp4")
+        model.setBrand(Branding.Intro, host.clip("h264_bf.mp4"))
+        waitFor("kept") { model.brand.files.value.size == 1 }
+        closePlayProblem()
+        choose("Add video")
+        choose("Intro, outro, watermark…")
+        press("Remove Intro")
+        screen.onNodeWithText("waiting exports", substring = true).assertExists()
+        choose("Cancel")
+        assertEquals(1, model.brand.files.value.size)
+        press("Remove Intro")
+        screen.onNode(hasText("Remove") and hasClickAction() and !hasContentDescription("Remove Intro")).performClick()
+        waitFor("removed") { model.brand.files.value.isEmpty() }
+    }
+
+    @Test
+    fun aBatchSaysThatTheWatermarkCannotBeCopied() {
+        model.setBrand(Branding.Watermark, logo())
+        waitFor("kept") { model.brand.files.value.size == 1 }
+        val usual = EffectFile.folder
+        // A file is where the folder should be.
+        EffectFile.folder = File(screen.activity.cacheDir, "logo.png")
+        try {
+            model.batch.change { it.copy(videos = listOf(host.clip("h264_bf.mp4")), added = setOf(Branding.Watermark), reencodes = true) }
+            waitFor("looked at") { model.batch.state.value.items?.size == 1 }
+        } finally {
+            EffectFile.folder = usual
+        }
+        val item = model.batch.state.value.items!!.single()
+        assertNull(item.job)
+        assertEquals("The watermark could not be copied. Is the storage full?", item.problem)
+    }
 
     @Test
     fun aBatchAddsThemToo() {

@@ -6,14 +6,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,8 +59,8 @@ fun QueueSheet(model: EditorViewModel, onDismiss: () -> Unit) {
             settings.pauseWhenHot,
         ) { model.pauseWhenHot(it) }
         if (running?.paused != null) TextButton(model::goOnAnyway) { Text("Go on now") }
-        for (job in jobs) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(4.dp)) {
+        for (job in jobs) {
+            RayCard(spacing = Arrangement.spacedBy(4.dp)) {
                 Text(job.title, style = MaterialTheme.typography.titleSmall)
                 Text(job.status(running), style = MaterialTheme.typography.bodyMedium)
                 if (job.state == JobState.Running) LinearProgressIndicator({ running?.progress ?: 0f }, Modifier.fillMaxWidth())

@@ -21,6 +21,8 @@ import app.reelseam.engine.lengthUs
 import app.reelseam.engine.planSize
 import app.reelseam.engine.problem
 import app.reelseam.engine.whole
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,8 @@ class Batch(private val app: App) {
 
     /** The videos that were opened, only used while [lock] is held. */
     private val opened = mutableMapOf<Uri, Result<OpenVideo>>()
+    /** Those of them that the app may read only as long as they are held. */
+    private val held = mutableSetOf<Uri>()
     private val lock = Mutex()
     private var check: Job? = null
 
@@ -76,10 +80,11 @@ class Batch(private val app: App) {
             val items = lock.withLock {
                 val files = app.brand.files.value.filterKeys { it in wanted.added }
                 val joined = listOf(Branding.Intro, Branding.Outro).associateWith { kind -> files[kind]?.let { open(Uri.fromFile(it)) } }
-                val broken = joined.values.firstNotNullOfOrNull { it?.exceptionOrNull() }
+                val watermark = files[Branding.Watermark]?.let { keep(it) }
+                val broken = (joined.values + watermark).firstNotNullOfOrNull { it?.exceptionOrNull() }
                 val added = Added(
                     joined[Branding.Intro]?.getOrNull(), joined[Branding.Outro]?.getOrNull(),
-                    files[Branding.Watermark]?.let { file -> withContext(Dispatchers.IO) { file.inputStream().use { EffectFile.store(it, file.name) } } },
+                    watermark?.getOrNull(),
                 )
                 wanted.videos.mapIndexed { i, uri ->
                     if (broken == null) look(uri, wanted, i + 1, added)
@@ -90,11 +95,20 @@ class Batch(private val app: App) {
         }
     }
 
+    private suspend fun keep(watermark: File): Result<EffectFile> = withContext(Dispatchers.IO) {
+        try {
+            Result.success(watermark.inputStream().use { EffectFile.store(it, watermark.name) })
+        } catch (e: IOException) {
+            app.log.error("Keeping the watermark of a batch", e)
+            Result.failure(EngineException("The watermark could not be copied. Is the storage full?"))
+        }
+    }
+
     /** Only while [lock] is held. */
     private suspend fun open(uri: Uri): Result<OpenVideo> =
         opened[uri] ?: try {
-            // Kept for as long as a job needs it, and given back otherwise.
-            if (uri.scheme != "file") app.exports.grants.take(uri)
+            // Kept until the batch is over, then for as long as a job needs it, and given back otherwise.
+            if (uri.scheme != "file" && held.add(uri)) app.grants.hold(uri)
             var found: OpenVideo? = null
             try {
                 VideoLoader(app, claims = false).load(uri, {}) { found = it }
@@ -127,8 +141,7 @@ class Batch(private val app: App) {
 
     /** Queues all that are not left out. */
     fun add() {
-        val jobs = _state.value.items.orEmpty().mapNotNull { it.job }
-        jobs.forEach { app.exports.enqueue(it) }
+        app.exports.enqueue(_state.value.items.orEmpty().mapNotNull { it.job })
         clear()
     }
 
@@ -140,6 +153,8 @@ class Batch(private val app: App) {
             lock.withLock {
                 opened.values.forEach { it.getOrNull()?.source?.close() }
                 opened.clear()
+                held.forEach(app.grants::letGo)
+                held.clear()
             }
             app.exports.releaseGrants()
         }

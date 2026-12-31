@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import app.reelseam.addon.AddOnException
 import app.reelseam.engine.Animation
 import app.reelseam.engine.Container
 import app.reelseam.engine.Edit
@@ -111,11 +112,15 @@ sealed interface ExportState {
         val title: String, val progress: Float, val attempt: Int = 1, val waiting: Int = 0, val paused: String? = null,
         /** Whether it is a job of the queue, to which more can be added. */
         val queued: Boolean = false,
+        /** What is done to [title]. */
+        val doing: String = "Exporting",
     ) : ExportState
     /** [note] says anything the user should know about the result. [encoded] is the job of a video that can be compared with it. */
     data class Saved(val place: String, val note: String?, val uri: Uri, val mimeType: String, val encoded: QueuedJob? = null) : ExportState
     /** [software] is the job that can be done without the phone's decoder, if that was what failed. A job that [waits] has not failed. */
-    data class Failed(val message: String, val software: Long? = null, val waits: Boolean = false) : ExportState
+    data class Failed(val message: String, val software: Long? = null, val waits: Boolean = false, val isExport: Boolean = true) : ExportState {
+        val text get() = if (waits || !isExport) message else "Export failed. $message"
+    }
 }
 
 /** Such as "try 2 of 3, ", or nothing in the first one. */
@@ -126,7 +131,9 @@ private class NeedsFile(message: String, val address: String) : Exception(messag
 private class NeedsSpace(message: String) : Exception(message)
 
 /** Why the job of the queue that runs is stopped. */
-private enum class Stop { User, TimeLimit, Guard }
+private enum class Stop { User, TimeLimit }
+
+private const val NOT_WRITTEN = "The list of exports could not be written. Is the storage full?"
 
 /** A file that an export has written and not yet shown to others. */
 private class Written(val uri: Uri, val mimeType: String, val folder: String, val note: String?)
@@ -148,8 +155,8 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     /** The last file that was saved since the app started, also after its message is gone. */
     val lastSaved: StateFlow<ExportState.Saved?> = _lastSaved.asStateFlow()
 
-    val queue = JobQueue(File(context.filesDir, "queue.json")) { log.error("Reading the queue", it) }
-    val grants = Grants(context)
+    val queue = JobQueue(File(context.filesDir, "queue.json")) { log.error("The file of the queue", it) }
+    private val grants = (context.applicationContext as App).grants
     private val outputs = MediaOutputs(context)
     private val decoders = PhoneDecoders(context)
 
@@ -262,11 +269,52 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         }
     }
 
+    /**
+     * Does other long [work] on [title] now, which is shown, kept alive and cancelled like an export. Returns null if it was cancelled or
+     * failed, which the user is told, or if something else runs.
+     */
+    suspend fun <T : Any> alongside(doing: String, title: String, work: suspend (Progress) -> T): T? {
+        if (quickState is ExportState.Running) return null
+        setQuick(ExportState.Running(title, 0f, doing = doing))
+        ExportService.start(context)
+        var result: T? = null
+        val job = scope.launch {
+            var end: ExportState = ExportState.Idle
+            try {
+                result = work { value ->
+                    // The last of these can come from another thread after the end.
+                    synchronized(this@ExportManager) {
+                        if (isActive && quickState is ExportState.Running) setQuick(ExportState.Running(title, value.toFloat(), doing = doing))
+                    }
+                    isActive
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error(doing, e)
+                end = ExportState.Failed(if (e is EngineException || e is AddOnException) e.message!! else throw e, isExport = false)
+                tell(end, 0)
+            } finally {
+                setQuick(end)
+            }
+        }
+        quick = job
+        try {
+            job.join()
+        } finally {
+            job.cancel()
+        }
+        return result
+    }
+
     /** Puts an export at the end of the queue and starts it if nothing is before it. */
-    fun enqueue(job: QueuedJob): QueuedJob {
+    fun enqueue(job: QueuedJob): QueuedJob = enqueue(listOf(job)).single()
+
+    /** All of [jobs] or, if the queue cannot be written, none. */
+    fun enqueue(jobs: List<QueuedJob>): List<QueuedJob> {
         halted = false
-        val added = queue.add(job)
-        log.add("Queued: job ${added.id}")
+        val added = queue.add(jobs)
+        log.add("Queued: jobs ${added.map { it.id }}")
         if (quickState !is ExportState.Running) setQuick(ExportState.Idle)
         pump()
         return added
@@ -277,10 +325,22 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         scope.launch {
             cleanUp.join()
             // There may be room now.
-            queue.jobs.value.filter { it.state == JobState.NeedsSpace }.forEach { queue.tryAgain(it.id) }
+            writing { queue.jobs.value.filter { it.state == JobState.NeedsSpace }.forEach { queue.tryAgain(it.id) } }
             halted = false
             pump()
         }
+    }
+
+    /** Runs a [change] of the queue that the user or a start of the app wants. False if it cannot be written, which the user is told. */
+    private fun writing(change: () -> Unit): Boolean = try {
+        change()
+        true
+    } catch (e: IOException) {
+        log.error("Writing the queue", e)
+        val message = ExportState.Failed(NOT_WRITTEN, waits = true)
+        // Where the progress of the queue does not replace it at once.
+        if (quickState is ExportState.Running) setQueue(message) else setQuick(message)
+        false
     }
 
     @Synchronized
@@ -343,9 +403,9 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         runningId = 0
         when (stop) {
             null -> return
-            Stop.User -> queue.change(id) { it.takeIf { job -> job.state == JobState.Done } }
+            Stop.User -> queue.changeAnyway(id) { it.takeIf { job -> job.state == JobState.Done } }
             // Stopped for no fault of the job, which stays where it was.
-            Stop.TimeLimit, Stop.Guard -> queue.change(id) { if (it.state == JobState.Done) it else it.copy(state = JobState.Waiting, output = null, run = null) }
+            Stop.TimeLimit -> queue.changeAnyway(id) { if (it.state == JobState.Done) it else it.copy(state = JobState.Waiting, output = null, run = null) }
         }
         stop = null
         if (queueState is ExportState.Running) queueState = ExportState.Idle
@@ -353,26 +413,24 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     private suspend fun CoroutineScope.execute(id: Long) {
-        val job = queue.change(id) { it.copy(state = JobState.Running, run = thisRun(context), note = null, output = null, missing = null) } ?: return
+        val job = queue[id] ?: return
         var attempt = 1
-        var looked = 0L
         val progress = Progress { value ->
             setQueue(ExportState.Running(job.title, value.toFloat(), attempt, waiting(), queued = true))
-            if (System.nanoTime() - looked > LOOK_EVERY_NS) {
-                looked = System.nanoTime()
-                if (guard.reason() != null) pauseForPhone()
-            }
             isActive
         }
         setQueue(ExportState.Running(job.title, 0f, waiting = waiting(), queued = true))
         val opened = mutableListOf<AutoCloseable>()
+        var writing = false
         val result = try {
+            queue.change(id) { it.copy(state = JobState.Running, run = thisRun(context), note = null, output = null, missing = null) } ?: return
             val project = job.parsed
             val (videos, sounds) = openFiles(project, opened)
             val draft = project.toDraft(videos, sounds)
             val work = job.work(draft, videos[0])
             checkSpace(work, videos, project)
             log.add("Export: ${work.summary}")
+            writing = true
             val written = write(work, progress, { attempt = it }) { uri, folder ->
                 queue.change(id) { it.copy(output = uri.toString(), folder = folder) } ?: throw CancellationException()
                 onStep(JobState.Running)
@@ -394,11 +452,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             if (state == JobState.Complete || state == JobState.Published) {
                 ExportState.Failed("${job.title} is written, but could not be shown yet. It appears when the app is started again.", waits = true)
             } else {
+                // Before the unfinished file is gone, which may be what filled it.
+                val full = free() < ALWAYS_FREE
                 // Nothing half-finished stays behind.
                 queue[id]?.output?.let(outputs::delete)
-                queue.change(id) { it.copy(output = null) }
+                queue.changeAnyway(id) { it.copy(output = null) }
                 if (e is CancellationException) return
-                failed(id, job.title, e)
+                failed(id, job.title, e, full, writing)
             }
         } finally {
             opened.forEach { it.close() }
@@ -407,15 +467,20 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         setQueue(result)
     }
 
-    private fun failed(id: Long, title: String, e: Exception): ExportState.Failed {
+    /** [full] is whether the storage was, and [writing] whether the export had begun by then. */
+    private fun failed(id: Long, title: String, e: Exception, full: Boolean, writing: Boolean): ExportState.Failed {
         fun keep(state: JobState, message: String, missing: String? = null) {
-            queue.change(id) { it.copy(state = state, note = message, missing = missing, run = null) }
+            queue.changeAnyway(id) { it.copy(state = state, note = message, missing = missing, run = null) }
         }
-        val full = free() < ALWAYS_FREE
         return when {
             e is NeedsFile -> {
                 keep(JobState.NeedsFile, e.message!!, e.address)
                 ExportState.Failed("The export of $title waits: ${e.message}", waits = true)
+            }
+            writing && full && (e is EngineException || e is IOException) -> {
+                val message = "The storage became full during the export. Make room, then try again."
+                keep(JobState.Failed, message)
+                ExportState.Failed(message)
             }
             e is NeedsSpace || full && (e is EngineException || e is IOException) -> {
                 val message = (e as? NeedsSpace)?.message ?: "The storage is full."
@@ -446,9 +511,9 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         if (!appVisible) ExportService.tell(context, result, id)
     }
 
-    /** Stops what runs. A job of the queue is taken out of it. */
-    fun cancel() {
-        if (quickState is ExportState.Running) quick?.cancel() else remove(synchronized(this) { runningId })
+    /** Stops the export that was [shown] to the user, as two can run at once. A job of the queue is taken out of it. */
+    fun cancel(shown: ExportState?) {
+        if ((shown as? ExportState.Running)?.queued == true) remove(synchronized(this) { runningId }) else quick?.cancel()
     }
 
     /** Takes a job out of the queue, and stops it if it runs. Files that are finished stay. */
@@ -460,16 +525,9 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         } else {
             val job = queue[id] ?: return
             if (job.state != JobState.Done) job.output?.let(outputs::delete)
-            queue.change(id) { null }
+            writing { queue.change(id) { null } }
             releaseGrants()
         }
-    }
-
-    @Synchronized
-    private fun pauseForPhone() {
-        if (stop != null) return
-        stop = Stop.Guard
-        current?.cancel()
     }
 
     /**
@@ -487,7 +545,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 stop = Stop.TimeLimit
                 // It had all the time to itself and still did not get done.
                 alone = !appVisible && finishedUnseen == 0
-                if (alone) queue.change(job.id) { it.copy(needsForeground = true) }
+                if (alone) queue.changeAnyway(job.id) { it.copy(needsForeground = true) }
                 current?.cancel()
             }
             val left = queue.jobs.value.count { it.state == JobState.Waiting || it.state == JobState.Running }
@@ -500,13 +558,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
     }
 
     fun tryAgain(id: Long) {
+        if (!writing { queue.tryAgain(id) }) return
         halted = false
-        queue.tryAgain(id)
         pump()
     }
 
     fun tryInSoftware(id: Long) {
-        queue.change(id) { it.copy(phoneDecoder = false) }
+        if (!writing { queue.change(id) { it.copy(phoneDecoder = false) } }) return
         dismiss()
         tryAgain(id)
     }
@@ -516,11 +574,20 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
      * is not the file, or null.
      */
     suspend fun relink(id: Long, address: Uri): String? {
+        val file = permissionOf(address.toString())
+        val lasting = grants.hold(file)
+        return try {
+            relink(id, address, lasting)
+        } finally {
+            grants.letGo(file)
+        }
+    }
+
+    private suspend fun relink(id: Long, address: Uri, lasting: Boolean): String? {
         val missing = queue[id]?.missing ?: return null
         val project = queue[id]!!.parsed
         val video = project.sources.find { it.uri == missing }
         val sound = project.sounds.find { it.uri == missing }
-        val lasting = grants.take(permissionOf(address.toString()))
         val loader = VideoLoader(context, claims = false)
         val name = try {
             if (video != null) loader.load(address, {}) { it.source.close() }.let { found ->
@@ -536,25 +603,30 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
             log.error("Choosing a file for a job", e)
             return explain(e)
         }
-        for (job in queue.jobs.value.filter { it.state == JobState.NeedsFile && it.missing == missing }) {
-            val old = job.parsed
-            val new = old.copy(
-                sources = old.sources.map { if (it.uri == missing) it.copy(uri = address.toString(), name = name) else it },
-                sounds = old.sounds.map { if (it.uri == missing) it.copy(uri = address.toString(), name = name) else it },
-            )
-            queue.change(job.id) { it.copy(project = new.toJson()) }
-            queue.tryAgain(job.id)
-        }
+        if (!writing { useInstead(missing, address.toString(), name) }) return null
         releaseGrants()
         pump()
         return "Android lets this app read $name only for now, so it may have to be chosen again after the app was closed.".takeUnless { lasting }
     }
 
-    fun releaseGrants() = grants.release(
+    /** Puts [address] into every job that waits for the file [missing], and lets these go on. */
+    private fun useInstead(missing: String, address: String, name: String) {
+        for (job in queue.jobs.value.filter { it.state == JobState.NeedsFile && it.missing == missing }) {
+            val old = job.parsed
+            val new = old.copy(
+                sources = old.sources.map { if (it.uri == missing) it.copy(uri = address, name = name) else it },
+                sounds = old.sounds.map { if (it.uri == missing) it.copy(uri = address, name = name) else it },
+            )
+            queue.change(job.id) { it.copy(project = new.toJson()) }
+            queue.tryAgain(job.id)
+        }
+    }
+
+    fun releaseGrants() = grants.release {
         queue.jobs.value.filter { it.state != JobState.Done }.flatMap { job ->
             runCatching { job.parsed.run { sources.map { it.uri } + sounds.map { it.uri } } }.getOrDefault(emptyList()).map(::permissionOf)
-        }.toSet(),
-    )
+        }.toSet()
+    }
 
     /** Closes a file once no export can need it any more. */
     fun closeWhenIdle(source: AutoCloseable) {
@@ -600,7 +672,10 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace
     }
 
-    /** A guess, on the large side, of what the file will need. An export that runs out all the same waits, too. */
+    /**
+     * A guess, on the large side, of what the file will need. An export that runs out all the same fails, and only the user
+     * starts it again: by itself it would begin from zero at each start of the app.
+     */
     private fun checkSpace(work: ExportJob, videos: List<VideoSource>, project: Project) {
         val sizes = videos.indices.associate { videos[it] to project.sources[it].size }
         fun share(segments: List<Segment>) = segments.sumOf { s ->
@@ -727,8 +802,6 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
 
     private companion object {
         const val VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        /** How often a running job looks whether the phone is still fine. */
-        const val LOOK_EVERY_NS = 5_000_000_000
         /** Room that stays free beside an export. */
         const val ALWAYS_FREE = 50_000_000L
         val VIDEO_FOLDER = Environment.DIRECTORY_MOVIES + "/ReelSeam"

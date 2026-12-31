@@ -45,7 +45,7 @@ internal object Native {
     external fun followArea(source: Long, first: Int, last: Int, left: Double, top: Double, width: Double, height: Double, progress: Progress?): DoubleArray
 
     /** For each frame of [first]..[last]: time, x, y, angle and zoom, how it moves so that the picture stays steady (G2). */
-    external fun examineShake(source: Long, first: Int, last: Int, progress: Progress?): DoubleArray
+    external fun examineShake(source: Long, first: Int, last: Int, shakiness: Int, smoothing: Int, zooms: Boolean, progress: Progress?): DoubleArray
     external fun sceneScores(source: Long, first: Int, last: Int, progress: Progress?): FloatArray
     external fun findBlack(source: Long, first: Int, last: Int, backward: Boolean, progress: Progress?): Int
 

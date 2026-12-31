@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -138,6 +139,31 @@ class LayersScreenTest : ScreenTest() {
     @Test
     @Config(qualifiers = "w800dp-h360dp-land")
     fun aLockedTrackCannotMoveInLandscape() = locksAndOrders()
+
+    /** Text of a layer has the limits of a title, beyond which it cannot be made. */
+    @Test
+    fun textKeepsToItsLimits() {
+        layersPanel()
+        tap("Add text")
+        fun typed(text: String, button: String) {
+            screen.onNode(hasSetTextAction() and hasText("Text")).performTextReplacement(text)
+            choose(button)
+        }
+        typed("a".repeat(2001), "Add")
+        assertTrue("too long", layers.isEmpty())
+        typed("a".repeat(2000), "Add")
+        waitFor("text") { layers.size == 1 }
+        fun text() = one.content as LayerContent.Text
+        for ((size, now) in listOf("10" to 10, "9" to 10, "500" to 500, "501" to 500)) {
+            type("Text size in ", size)
+            assertEquals(size, now, text().size)
+        }
+        tap("Change text")
+        typed("b".repeat(2001), "Change")
+        assertEquals('a', text().text.first())
+        typed("b".repeat(2000), "Change")
+        assertEquals('b', text().text.first())
+    }
 
     private fun splits() {
         layersPanel()

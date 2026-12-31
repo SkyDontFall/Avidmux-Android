@@ -19,8 +19,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            SystemBarStyle.dark(AppColors.background.toArgb()),
-            SystemBarStyle.dark(AppColors.background.toArgb()),
+            SystemBarStyle.dark(ReelColors.Canvas.toArgb()),
+            SystemBarStyle.dark(ReelColors.Canvas.toArgb()),
         )
         setContent { AppTheme { EditorScreen(model) } }
         // After a rotation or a restart the same intent comes again, though its videos are already known.

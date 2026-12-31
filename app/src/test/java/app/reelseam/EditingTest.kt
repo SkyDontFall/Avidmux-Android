@@ -11,9 +11,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import app.reelseam.engine.Area
 import app.reelseam.engine.Timeline
 import app.reelseam.engine.VideoSource
 import app.reelseam.engine.findBlack
+import app.reelseam.engine.follow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -192,6 +194,14 @@ class EditingTest : ScreenTest() {
         val source = fd.use { VideoSource.open(it) }
         val found = Timeline.of(source).findBlack(0, backward = false) { source.close(); true }
         assertNull(found)
+    }
+
+    @Test
+    fun followingAnAreaOutlivesItsVideo() {
+        val fd = screen.activity.contentResolver.openFileDescriptor(host.clip("h264_bf.mp4"), "r")!!
+        val source = fd.use { VideoSource.open(it) }
+        val found = source.follow(0..source.index.count - 1, Area(0.4, 0.4, 0.2, 0.2)) { source.close(); true }
+        assertTrue(found.path.isNotEmpty())
     }
 
     @Test

@@ -138,7 +138,7 @@ class ExportTest {
             val work = ExportJob.Video(Edit.exactTrim(source, 0..source.index.lastFrame), Container.Mp4, "reelseam_test")
             val result = run(work) {
                 exports.state.first { it is ExportState.Running && it.progress > 0.1f }
-                exports.cancel()
+                exports.cancel(exports.state.value)
             }
             assertEquals(ExportState.Idle, result)
             assertEquals(0, pendingFiles())
@@ -185,7 +185,7 @@ class ExportTest {
             val edit = Edit(source, List(30) { source.whole() }, ExportMode.Copy)
             val result = run(ExportJob.Video(edit, Container.Mp4, "reelseam_test")) {
                 exports.state.first { it !is ExportState.Running || it.progress > 0.6f }
-                exports.cancel()
+                exports.cancel(exports.state.value)
             }
             assertEquals(ExportState.Idle, result)
             assertEquals(0, pendingFiles())
@@ -217,7 +217,7 @@ class ExportTest {
         open("h264_bf.mp4").use { source ->
             val result = run(soundJob(source, 300, Encoding(SoundCodec.Opus))) {
                 exports.state.first { it !is ExportState.Running || it.progress > 0.1f }
-                exports.cancel()
+                exports.cancel(exports.state.value)
             }
             assertEquals(ExportState.Idle, result)
             assertEquals(0, pendingFiles())

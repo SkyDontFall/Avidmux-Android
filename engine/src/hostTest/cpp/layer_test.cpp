@@ -262,6 +262,24 @@ std::string keys() {
             return at(under.get(), p, x, y) + (at(over.get(), p, x, y) - at(under.get(), p, x, y)) * share;
         });
     }
+    // The matrix of the output, chosen by hand, changes nothing. Another one still takes the green away and keeps what is far from it, but measures differently.
+    const auto withKey = [&](const std::string& matrix) {
+        return exported({{a, 5, 5}}, {plansOf("layer 0 0 40000 0\nvideo 0\nkey " + std::to_string(0x00B140) + " 40 60" + matrix, {{green, 7, 7}}), {0}});
+    };
+    const auto apart = [&](const AVFrame* one, const AVFrame* two) {
+        int most = 0;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) most = std::max(most, int(std::abs(at(one, 0, x, y) - at(two, 0, x, y))));
+        return most;
+    };
+    const std::string hd = " 0.2126 0.0722", sd = " 0.299 0.114";
+    const bool isHd = colors.matrix == AVCOL_SPC_BT709;
+    const auto usual = withKey(""), same = withKey(isHd ? hd : sd), other = withKey(isHd ? sd : hd);
+    require(apart(usual[0].get(), same[0].get()) <= 1, "the output's own matrix changes something");
+    require(apart(usual[0].get(), other[0].get()) > 1, "another matrix changes nothing");
+    bool refused = false;
+    try { plansOf("layer 0 0 40000 0\nvideo 0\nkey 1 40 10 0.9 0.9", {{green, 7, 7}}); } catch (const std::exception&) { refused = true; }
+    require(refused, "a wrong matrix was taken");
     require(gone > 100000 && kept > 10000 && between > 10000, "the cases were not all there: " + std::to_string(gone) + ", " + std::to_string(kept) + ", " + std::to_string(between));
     // What FFmpeg's own key left transparent in a PNG with the same picture looks nearly the same.
     return std::to_string(gone) + " samples gone, " + std::to_string(kept) + " kept, " + std::to_string(between) + " in between";

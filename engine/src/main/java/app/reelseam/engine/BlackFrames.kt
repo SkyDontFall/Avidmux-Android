@@ -44,11 +44,26 @@ fun VideoSource.follow(frames: IntRange, area: Area, progress: Progress? = null)
 }
 
 /**
+ * How to stabilize: [shakiness] is how far to look for what moved, [smoothing] how many frames before and after each one make the path of the
+ * camera smooth. If it [zooms], the picture is enlarged so that no edge shows; else edges are repeated.
+ */
+data class Steadying(val shakiness: Int = 5, val smoothing: Int = 15, val zooms: Boolean = true) {
+    init {
+        require(shakiness in SHAKINESS && smoothing in SMOOTHING) { "bad $this" }
+    }
+
+    companion object {
+        val SHAKINESS = 1..10
+        val SMOOTHING = 1..30
+    }
+}
+
+/**
  * Examines how the camera shakes in these frames and keeps how each one moves so that the picture stays steady (G2: vid.stab), in a
  * file for [Effects.steady]. Throws CancellationException when [progress] returns false.
  */
-fun VideoSource.examineShake(frames: IntRange, progress: Progress? = null): EffectFile {
-    val v = Native.examineShake(handle, frames.first, frames.last, progress)
+fun VideoSource.examineShake(frames: IntRange, how: Steadying = Steadying(), progress: Progress? = null): EffectFile {
+    val v = Native.examineShake(handle, frames.first, frames.last, how.shakiness, how.smoothing, how.zooms, progress)
     val text = buildString { for (i in 0 until v.size / 5) append("${v[5 * i].toLong()} ${v[5 * i + 1]} ${v[5 * i + 2]} ${v[5 * i + 3]} ${v[5 * i + 4]}\n") }
     return EffectFile.store(text.toByteArray().inputStream(), "stabilized.stab")
 }

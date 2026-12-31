@@ -45,7 +45,7 @@ class LayoutTest : ScreenTest() {
         for (name in listOf(
             "About and licenses", "Save project", "Open", "Position", "Previous keyframe", "Previous frame", "Play", "Next frame", "Next keyframe",
             "Set start", "Set end", "Go to…", "Undo", "Redo", "Cut marked part", "Copy marked part", "Paste before this frame", "Delete marked part",
-            "More", "Audio: 1 track", "Add video", "Save frame", "Export…",
+            "More", "Split", "Layers", "Effects: none", "Audio: 1 track", "Add video", "Save frame", "Export…",
         )) assertTrue(name, exists(name))
         goTo("Last frame")
         for (name in listOf(-60, -4, -2, -1).map { "Back ${-it} s" } + listOf(1, 2, 4, 60).map { "Forward $it s" } + listOf(
@@ -98,7 +98,7 @@ class LayoutTest : ScreenTest() {
         export()
         check("export", "Exporting h264_bf.mp4")
         press("Close")
-        for (end in listOf("Undo", "Export…", "Set start")) {
+        for (end in listOf("Undo", "Add video", "Set start")) {
             screen.onNode(hasText(end) or hasContentDescription(end)).performScrollTo()
             check("export_at_$end", "Exporting h264_bf.mp4")
             screen.onNodeWithText("Cancel").assertIsDisplayed()
@@ -114,6 +114,30 @@ class LayoutTest : ScreenTest() {
     @Test
     @Config(qualifiers = "w800dp-h360dp-land")
     fun nothingMovesThePictureInLandscape() = nothingMovesThePicture()
+
+    @Test
+    fun oneTapSplits() {
+        open("h264_bf.mp4")
+        screen.onNodeWithText("Split").performScrollTo().assertIsNotEnabled()
+        model.goTo(12)
+        screen.waitForIdle()
+        screen.onNodeWithText("Split").performScrollTo().performClick()
+        screen.waitForIdle()
+        assertEquals(12, draft.timeline.segments[1].frames.first)
+        picture("split")
+        press("Undo")
+        assertEquals(1, draft.timeline.segments.size)
+    }
+
+    @Test
+    fun panelsSwitchWithoutClosing() {
+        open("h264_bf.mp4")
+        goTo("Last frame")
+        press("Effects: none")
+        screen.onNodeWithContentDescription("Brightness").performScrollTo().assertIsDisplayed()
+        press("Close")
+        assertTrue(exists("Undo"))
+    }
 
     @Test
     fun savedGoesAwayByItselfButStaysReachable() {

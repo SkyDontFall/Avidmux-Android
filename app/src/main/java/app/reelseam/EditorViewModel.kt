@@ -61,10 +61,17 @@ import app.reelseam.engine.SoundTrack
 import app.reelseam.engine.OutputPicture
 import app.reelseam.engine.withoutHdr
 import app.reelseam.engine.SourceFrame
+import app.reelseam.engine.Steadying
 import app.reelseam.engine.SubtitleFile
 import app.reelseam.engine.SubtitleTrack
 import app.reelseam.engine.SubtitlesFrom
 import app.reelseam.engine.Timeline
+import app.reelseam.engine.captionsFor
+import app.reelseam.engine.drawing
+import app.reelseam.engine.draws
+import app.reelseam.engine.lengthUs
+import app.reelseam.engine.srt
+import app.reelseam.engine.toSrt
 import app.reelseam.engine.VideoSource
 import app.reelseam.engine.withEffectsOf
 import app.reelseam.engine.ZoomPart
@@ -73,6 +80,7 @@ import app.reelseam.engine.chapterMarkers
 import app.reelseam.engine.findBlack
 import app.reelseam.engine.findBorders
 import app.reelseam.engine.examineShake
+import app.reelseam.engine.speech
 import app.reelseam.engine.follow
 import app.reelseam.engine.findScenes
 import app.reelseam.engine.Scenes
@@ -82,6 +90,7 @@ import app.reelseam.engine.whole
 import app.reelseam.engine.withAdded
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.io.InputStream
 import java.util.concurrent.CancellationException
 import kotlin.math.roundToInt
@@ -101,6 +110,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class EditorState(
@@ -464,11 +475,37 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val segments = draft.timeline.segments
         val main = s.mainOf(segments).source
         // As an object, so that "nothing found" is a result too.
-        listen("Looking for beats…", { progress -> listOfNotNull(findBeats(trackSound(main, segments, of, progress), ANALYSIS_RATE)) }) { found ->
+        search("Looking for beats…", { progress -> listOfNotNull(findBeats(trackSound(main, segments, of, progress), ANALYSIS_RATE)) }) { found ->
             val beats = found.firstOrNull()
             if (beats == null) say("No steady beat was found in this track.")
             else changeBeats { Beats(beats.times.map { (it * 1e6).roundToLong() }.filter { it >= 0 }.distinct().take(Beats.MOST)) }
         }
+    }
+
+    /** What was found last, and in what. Jumping again finds the next place at once. */
+    private var speech: Pair<Any, List<LongRange>>? = null
+
+    /** Goes to where someone next begins to speak in the track that is heard. */
+    fun goToSpeech() {
+        val s = state.value
+        val draft = s.draft ?: return
+        val track = s.heardTrack ?: return
+        val segments = draft.timeline.segments
+        val key = segments to track
+        fun jump(found: List<LongRange>) {
+            speech = key to found
+            // The first frame that begins with the speech or after it, so that the next jump goes on from there.
+            val next = found.map { draft.timeline.frameAt(it.first) }.firstOrNull { it > draft.frame }
+            if (next != null) goTo(next) else say(if (found.isEmpty()) "Nobody speaks in this track, as far as the app can tell." else "Nobody begins to speak after this frame.")
+        }
+        speech?.takeIf { it.first == key }?.let { return jump(it.second) }
+        val edit = Edit(s.mainOf(segments).source, segments, ExportMode.Reencode, tracks = listOf(track))
+        search("Looking for speech…", { progress -> edit.speech(track, progress) }, ::jump)
+    }
+
+    /** Cuts the segment in two at the current frame. */
+    fun splitHere() {
+        edit { it.split() }
     }
 
     /** Moves an added file so that it sounds with the videos, such as the recording of a separate recorder. */
@@ -478,7 +515,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val track = s.soundTracks.getOrNull(number)?.takeIf { it.from is SoundFrom.Added } ?: return
         val segments = draft.timeline.segments
         val main = s.mainOf(segments).source
-        listen("Lining up by sound…", { progress ->
+        search("Lining up by sound…", { progress ->
             listOfNotNull(lineUp(videoSound(main, segments, progress), fileSound(main, segments, track.copy(shiftMs = 0), progress), ANALYSIS_RATE))
         }) { found ->
             val fit = found.firstOrNull()
@@ -498,7 +535,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val part = (layer.content as? LayerContent.Video)?.segment ?: return
         val segments = draft.timeline.segments
         val main = s.mainOf(segments).source
-        listen("Lining up by sound…", { progress ->
+        search("Lining up by sound…", { progress ->
             listOfNotNull(lineUp(videoSound(main, segments, progress), videoSound(part.source as VideoSource, listOf(part), progress), ANALYSIS_RATE))
         }) { found ->
             val fit = found.firstOrNull()
@@ -511,8 +548,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Listens to the sound in the background, with a dialog that can cancel it, and then does [use] with what was found. */
-    private fun <T> listen(title: String, work: (Progress) -> T, use: (T) -> Unit) {
+    /** Does [work] in the background, with a dialog that can cancel it, and then [use] with what was found. */
+    private fun <T> search(title: String, work: (Progress) -> T, use: (T) -> Unit) {
         if (searchJob?.isActive == true) return
         pause()
         searchJob = viewModelScope.launch {
@@ -569,7 +606,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val voice = recorder ?: return
         recorder = null
         _state.update { it.copy(recording = false) }
-        if (!voice.stop()) return
+        val recorded = voice.stop()
+        voice.problem?.let {
+            log.error("Writing a recording", it)
+            say("The recording ended early, as it could not be written. Is the storage full?")
+        }
+        if (!recorded) return
         val ms = (recordFrom / 1000).toInt().coerceIn(-SoundTrack.MAX_SHIFT_MS, SoundTrack.MAX_SHIFT_MS)
         // Opening something else ends a recording too, which then belongs to the edit before.
         val edit = state.value.origin
@@ -724,6 +766,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun say(message: String) = _state.update { it.copy(message = message) }
+
+    fun cannotBrowse() = say("No app on this phone can open web pages.")
 
     fun cannotView(saved: ExportState.Saved) = say("No app on this phone can open ${saved.place}.")
 
@@ -904,19 +948,27 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Held while a project is written, as two at once could write into one file. */
+    private val saving = Mutex()
+
     /** Saves to [uri], or where the project was saved before. */
     fun saveProject(uri: Uri? = null) {
         val target = uri ?: state.value.projectFile?.uri ?: return
         val project = currentProject() ?: return
         val draft = state.value.draft
+        val origin = state.value.origin
         viewModelScope.launch {
             try {
-                val name = withContext(Dispatchers.IO) {
-                    store.write(project, target)
-                    keepVersion(project, onlyIfDue = false)
-                    loader.displayName(target)
+                val name = saving.withLock {
+                    withContext(Dispatchers.IO) {
+                        store.write(project, target)
+                        keepVersion(project, onlyIfDue = false)
+                        loader.displayName(target)
+                    }.also { name ->
+                        // Another edit may have been opened meanwhile, which has nothing to do with this file.
+                        _state.update { if (it.origin === origin) it.copy(projectFile = ProjectFile(target, name), saved = draft) else it }
+                    }
                 }
-                _state.update { it.copy(projectFile = ProjectFile(target, name), saved = draft) }
                 remember(Recent(target, name, isProject = true))
                 val temporary = state.value.run {
                     val uris = project.sources.map { it.uri } + project.sounds.map { it.uri }
@@ -1083,7 +1135,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             showQueue(true)
         } catch (e: IOException) {
             log.error("Adding a batch", e)
-            say("The exports could not all be added, as the list of exports could not be written. Is the storage full?")
+            say("The exports could not be added, as the list of exports could not be written. Is the storage full?")
         }
     }
 
@@ -1175,34 +1227,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun removeBorders(frames: IntRange, only: Footage?) {
         pause()
         val draft = state.value.draft ?: return
-        if (searchJob?.isActive == true) return
         // The same video has the same borders in all of its segments, as long as they are turned in the same way.
         val parts = draft.timeline.slice(frames).filter { only == null || it.source == only }.groupBy { Triple(it.source, it.effects.turn, it.effects.mirrored to it.effects.flipped) }
-        searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, searchingFor = "Looking for black borders…", message = null) }
-            try {
-                val found = withContext(Dispatchers.Default) {
-                    var done = 0
-                    parts.mapValues { (key, segments) ->
-                        val all = segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }
-                        (key.first as VideoSource).findBorders(all, segments.first().effects) { part ->
-                            _state.update { it.copy(searching = ((done + part) / parts.size).toFloat()) }
-                            isActive
-                        }.also { done++ }
-                    }
-                }
-                val sizes = found.values.filterNotNull().map { it.size }.distinct()
-                if (sizes.isEmpty()) return@launch _state.update { it.copy(message = "There are no black borders.") }
-                changeEffects(frames, only) { s ->
-                    val crop = found[Triple(s.source, s.effects.turn, s.effects.mirrored to s.effects.flipped)]
-                    if (crop == null) s.effects else s.effects.copy(crop = crop)
-                }
-                _state.update { it.copy(message = "Black borders are cut off. ${sizes.joinToString()} stays.") }
-            } catch (e: EngineException) {
-                _state.update { it.copy(message = e.message) }
-            } finally {
-                _state.update { it.copy(searching = null) }
+        search("Looking for black borders…", { progress ->
+            var done = 0
+            parts.mapValues { (key, segments) ->
+                val all = segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }
+                (key.first as VideoSource).findBorders(all, segments.first().effects) { part -> progress.onProgress((done + part) / parts.size) }.also { done++ }
             }
+        }) { found ->
+            val sizes = found.values.filterNotNull().map { it.size }.distinct()
+            if (sizes.isEmpty()) return@search say("There are no black borders.")
+            changeEffects(frames, only) { s ->
+                val crop = found[Triple(s.source, s.effects.turn, s.effects.mirrored to s.effects.flipped)]
+                if (crop == null) s.effects else s.effects.copy(crop = crop)
+            }
+            say("Black borders are cut off. ${sizes.joinToString()} stays.")
         }
     }
 
@@ -1213,32 +1253,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun followArea(index: Int, segment: Segment, frames: IntRange, only: Footage?) {
         pause()
         val draft = state.value.draft ?: return
-        if (searchJob?.isActive == true) return
         val source = segment.source as? VideoSource ?: return
         val here = draft.timeline.sourceFrame(draft.frame).takeIf { it.source == source && it.frame in segment.frames }?.frame ?: return
         val old = segment.effects.hidden.getOrNull(index) ?: return
         val hereUs = source.index.startUs(here)
-        searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, searchingFor = "Following the area…", message = null) }
-            try {
-                val found = withContext(Dispatchers.Default) {
-                    source.follow(here..segment.frames.last, old.at(hereUs)) { part ->
-                        _state.update { it.copy(searching = part.toFloat()) }
-                        isActive
-                    }
-                }
-                val now = old.copy(path = old.path.filter { it.us < hereUs } + found.path)
-                changeEffects(frames, only) { s ->
-                    if (s.source != source) s.effects else s.effects.copy(hidden = s.effects.hidden.mapIndexed { j, a -> if (j == index && a == old) now else a })
-                }
-                // Said as a time of the edit, where the user sees it.
-                val lost = found.lostUs?.let { us -> draft.timeline.run { startUs(frameOf(segmentAt(draft.frame), source.index.frameAt(us))) } }
-                _state.update { it.copy(message = if (lost == null) "The area follows it to the end of the part." else "Lost it at ${formatTime(lost)}. From there the area stays where it was last seen.") }
-            } catch (e: EngineException) {
-                _state.update { it.copy(message = e.message) }
-            } finally {
-                _state.update { it.copy(searching = null) }
+        search("Following the area…", { progress -> source.follow(here..segment.frames.last, old.at(hereUs), progress) }) { found ->
+            val now = old.copy(path = old.path.filter { it.us < hereUs } + found.path)
+            changeEffects(frames, only) { s ->
+                if (s.source != source) s.effects else s.effects.copy(hidden = s.effects.hidden.mapIndexed { j, a -> if (j == index && a == old) now else a })
             }
+            // Said as a time of the edit, where the user sees it.
+            val lost = found.lostUs?.let { us -> draft.timeline.run { startUs(frameOf(segmentAt(draft.frame), source.index.frameAt(us))) } }
+            say(if (lost == null) "The area follows it to the end of the part." else "Lost it at ${formatTime(lost)}. From there the area stays where it was last seen.")
         }
     }
 
@@ -1246,31 +1272,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
      * Stabilizes these frames, as far as they come from the video [only] (G2): vid.stab examines each video's part first, with
      * progress, and the user can cancel. Until then, nothing changes.
      */
-    fun stabilize(frames: IntRange, only: Footage?) {
+    fun stabilize(frames: IntRange, only: Footage?, how: Steadying) {
         pause()
         val draft = state.value.draft ?: return
         if (searchJob?.isActive == true) return
         val parts = draft.timeline.slice(frames).filter { (only == null || it.source == only) && it.source is VideoSource && it.frames.count() > 1 }.groupBy { it.source }
         if (parts.isEmpty()) return _state.update { it.copy(message = "At least two frames of a video are needed to stabilize.") }
-        searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, searchingFor = "Examining how the camera shakes. The picture is not stabilized yet.", message = null) }
-            try {
-                val found = withContext(Dispatchers.Default) {
-                    var done = 0
-                    parts.mapValues { (source, segments) ->
-                        (source as VideoSource).examineShake(segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }) { part ->
-                            _state.update { it.copy(searching = ((done + part) / parts.size).toFloat()) }
-                            isActive
-                        }.also { done++ }
-                    }
-                }
-                changeEffects(frames, only) { s -> found[s.source]?.let { s.effects.copy(steady = it) } ?: s.effects }
-                _state.update { it.copy(message = "The picture is stabilized. It is a little larger, so that no edge shows.") }
-            } catch (e: EngineException) {
-                _state.update { it.copy(message = e.message) }
-            } finally {
-                _state.update { it.copy(searching = null) }
+        search("Examining how the camera shakes. The picture is not stabilized yet.", { progress ->
+            var done = 0
+            parts.mapValues { (source, segments) ->
+                (source as VideoSource).examineShake(segments.minOf { it.frames.first }..segments.maxOf { it.frames.last }, how) { part ->
+                    progress.onProgress((done + part) / parts.size)
+                }.also { done++ }
             }
+        }) { found ->
+            changeEffects(frames, only) { s -> found[s.source]?.let { s.effects.copy(steady = it) } ?: s.effects }
+            say("The picture is stabilized. " + if (how.zooms) "It is a little larger, so that no edge shows." else "Its edges are filled where it moved.")
         }
     }
 
@@ -1391,6 +1408,83 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val file = SubtitleFile(unread.name, SubtitleFile.decode(unread.bytes, coding))
             withContext(Dispatchers.IO) { file.info }
             add(file, unread.video)
+        }
+    }
+
+    // Captions
+
+    /** Lets the add-on write down what is said in this [track] of the whole edit. Without [language], it finds that out. */
+    fun makeCaptions(addOn: FoundAddOn.Ready, track: SoundTrack, language: String?) {
+        pause()
+        val s = state.value
+        val draft = s.draft ?: return
+        if (exportState.value.let { it is ExportState.Running && !it.queued }) return say("Wait until the export is done, or stop it.")
+        val segments = draft.timeline.segments
+        val edit = Edit(s.mainOf(segments).source, segments, ExportMode.Reencode, tracks = listOf(track))
+        viewModelScope.launch {
+            val (found, words) = exports.alongside("Making", "captions") { progress -> edit.words(getApplication(), addOn, track, language, progress) } ?: return@launch
+            // Another project may be open by now. The times are those of the edit as it was heard.
+            if (state.value.origin !== s.origin) return@launch
+            val captions = draft.captionsFor(words, track)
+            if (captions.isEmpty()) return@launch say("The add-on heard nobody speak in this track.")
+            edit { now ->
+                val names = now.subtitleTracks.mapNotNull { (it.from as? SubtitlesFrom.Added)?.files?.values?.first()?.name }
+                val name = generateSequence(1) { it + 1 }.map { if (it == 1) "Captions.srt" else "Captions $it.srt" }.first { it !in names }
+                val code = (found ?: language)?.let { runCatching { Locale.forLanguageTag(it).isO3Language }.getOrNull() }.orEmpty().ifEmpty { SoundTrack.UNKNOWN_LANGUAGE }
+                val new = SubtitleTrack(SubtitlesFrom.Added(captions.mapValues { SubtitleFile(name, it.value.toSrt()) }), code, isDefault = now.subtitleTracks.none { it.isDefault })
+                now.copy(subtitles = now.subtitleTracks + new)
+            }
+            log.add("Captions: ${words.size} words, ${captions.values.sumOf { it.size }} texts")
+            _state.update { it.copy(done = "The captions are ready. Look for wrong words: “More”, “Subtitles…”.") }
+        }
+    }
+
+    /** Changes the texts of subtitle track [number], also where they are drawn into the picture. */
+    fun changeCaptions(number: Int, change: (Timeline, SubtitlesFrom.Added) -> SubtitlesFrom.Added) =
+        withTexts(number) { timeline, from ->
+            val new = change(timeline, from)
+            (if (timeline.draws(from)) timeline.drawing(new, true) else timeline) to new
+        }
+
+    fun drawCaptions(number: Int, on: Boolean) = withTexts(number) { timeline, from -> timeline.drawing(from, on) to from }
+
+    private fun withTexts(number: Int, change: (Timeline, SubtitlesFrom.Added) -> Pair<Timeline, SubtitlesFrom.Added>) {
+        val draft = state.value.draft ?: return
+        val track = draft.subtitleTracks.getOrNull(number) ?: return
+        val from = track.from as? SubtitlesFrom.Added ?: return
+        viewModelScope.launch {
+            try {
+                val (timeline, new) = withContext(Dispatchers.IO) { change(draft.timeline, from) }
+                // Unless something else has changed meanwhile, which only a very fast finger could do.
+                edit { now ->
+                    if (now.timeline != draft.timeline || now.subtitleTracks != draft.subtitleTracks) null
+                    else now.copy(timeline = timeline, subtitles = now.subtitleTracks.mapIndexed { i, t -> if (i == number) track.copy(from = new) else t })
+                }
+            } catch (e: IOException) {
+                log.error("Keeping captions", e)
+                say("The captions could not be written. Is the storage full?")
+            }
+        }
+    }
+
+    /** Writes the texts of this track in the marked part as an SRT file. */
+    fun saveCaptions(number: Int, uri: Uri) {
+        val draft = state.value.draft ?: return
+        val from = draft.subtitleTracks.getOrNull(number)?.from as? SubtitlesFrom.Added ?: return
+        viewModelScope.launch {
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    val start = draft.exportStartUs
+                    val srt = draft.timeline.srt(from, start, start + draft.exportSegments.lengthUs).orEmpty()
+                    getApplication<App>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(srt.toByteArray()) }
+                    loader.displayName(uri)
+                }
+                _state.update { it.copy(done = "Saved as $name.") }
+            } catch (e: Exception) {
+                if (e !is IOException && e !is SecurityException && e !is NullPointerException) throw e
+                log.error("Saving captions", e)
+                say("The file could not be written.")
+            }
         }
     }
 
@@ -1527,25 +1621,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun findBlack(backward: Boolean) {
         pause()
         val draft = state.value.draft ?: return
-        if (searchJob?.isActive == true) return
-        searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, searchingFor = "Looking for a black frame…", message = null) }
-            try {
-                val found = withContext(Dispatchers.Default) {
-                    draft.timeline.findBlack(draft.frame, backward) { value ->
-                        _state.update { it.copy(searching = value.toFloat()) }
-                        isActive
-                    }
-                }
-                if (found != null) goTo(found)
-                else _state.update {
-                    it.copy(message = if (backward) "There is no black frame before this one." else "There is no black frame after this one.")
-                }
-            } catch (e: EngineException) {
-                _state.update { it.copy(message = e.message) }
-            } finally {
-                _state.update { it.copy(searching = null) }
-            }
+        search("Looking for a black frame…", { progress -> draft.timeline.findBlack(draft.frame, backward, progress) }) { found ->
+            if (found != null) goTo(found)
+            else say(if (backward) "There is no black frame before this one." else "There is no black frame after this one.")
         }
     }
 
@@ -1553,53 +1631,29 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun findScenes() {
         pause()
         val draft = state.value.draft ?: return
-        if (searchJob?.isActive == true) return
-        searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, searchingFor = "Looking for scene changes…", message = null) }
-            try {
-                val found = withContext(Dispatchers.Default) {
-                    draft.timeline.findScenes(draft.exportFrames) { value ->
-                        _state.update { it.copy(searching = value.toFloat()) }
-                        isActive
-                    }
-                }
-                _state.update { it.copy(scenes = found) }
-            } catch (e: EngineException) {
-                _state.update { it.copy(message = e.message) }
-            } finally {
-                _state.update { it.copy(searching = null) }
-            }
+        search("Looking for scene changes…", { progress -> draft.timeline.findScenes(draft.exportFrames, progress) }) { found ->
+            _state.update { it.copy(scenes = found) }
         }
     }
 
     /** Looks for silent parts of the track that is heard, in the marked part, or in all if nothing is marked. */
-    fun findSilences(limitDb: Int, shortestUs: Long) {
+    fun findSilences(limitDb: Int, shortestUs: Long, keptUs: Long) {
         pause()
         val s = state.value
         val draft = s.draft ?: return
         val track = s.heardTrack ?: return
         if (searchJob?.isActive == true) return
-        searchJob = viewModelScope.launch {
-            _state.update { it.copy(searching = 0f, searchingFor = "Looking for silent parts…", message = null, silences = null) }
-            try {
-                val edit = draft.exportSegments.let { part ->
-                    Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(track), startUs = draft.exportStartUs)
-                }
-                val times = withContext(Dispatchers.Default) {
-                    Exporter.silences(edit, track, limitDb, shortestUs) { value ->
-                        _state.update { it.copy(searching = value.toFloat()) }
-                        isActive
-                    }
-                }
-                val start = draft.exportStartUs
-                val parts = times.map { draft.framesWithin(it.first + start..it.last + start) }.filter { !it.isEmpty() }
-                if (parts.isEmpty()) _state.update { it.copy(message = "There is no silent part of at least ${formatSeconds(shortestUs)} below −${-limitDb} dB.") }
-                else _state.update { it.copy(silences = Silences(draft.timeline, parts)) }
-            } catch (e: EngineException) {
-                _state.update { it.copy(message = e.message) }
-            } finally {
-                _state.update { it.copy(searching = null) }
+        _state.update { it.copy(silences = null) }
+        search("Looking for silent parts…", { progress ->
+            val edit = draft.exportSegments.let { part ->
+                Edit(s.mainOf(part).source, part, ExportMode.Reencode, tracks = listOf(track), startUs = draft.exportStartUs)
             }
+            Exporter.silences(edit, track, limitDb, shortestUs, keptUs, progress)
+        }) { times ->
+            val start = draft.exportStartUs
+            val parts = times.map { draft.framesWithin(it.first + start..it.last + start) }.filter { !it.isEmpty() }
+            if (parts.isEmpty()) say("There is no silent part of at least ${formatSeconds(shortestUs)} below −${-limitDb} dB.")
+            else _state.update { it.copy(silences = Silences(draft.timeline, parts)) }
         }
     }
 
@@ -1806,7 +1860,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun compared(comparison: Comparison, frame: Int, detail: Boolean) =
         comparison.frame(frame, comparedStills, detail) { state.value.comparison === comparison }
 
-    fun cancelExport() = exports.cancel()
+    fun cancelExport() = exports.cancel(exportState.value)
     fun dismissExport() = exports.dismiss()
 
     fun dismissMessage() = _state.update { it.copy(message = null, done = null) }

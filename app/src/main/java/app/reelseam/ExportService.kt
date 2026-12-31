@@ -32,7 +32,7 @@ class ExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            exports.cancel()
+            exports.cancel(exports.busy.value)
             // Tapped too late, when there is nothing left to cancel.
             if (watching == null) stopSelf(startId) else watch(startId)
             return START_NOT_STICKY
@@ -111,7 +111,7 @@ class ExportService : Service() {
         )
         val waiting = running?.waiting?.takeIf { it > 0 }?.let { ", $it more waiting" }.orEmpty()
         return base(this)
-            .setContentTitle("Exporting ${running?.title.orEmpty()}")
+            .setContentTitle("${running?.doing ?: "Exporting"} ${running?.title.orEmpty()}")
             .setContentText("${running?.tryText.orEmpty()}$percent%$waiting")
             .setProgress(100, percent, false)
             .setOngoing(true)
@@ -141,7 +141,7 @@ class ExportService : Service() {
         fun tell(context: Context, state: ExportState, id: Long) {
             val text = when (state) {
                 is ExportState.Saved -> "Saved to ${state.place}"
-                is ExportState.Failed -> if (state.waits) state.message else "Export failed. ${state.message}"
+                is ExportState.Failed -> state.text
                 else -> return
             }
             context.getSystemService(NotificationManager::class.java).notify(

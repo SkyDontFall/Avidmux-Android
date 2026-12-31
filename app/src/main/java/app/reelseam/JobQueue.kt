@@ -161,9 +161,12 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
     }
 
     /** Puts [job] at the end and returns it with its number. */
+    fun add(job: QueuedJob): QueuedJob = add(listOf(job)).single()
+
+    /** All of [new] or, if the file cannot be written, none. */
     @Synchronized
-    fun add(job: QueuedJob): QueuedJob {
-        val added = job.copy(id = ++lastId)
+    fun add(new: List<QueuedJob>): List<QueuedJob> {
+        val added = new.map { it.copy(id = ++lastId) }
         // Only so many finished jobs stay to be looked at.
         val old = jobs.value.filter { it.state == JobState.Done }.dropLast(MOST_DONE).map { it.id }.toSet()
         write(jobs.value.filter { it.id !in old } + added)
@@ -177,6 +180,19 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
         val new = change(job)
         if (new != job) write(jobs.value.mapNotNull { if (it.id == id) new else it })
         return new
+    }
+
+    /**
+     * As [change], but if the file cannot be written, the job changes only in memory, and the next change that is written
+     * holds this one, too. Only for changes that [recover] would make again after the end of the process.
+     */
+    @Synchronized
+    fun changeAnyway(id: Long, change: (QueuedJob) -> QueuedJob?): QueuedJob? = try {
+        change(id, change)
+    } catch (e: IOException) {
+        log(e)
+        _jobs.value = jobs.value.mapNotNull { if (it.id == id) change(it) else it }
+        this[id]
     }
 
     operator fun get(id: Long) = jobs.value.find { it.id == id }
@@ -198,17 +214,17 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
                 JobState.Running -> {
                     job.output?.let(outputs::delete)
                     val count = job.strikes + if (job.run?.let(strikes) == true) 1 else 0
-                    change(job.id) {
+                    changeAnyway(job.id) {
                         if (count >= MOST_STRIKES) it.copy(state = JobState.Failed, strikes = count, output = null, run = null, note = "The app stopped $count times during this export.")
                         else it.copy(state = JobState.Waiting, strikes = count, output = null, run = null)
                     }
                 }
                 JobState.Complete -> finish(job.id, outputs)
-                JobState.Published -> change(job.id) { it.copy(state = JobState.Done, run = null) }
+                JobState.Published -> changeAnyway(job.id) { it.copy(state = JobState.Done, run = null) }
                 // Stopped on purpose, with a file that was not removed yet.
                 else -> if (job.output != null && job.state != JobState.Done) {
                     outputs.delete(job.output)
-                    change(job.id) { it.copy(output = null) }
+                    changeAnyway(job.id) { it.copy(output = null) }
                 }
             }
         }
@@ -222,13 +238,13 @@ class JobQueue(private val file: File, private val log: (Exception) -> Unit = {}
             Outputs.State.Pending -> outputs.publish(uri, job.title) ?: job.title
             Outputs.State.Visible -> job.saved ?: job.title
             Outputs.State.Missing -> {
-                change(id) { it.copy(state = JobState.ResultMissing, output = null, run = null, note = "The finished file was gone before it could be saved.") }
+                changeAnyway(id) { it.copy(state = JobState.ResultMissing, output = null, run = null, note = "The finished file was gone before it could be saved.") }
                 return
             }
         }
-        change(id) { it.copy(state = JobState.Published, saved = saved) }
+        changeAnyway(id) { it.copy(state = JobState.Published, saved = saved) }
         step(JobState.Published)
-        change(id) { it.copy(state = JobState.Done, run = null) }
+        changeAnyway(id) { it.copy(state = JobState.Done, run = null) }
         step(JobState.Done)
     }
 

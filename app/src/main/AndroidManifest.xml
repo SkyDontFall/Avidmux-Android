@@ -13,6 +13,15 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!-- Only apps with the same signing key can hold it, so only this app can use its add-ons (docs/add-ons.md). -->
+    <permission android:name="${applicationId}.permission.ADD_ON" android:label="@string/add_on_permission" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.ADD_ON" />
+    <queries>
+        <intent>
+            <action android:name="app.reelseam.addon.ADD_ON" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

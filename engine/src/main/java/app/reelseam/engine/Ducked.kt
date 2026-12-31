@@ -72,6 +72,12 @@ internal fun Edit.ducked(mix: PlannedTrack, progress: Progress? = null): Planned
     })
 }
 
+/** Where someone speaks in this track, in microseconds of the edit. Takes a while: not for the main thread. */
+fun Edit.speech(track: SoundTrack, progress: Progress? = null): List<LongRange> {
+    val source = track.sourceTrack(main, segments)
+    return speechIn(listOf(PlannedTrack(track.copy(mixed = false), source, track.formatFor(source ?: AudioTrack("", 1, SPEECH_RATE, "")))), progress)
+}
+
 /** Where someone speaks in the sum of these, in microseconds of the edit. */
 private fun Edit.speechIn(tracks: List<PlannedTrack>, progress: Progress?): List<LongRange> {
     val format = SoundFormat(SoundCodec.Pcm, SPEECH_RATE, 1, 0, 16)
@@ -112,24 +118,32 @@ private fun Edit.speechIn(tracks: List<PlannedTrack>, progress: Progress?): List
  * Takes a while: not for the main thread.
  */
 fun Edit.samples(track: SoundTrack, most: Int, progress: Progress? = null): FloatArray {
-    val format = SoundFormat(SoundCodec.Pcm, SPEECH_RATE, 1, 0, 16)
-    val plan = PlannedTrack(track.copy(mixed = false), track.sourceTrack(main, segments), format)
     val out = FloatArray(minOf(durationUs * SPEECH_RATE / 1_000_000, most.toLong()).toInt())
+    var at = 0
+    readSound(track, SPEECH_RATE, out.size.toLong()) { block, count ->
+        for (i in 0..<count) out[at + i] = block[i] / 32768f
+        at += count
+        if (progress?.onProgress(at.toDouble() / out.size) == false) throw CancellationException()
+    }
+    return out
+}
+
+/** Gives [each] the first [length] samples of one [track] of this edit, one channel with [rate] a second, in blocks of at most ten seconds. */
+fun Edit.readSound(track: SoundTrack, rate: Int, length: Long, each: (ShortArray, Int) -> Unit) {
+    val plan = PlannedTrack(track.copy(mixed = false), track.sourceTrack(main, segments), SoundFormat(SoundCodec.Pcm, rate, 1, 0, 16))
     val stream = flat(listOf(plan)).run { Native.openStream(sources, ranges, start, longs, ints, gains, languages) }
     try {
-        val block = ShortArray(10 * SPEECH_RATE)
-        var at = 0
-        while (at < out.size) {
-            if (progress?.onProgress(at.toDouble() / out.size) == false) throw CancellationException()
-            val count = minOf(block.size, out.size - at)
-            Native.readStream(stream, at.toLong(), block, count)
-            for (i in 0..<count) out[at + i] = block[i] / 32768f
+        val block = ShortArray(10 * rate)
+        var at = 0L
+        while (at < length) {
+            val count = minOf(block.size.toLong(), length - at).toInt()
+            Native.readStream(stream, at, block, count)
+            each(block, count)
             at += count
         }
     } finally {
         Native.closeStream(stream)
     }
-    return out
 }
 
 /** Samples per second of [samples]. */

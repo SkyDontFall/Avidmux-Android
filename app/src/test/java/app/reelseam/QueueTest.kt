@@ -2,6 +2,7 @@
 package app.reelseam
 
 import android.net.Uri
+import android.os.Looper
 import app.reelseam.engine.Container
 import app.reelseam.engine.Draft
 import app.reelseam.engine.ExportChoices
@@ -12,9 +13,12 @@ import app.reelseam.engine.Timeline
 import app.reelseam.engine.VideoSource
 import app.reelseam.engine.whole
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The queue with real exports of the desktop engine into a made-up shared storage. */
@@ -51,6 +56,12 @@ class QueueTest {
             assertTrue("Timed out: $what", System.currentTimeMillis() < end)
             Thread.sleep(10)
         }
+    }
+
+    /** As [waitFor], for what the main thread does meanwhile. */
+    private fun waitForMain(what: String, condition: () -> Boolean) = waitFor(what) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
     }
 
     private fun ExportManager.settle() = waitFor("the queue is done: ${queue.jobs.value.map { it.state to it.note }}") {
@@ -140,6 +151,154 @@ class QueueTest {
         assertEquals(JobState.Done, exports.queue[id]!!.state)
     }
 
+    /** Else it would begin from zero at each start of the app. */
+    @Test
+    fun aJobThatFillsTheStorageRunsAgainOnlyWhenAsked() {
+        val told = File(app.filesDir, "free_bytes")
+        val exports = app.exports
+        var begun = 0
+        exports.onStep = {
+            if (it == JobState.Running && begun++ == 0) {
+                told.writeText("0")
+                throw IOException("No space left on device")
+            }
+        }
+        val id = exports.enqueue(job("a")).id
+        exports.settle()
+        assertEquals(JobState.Failed, exports.queue[id]!!.state)
+        assertTrue(exports.queue[id]!!.note!!, "Make room" in exports.queue[id]!!.note!!)
+        assertTrue(host.media.entries.isEmpty())
+        told.delete()
+        exports.resume()
+        // Once this one is done, the other would have run too.
+        exports.enqueue(job("b"))
+        exports.settle()
+        assertEquals(JobState.Failed, exports.queue[id]!!.state)
+        assertEquals(2, begun)
+        exports.tryAgain(id)
+        exports.settle()
+        assertEquals(JobState.Done, exports.queue[id]!!.state)
+    }
+
+    /** Runs [block] while the queue cannot be written. Fails if anything ended the app meanwhile. */
+    private fun whileNothingCanBeWritten(block: () -> Unit) {
+        val free = File(app.filesDir, "free_bytes").apply { writeText("0") }
+        // In the way of the file that is written first.
+        val blocked = File(app.filesDir, "queue.json.new").apply { mkdir() }
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        var crash: Throwable? = null
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crash = e }
+        try {
+            block()
+            // What was started may still be about to fail.
+            Thread.sleep(300)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            blocked.delete()
+            free.delete()
+        }
+        crash?.let { throw AssertionError("The app would have ended", it) }
+    }
+
+    private val ExportManager.saysNotWritten get() = (state.value as? ExportState.Failed)?.message?.endsWith("Is the storage full?") == true
+
+    @Test
+    fun aQueueThatCannotBeWrittenDoesNotEndTheApp() {
+        val told = File(app.filesDir, "free_bytes").apply { writeText("0") }
+        val exports = app.exports
+        val id = exports.enqueue(job("a")).id
+        exports.settle()
+        told.delete()
+        whileNothingCanBeWritten {
+            exports.dismiss()
+            exports.resume()
+            waitFor("said at the start") { exports.saysNotWritten }
+            exports.dismiss()
+            exports.tryAgain(id)
+            assertTrue("said on trying again", exports.saysNotWritten)
+            exports.dismiss()
+            exports.remove(id)
+            assertTrue("said on removing", exports.saysNotWritten)
+        }
+        assertEquals(JobState.NeedsSpace, exports.queue[id]!!.state)
+        exports.resume()
+        waitFor("done") { exports.queue[id]!!.state == JobState.Done }
+    }
+
+    /** Neither a job that is about to run nor one that is writing its file can put down how it went. */
+    private fun fullDuringAJob(from: (ExportManager) -> Unit) {
+        val exports = app.exports
+        var hot = true
+        exports.guard.condition = { "the phone is hot".takeIf { hot } }
+        val ids = listOf("a", "b").map { exports.enqueue(job(it)).id }
+        waitFor("paused") { exports.busy.value?.paused != null }
+        whileNothingCanBeWritten {
+            hot = false
+            from(exports)
+            waitFor("both wait for room: ${exports.queue.jobs.value.map { it.state }}") { ids.all { exports.queue[it]!!.state == JobState.NeedsSpace } }
+        }
+        assertTrue(files(pending = 0).isEmpty())
+        exports.resume()
+        waitFor("done") { ids.all { exports.queue[it]!!.state == JobState.Done } }
+        assertEquals(listOf("a.mp4", "b.mp4"), files(pending = 0))
+    }
+
+    @Test
+    fun jobsThatCannotBeWrittenDownWaitForRoom() = fullDuringAJob { it.guard.recheck() }
+
+    @Test
+    fun anUnfinishedJobIsRecoveredAlthoughTheQueueCannotBeWritten() {
+        val reached = CountDownLatch(1)
+        val first = app.exports
+        first.onStep = {
+            reached.countDown()
+            CountDownLatch(1).await() // never goes on
+        }
+        first.enqueue(job("a"))
+        assertTrue(reached.await(60, TimeUnit.SECONDS))
+        lateinit var second: ExportManager
+        whileNothingCanBeWritten {
+            second = ExportManager(app, app.log)
+            second.resume()
+            waitFor("recovered") { second.queue.jobs.value.single().state == JobState.NeedsSpace }
+        }
+        second.resume()
+        waitFor("done") { second.queue.jobs.value.single().state == JobState.Done }
+        assertEquals(listOf("a.mp4"), files(pending = 0))
+    }
+
+    /** One export of the queue and one apart from it run at once. The app shows the second one, the notification the first. */
+    private fun cancelOneOfTwo(shown: (ExportManager) -> ExportState?, left: String) {
+        val exports = app.exports
+        val waiting = AtomicInteger()
+        val gate = object : CountDownLatch(1) {
+            override fun await() {
+                waiting.incrementAndGet()
+                super.await()
+            }
+        }
+        host.media.gate = gate
+        exports.enqueue(job("queued"))
+        waitFor("the queue runs") { waiting.get() == 1 }
+        val sheet = app.contentResolver.openFileDescriptor(host.clip("h264_bf.mp4"), "r")!!.use { VideoSource.open(it) }
+        sheet.use { source ->
+            val timeline = Timeline.of(listOf(source.whole()))
+            exports.start(ExportJob.Pictures(List(2) { timeline.sourceFrame(it) }, 0, "quick"))
+            waitFor("both run") { waiting.get() == 2 }
+            exports.cancel(shown(exports))
+            gate.countDown()
+            waitFor("over") { !exports.isRunning }
+        }
+        assertEquals(listOf(left), files(pending = 0).map { it.substringBefore('_').substringBefore('.') }.distinct())
+        assertTrue(files(pending = 1).isEmpty())
+    }
+
+    @Test
+    fun cancelInTheNotificationStopsTheExportOfTheQueue() = cancelOneOfTwo({ it.busy.value }, left = "quick")
+
+    @Test
+    fun cancelInTheAppStopsTheExportThatItShows() = cancelOneOfTwo({ it.state.value }, left = "queued")
+
     @Test
     fun aRemovedJobLeavesNothing() {
         val exports = app.exports
@@ -208,25 +367,63 @@ class QueueTest {
     }
 
     @Test
-    fun heatStopsARunningJobWithoutAStrikeAndTheUserMayGoOn() {
+    fun heatHoldsBackOnlyTheNextJobAndTheUserMayGoOn() {
         val exports = app.exports
         var wrong: String? = null
         exports.guard.condition = { wrong }
         exports.onStep = { if (it == JobState.Running) wrong = "the battery is low" }
-        val id = exports.enqueue(job("a")).id
+        val running = exports.enqueue(job("a")).id
+        val next = exports.enqueue(job("b")).id
         waitFor("paused") { exports.busy.value?.paused != null }
-        assertEquals(JobState.Waiting, exports.queue[id]!!.state)
-        assertEquals(0, exports.queue[id]!!.strikes)
-        assertTrue(host.media.entries.isEmpty())
+        // It would begin again from zero, and a long one never end.
+        assertEquals(JobState.Done, exports.queue[running]!!.state)
+        assertEquals(JobState.Waiting, exports.queue[next]!!.state)
+        assertEquals(listOf("a.mp4"), files(pending = 0))
         exports.guard.overrule()
         exports.settle()
-        assertEquals(JobState.Done, exports.queue[id]!!.state)
-        assertEquals(listOf("a.mp4"), files(pending = 0))
+        assertEquals(JobState.Done, exports.queue[next]!!.state)
+        assertEquals(listOf("a.mp4", "b.mp4"), files(pending = 0))
+    }
+
+    /** A batch has looked at a video and waits for the user, while another job may end. */
+    private fun aBatchKeepsItsVideo(anotherJobEnds: Boolean) {
+        val exports = app.exports
+        // The clean-up at the start gives permissions back, too, so it has to be over.
+        exports.enqueue(job("first"))
+        exports.settle()
+        val video = host.document("batch.mp4", "h264_bf.mp4")
+        fun held() = app.contentResolver.persistedUriPermissions.any { it.uri == video && it.isReadPermission }
+        val batch = Batch(app)
+        batch.change { it.copy(videos = listOf(video)) }
+        waitForMain("looked at") { batch.state.value.items?.singleOrNull()?.job != null }
+        assertTrue(held())
+        if (anotherJobEnds) {
+            exports.enqueue(job("other"))
+            exports.settle()
+        }
+        exports.guard.condition = { "the phone is hot" }
+        batch.add()
+        waitForMain("paused") { exports.busy.value?.paused != null }
+        // What the batch had open is closed, and what no job needs is given back.
+        repeat(20) { waitForMain("closed") { true }; Thread.sleep(10) }
+        assertEquals(JobState.Waiting, exports.queue.jobs.value.last().state)
+        assertTrue("the waiting job can read its video after a restart", held())
+        exports.remove(exports.queue.jobs.value.last().id)
+        assertFalse("given back once no job needs it", held())
+        // Else it would go on waiting during the next test.
+        exports.guard.recheck()
+        waitFor("over") { !exports.isRunning }
     }
 
     @Test
+    fun aBatchKeepsItsVideoWhileAnotherJobEnds() = aBatchKeepsItsVideo(anotherJobEnds = true)
+
+    @Test
+    fun aBatchKeepsItsVideo() = aBatchKeepsItsVideo(anotherJobEnds = false)
+
+    @Test
     fun onlyPermissionsThatTheQueueTookAreGivenBack() {
-        val grants = Grants(app)
+        val grants = app.grants
         fun held() = app.contentResolver.persistedUriPermissions.mapNotNull { it.uri.lastPathSegment }.sorted()
         val editors = host.clip("h264_bf.mp4")
         VideoLoader(app).keepPermission(editors)
@@ -234,9 +431,9 @@ class QueueTest {
         val both = host.clip("h264.mpg")
         listOf(editors, queued, both).forEach { assertTrue(grants.take(it)) }
         VideoLoader(app).keepPermission(both)
-        grants.release(setOf(queued))
+        grants.release { setOf(queued) }
         assertEquals(3, held().size)
-        grants.release(emptySet())
+        grants.release { emptySet() }
         assertEquals(listOf("h264.mpg", "h264_bf.mp4"), held())
         assertNull(app.contentResolver.persistedUriPermissions.find { it.uri == queued })
     }

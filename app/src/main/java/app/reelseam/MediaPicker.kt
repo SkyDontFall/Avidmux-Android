@@ -43,9 +43,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -215,9 +213,9 @@ private fun MediaPicker(action: String, asked: MutableState<Boolean>, onPicked: 
                                 "\"From gallery\" and \"From files\" work without it.",
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({ ask.launch(library.permissions) }) { Text("Allow access") }
+                            RayPrimaryButton({ ask.launch(library.permissions) }) { Text("Allow access") }
                             // Android does not ask anymore once the user has refused twice.
-                            OutlinedButton({
+                            RayTertiaryButton({
                                 val settings = Intent(ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
                                 try { context.startActivity(settings) } catch (_: ActivityNotFoundException) {}
                             }) { Text("Android's settings") }
@@ -231,7 +229,7 @@ private fun MediaPicker(action: String, asked: MutableState<Boolean>, onPicked: 
                     LibraryCell(video, number, pictures) { chosen = if (number == 0) picked + uri else picked - uri }
                 }
             }
-            if (videos.isNotEmpty()) Button(
+            if (videos.isNotEmpty()) RayPrimaryButton(
                 { onPicked(picked.map(Uri::parse)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), picked.isNotEmpty(),
             ) {
                 Text(if (picked.size < 2) action else "$action: ${picked.size} videos")

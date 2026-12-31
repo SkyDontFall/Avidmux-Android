@@ -37,6 +37,15 @@ class OldProjectsTest {
             withSound.sound!![0].copy(shape = SoundShape(Compression.Medium, 3, -12, 12, pitch = -7), tempo = 150),
             SoundTrack(SoundFrom.Videos(0), fadeInMs = 1500, fadeOutMs = 10_000, curve = listOf(CurvePoint(0, -40.0), CurvePoint(1_234_567, 12.0))),
         ))
+    private val layered = Draft(Timeline.of(listOf(Segment(a, 0..59), Segment(b, 0..29)))).withTransition(1, Transition(TransitionKind.Zoom, 400_000))!!.let {
+        it.copy(
+            subtitles = withNames.subtitles, beats = Beats(listOf(5, 500_000), 120.5, -20_000), layers = listOf(LayerTrack(listOf(Layer(LayerContent.Video(Segment(a, 0..9)), 200_000)), muted = true)),
+            sound = listOf(
+                SoundTrack(SoundFrom.Videos(0), mixed = true),
+                SoundTrack(SoundFrom.Added(music, 0), mixed = true, ducking = Ducking(20, 100, 1500)),
+            ),
+        )
+    }
     private val video = VideoSettings(VideoEncoder.X264, 2500, Quality.Small, Effort.Slow, true, 10, 720)
 
     private fun text(version: Int) = javaClass.getResource("/projects/version-$version.avidmux")!!.readText()
@@ -55,4 +64,6 @@ class OldProjectsTest {
     @Test fun version2() = check(2, withSound, ExportChoices(Container.Mkv, Sound.Converted))
     @Test fun version3() = check(3, withNames, ExportChoices(Container.Mov, name = "x", look = Look(270, 239, 100), leaveOut = emptySet(), chapters = false, video = video))
     @Test fun version4() = check(4, withEffects, ExportChoices(Container.Mp4, name = "x", video = VideoSettings(fileSize = 25_000_000)))
+    /** Written by the code of 0.7.0. */
+    @Test fun version5() = check(5, layered, ExportChoices(Container.Mkv, name = "x"))
 }

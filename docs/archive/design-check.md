@@ -105,15 +105,14 @@ This command lists the files in scope, tracked and new ones. Its count is the on
 
 ```bash
 git ls-files -co --exclude-standard -- . ':!*.md' ':!LICENSE' ':!app/src/main/assets/licenses' \
-  ':!app/src/main/res/drawable*' ':!app/src/main/res/mipmap*' ':!gradlew' ':!gradlew.bat' ':!*.jar' \
-  ':!avidemux-explained.html'
+  ':!app/src/main/res/drawable*' ':!app/src/main/res/mipmap*' ':!gradlew' ':!gradlew.bat' ':!*.jar'
 ```
 
 - **In scope:** all Kotlin, C++, Python and shell files, tests too; `AndroidManifest.xml` and `res/values/`; the patches
   in `engine/ffmpeg/patches/`; the build files, with `gradle.properties`, `libs.versions.toml` and
   `gradle-wrapper.properties`; `robolectric.properties`, `.gitignore` and `.gitattributes`.
-- **Out of scope:** icons, license texts, the generated `gradlew` files and wrapper `.jar`, and `avidemux-explained.html`,
-  which explains Avidemux and is not part of the app. The `.md` files are read for reasons only and are not counted.
+- **Out of scope:** icons, license texts, and the generated `gradlew` files and wrapper `.jar`.
+  The `.md` files are read for reasons only and are not counted.
 - A new kind of file is in scope until the command leaves it out. If it should be left out, change the command here.
 - **Untracked files:** look at each one. Leave out scratch and temporary files, and record which and why. A deleted file
   that `git ls-files` still lists is not counted.

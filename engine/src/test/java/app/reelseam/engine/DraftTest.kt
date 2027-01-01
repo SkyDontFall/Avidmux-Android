@@ -271,6 +271,16 @@ class DraftTest {
     }
 
     @Test
+    fun theSegmentAtTheCurrentFrameCanBeDeleted() {
+        assertNull("only one", start.deleteSegment())
+        val three = start.goTo(40).split()!!.goTo(70).split()!!
+        for ((frame, left) in listOf(0 to listOf("a40..69", "a70..99"), 39 to listOf("a40..69", "a70..99"), 40 to listOf("a0..39", "a70..99"), 70 to listOf("a0..39", "a40..69")))
+            assertEquals("at $frame", left, three.goTo(frame).deleteSegment()!!.parts())
+        assertNull("the markers say what is meant", three.mark(0..9).deleteSegment())
+        assertEquals("a split after marking the first part", listOf("a0..39"), start.goTo(40).markEnd().split()!!.deleteSegment()!!.parts())
+    }
+
+    @Test
     fun undoKeepsItsVideosOpen() {
         val h = History(start).edit(start.append(listOf(b.whole())))
         assertEquals(setOf<Footage>(a, b), h.sources)

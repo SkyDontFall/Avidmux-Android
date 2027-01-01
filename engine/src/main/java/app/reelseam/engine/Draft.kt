@@ -323,10 +323,17 @@ data class Draft(
     fun renamed(marker: NamedMarker, name: String): Draft = copy(named = named.map { if (it == marker) it.copy(name = name.trim()) else it })
 
     /** Without the marked part, at the frame that followed it. Null if nothing is marked, or everything. */
-    fun deleteMarked(): Draft? = inPlaces {
-        val gone = markers.frames
-        if (gone.isEmpty()) return@inPlaces null
-        timeline.without(gone)?.let { rest ->
+    fun deleteMarked(): Draft? = inPlaces { without(markers.frames) }
+
+    /** The segment that the user has chosen by going to it, or null if there is only one, or if the markers say what is meant. */
+    val chosenSegment: Int? get() = if (allMarked && timeline.segments.size > 1) timeline.segmentAt(frame) else null
+
+    /** Without the chosen segment, at the frame that followed it. Null if none is chosen. */
+    fun deleteSegment(): Draft? = chosenSegment?.let { segment -> inPlaces { without(timeline.framesOf(segment)) } }
+
+    private fun without(gone: IntRange): Draft? {
+        if (gone.isEmpty()) return null
+        return timeline.without(gone)?.let { rest ->
             copy(timeline = rest, markers = Markers(0, rest.frameCount), frame = gone.first.coerceAtMost(rest.lastFrame), atEnd = false, named = named.moved {
                 when {
                     it < gone.first -> it
@@ -368,8 +375,8 @@ data class Draft(
     /** Not where a segment starts already, or at the end. */
     val canSplit: Boolean get() = !atEnd && timeline.framesOf(timeline.segmentAt(frame)).first < frame
 
-    /** With the segment in two, the second one from the current frame on. Null if that cannot be. */
-    fun split(): Draft? = if (canSplit) inPlaces { copy(timeline = timeline.splitAt(frame)) } else null
+    /** With the segment in two, the second one from the current frame on. Everything is marked then, so that a segment can be chosen. Null if that cannot be. */
+    fun split(): Draft? = if (canSplit) inPlaces { copy(timeline = timeline.splitAt(frame), markers = Markers(0, timeline.frameCount)) } else null
 
     /** Only the marked part. Null if nothing is marked. */
     fun keepMarked(): Draft? = inPlaces {

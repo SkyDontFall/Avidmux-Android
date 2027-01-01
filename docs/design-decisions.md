@@ -1380,3 +1380,9 @@ and makes the add-on about 130 MB larger. In English it was not better (decision
 - **Decision of the user:** 1 January 2027. A project file that is saved elsewhere names these copies, and the app cannot know all such files, so it deletes nothing by itself.
 - The page "Stored effect files" (`StoredFiles.kt`) shows what is known to use each copy: earlier versions, presets and the recent projects. What the open edit, the last edit or an unfinished export needs cannot be selected.
 - A copy is named by its contents, so adding the same file again repairs every project that uses it.
+
+### 97. While everything is marked, "Delete" removes the segment at the current position
+
+- Before, "Delete" knew only the marked part, so after a split there was no way to choose a segment. Now a tap on a segment chooses it, as it moves the position there. The timeline shows a frame around it.
+- Markers that the user has set still win. Choosing a segment does not move them, as an export holds only the marked part and would silently get shorter.
+- A split marks everything again, as moving and deleting segments do. Otherwise a marker set at the place of the split would keep "Delete" on the same side of it.

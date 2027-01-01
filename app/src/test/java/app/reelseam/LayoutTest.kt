@@ -3,8 +3,10 @@ package app.reelseam
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import app.reelseam.engine.Container
 import app.reelseam.engine.Edit
 import app.reelseam.engine.ExportMode
@@ -44,7 +47,7 @@ class LayoutTest : ScreenTest() {
         open("h264_bf.mp4", "insert.mp4")
         for (name in listOf(
             "About and licenses", "Save project", "Open", "Position", "Previous keyframe", "Previous frame", "Play", "Next frame", "Next keyframe",
-            "Set start", "Set end", "Go to…", "Undo", "Redo", "Cut marked part", "Copy marked part", "Paste before this frame", "Delete marked part",
+            "Set start", "Set end", "Go to…", "Undo", "Redo", "Cut marked part", "Copy marked part", "Paste before this frame", "Delete this segment",
             "More", "Split", "Layers", "Effects: none", "Audio: 1 track", "Add video", "Save frame", "Export…",
         )) assertTrue(name, exists(name))
         goTo("Last frame")
@@ -127,6 +130,23 @@ class LayoutTest : ScreenTest() {
         picture("split")
         press("Undo")
         assertEquals(1, draft.timeline.segments.size)
+    }
+
+    @Test
+    fun aTapChoosesTheSegmentToDelete() {
+        for ((place, left) in listOf(0.2f to 50..149, 0.8f to 0..49)) {
+            open("h264_bf.mp4")
+            model.goTo(50)
+            model.setEnd()
+            screen.waitForIdle()
+            screen.onNodeWithText("Split").performScrollTo().performClick()
+            screen.onNodeWithContentDescription("Position").performScrollTo().performTouchInput { click(Offset(width * place, height / 2f)) }
+            screen.waitForIdle()
+            picture("chosen_$place")
+            press("Delete this segment")
+            assertEquals(listOf(left), draft.timeline.segments.map { it.frames })
+            model.reset()
+        }
     }
 
     @Test

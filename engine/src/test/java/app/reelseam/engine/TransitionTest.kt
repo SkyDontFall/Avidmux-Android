@@ -73,6 +73,8 @@ class TransitionTest {
         val whole = listOf("a0..49", "b20..69")
         assertEquals("the end of a", listOf("a0..39", "b20..69"), two.mark(40..49).deleteMarked()!!.parts())
         assertEquals("the start of b with what the transition hid", listOf("a0..49", "b40..69"), two.mark(50..59).deleteMarked()!!.parts())
+        assertEquals("all of b", listOf("a0..49"), two.goTo(60).deleteSegment()!!.parts())
+        assertEquals("all of a", listOf("b20..69"), two.goTo(0).deleteSegment()!!.parts())
         assertEquals("across it", listOf("a0..44", "b40..69"), two.mark(45..59).deleteMarked()!!.parts())
         assertEquals(listOf("a45..49", "b20..39"), two.mark(45..59).keepMarked()!!.parts())
         assertEquals("something between them", listOf("a0..49", "b0..99", "b20..69"), two.goTo(50).insert(listOf(b.whole())).parts())

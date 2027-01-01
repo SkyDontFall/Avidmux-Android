@@ -598,7 +598,8 @@ private fun EditButtons(state: EditorState, draft: Draft, settings: Settings, zo
         IconAction(R.drawable.ic_cut, "Cut marked part", !draft.allMarked && marked) { model.cutMarked() }
         IconAction(R.drawable.ic_copy, "Copy marked part", marked) { model.copyMarked() }
         IconAction(R.drawable.ic_paste, "Paste before this frame", pasteable) { model.paste() }
-        IconAction(R.drawable.ic_delete, "Delete marked part", marked) { model.deleteMarked() }
+        if (draft.chosenSegment != null) IconAction(R.drawable.ic_delete, "Delete this segment") { model.deleteSegment() }
+        else IconAction(R.drawable.ic_delete, "Delete marked part", marked) { model.deleteMarked() }
         var more by remember { mutableStateOf(false) }
         var about by remember { mutableStateOf<OpenVideo?>(null) }
         about?.let { InfoSheet(it) { about = null } }

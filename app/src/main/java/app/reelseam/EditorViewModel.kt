@@ -1595,6 +1595,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             say("The whole video is marked, and at least one frame has to stay. Mark the part to remove first.")
     }
 
+    fun deleteSegment() = edit { it.deleteSegment() }
+
     /** Puts the clipboard in front of the current frame. */
     fun paste() = state.value.clipboard.let { parts -> if (parts.isNotEmpty()) edit { it.insert(parts) } }
     fun pasteAtEnd() = state.value.clipboard.let { parts -> if (parts.isNotEmpty()) edit { it.append(parts) } }

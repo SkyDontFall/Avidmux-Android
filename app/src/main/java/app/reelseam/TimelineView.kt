@@ -119,7 +119,7 @@ private data class Dragged(val segment: Int, val at: Int)
 
 /**
  * The segments with small pictures, the waveform, their keyframes, the marked part, the named markers and the current position.
- * One finger moves the current frame, or a marker by its grip, or after a long press a segment. Two fingers zoom and pan. The
+ * A tap on a segment also chooses it while everything is marked. One finger moves the current frame, or a marker by its grip, or after a long press a segment. Two fingers zoom and pan. The
  * thin bar below shows and moves the visible part.
  */
 @Composable
@@ -532,6 +532,13 @@ private fun DrawScope.drawTimeline(
         box(colors.secondary.copy(alpha = 0.55f), timeline.startUsOf(i), timeline.startUsOf(i) + t.lengthUs, top, tall / 2)
     }
     for (i in shownSegments) if (i > 0) mark(colors.background, timeline.startUsOf(i), top, tall, 3.dp)
+    // The segment that "Delete" would remove.
+    draft.chosenSegment?.let { i ->
+        val line = 3.dp.toPx()
+        val start = x(timeline.startUsOf(i)).coerceAtLeast(-line)
+        val end = x(timeline.startUsOf(i) + timeline.segments[i].durationUs).coerceAtMost(size.width + line)
+        if (end - start > line) drawRect(colors.tertiary, Offset(start + line / 2, top + line / 2), Size(end - start - line, tall - line), style = Stroke(line))
+    }
     for ((us, side) in listOf(from to -1, to to 0)) {
         mark(ReelColors.AccentBlue, us, top, tall, 2.dp)
         val at = x(us)

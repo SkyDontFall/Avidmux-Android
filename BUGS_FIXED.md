@@ -475,3 +475,261 @@ From the git history. Each has a test that would fail if the bug came back.
 - **Cause:** CMake hands the compiler full paths, and `__FILE__` keeps them in the library.
 - **Test:** `engine/ffmpeg/build.sh` stops on Windows if a library names the user's folder.
 
+## Found in the audit after version 0.8.0
+
+### 41. Names of pictures and projects get into the diagnostic log
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** the log never holds names, paths or addresses of files (decision 37).
+- **Steps:** open a sequence of pictures, delete one of them, and go to it. Or open a collected project with a
+  problem. Then read the log.
+- **Expected:** the message on the screen has the name, the log does not.
+- **Actual:** the name was in the log, which the user can share.
+- **Cause:** the log took the text of each error as it is. Now it leaves out what is between “ and ”, and two messages
+  about collected projects put the name there, too. The log has a new file, and the old one is deleted.
+- **Test:** `ImageSeriesTest#aMissingPictureIsNamedAndTheOthersStay`, `ProjectsTest#theLogOfOlderVersionsIsDeleted`,
+  `CollectTest`.
+
+### 42. A voice recording ends without a word when the microphone gives no more sound
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** a recording that ends early says so.
+- **Steps:** record a voice while the microphone stops giving sound, such as when another app takes it.
+- **Expected:** the recording stops, keeps what it has, and a message says why.
+- **Actual:** playing went on as if it was still recording, and the rest of the voice was missing.
+- **Cause:** an error from reading the microphone ended the loop like a normal stop.
+- **Test:** `SoundToolsScreenTest#aMicrophoneThatEndsEndsTheRecording`.
+
+### 43. The app crashes if its screen ends while a second file is opening
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** ending the screen never stops an export in the background.
+- **Steps:** open two files and end the screen while the second one is read.
+- **Expected:** the files are closed.
+- **Actual:** the app crashed with a `RejectedExecutionException`.
+- **Cause:** the threads for small pictures and stills were shut down before the last files were closed on them. Now
+  they end by themselves when they have had no work for 5 seconds.
+- **Test:** `ClosingTest#endingTheScreenWhileOpening`.
+
+### 44. A marked part from an HDR video stays HDR in an edit that is not
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** the whole edit decides about the colors of the result.
+- **Steps:** open a normal video and an HDR video, mark the second one and export it with re-encoding.
+- **Expected:** normal colors, as the export sheet says.
+- **Actual:** the file was HDR.
+- **Cause:** the export compared the colors of the edit with those of its own main video only in one direction.
+- **Test:** `MarkedPartTest#anHdrPartOfANormalEditIsNormal`.
+
+### 45. A marked part of a second video has the size and the frame rate of that video
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** size and frame rate belong to the edit.
+- **Steps:** open two videos of different shape, mark the second one and export it with re-encoding. For the rate,
+  play the marked part faster first.
+- **Expected:** the size, turn and rate of the first video, with black bars.
+- **Actual:** those of the second video.
+- **Cause:** without effects, the engine was told no size, and took that of the exported part. The rate was taken from
+  the exported part, too.
+- **Test:** `MarkedPartTest#aPartHasTheSizeOfTheEdit`, `aFasterPartHasTheRateOfTheEdit` and
+  `aPartOfTheSameSizeNeedsNoOutput`.
+
+### 46. A normalized audio file keeps the volume of another part of it
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** a normalized track has the chosen loudness in the exported part.
+- **Steps:** mark the second half of a video, normalize the added music, and choose "Keep only the marked part".
+- **Expected:** the music is measured again, as its beginning plays now.
+- **Actual:** the volume for its middle stayed.
+- **Cause:** a measured peak was kept with the exported segments, but not with the place where the edit starts.
+- **Test:** `MarkedPartTest#aNormalizedFileIsMeasuredAgainIfAnotherPartOfItPlays`, `SoundTest`.
+
+### 47. The end of a sound that is shorter than the picture is not found
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** the waveform and the warnings about gaps agree with the sound in the file.
+- **Steps:** open a video of 30 s whose sound ends after 10 s.
+- **Expected:** a waveform for 10 s.
+- **Actual:** a flat line, as the sound "ended" at 0 s.
+- **Cause:** the engine looked for the end of the sound only near the end of the picture. Now it starts further before
+  it each time, up to the start of the file.
+- **Test:** `sound_test` `short_sound`.
+
+### 48. The details of a video without keyframes crash the app
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** details are shown for each video that opens.
+- **Steps:** open a cut-out stream that has no keyframe, and choose "Details".
+- **Expected:** "none" for the distance between keyframes.
+- **Actual:** the app crashed.
+- **Cause:** a division by the number of keyframes.
+- **Test:** `EditingTest#aVideoWithoutKeyframesHasDetails`.
+
+### 49. A fade that is copied to another part is at the wrong place
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** a fade that is copied to another part looks there as it did where it was copied.
+- **Steps:** copy the effects of a part that fades out and paste them to another part, or to one that runs backwards.
+- **Expected:** the last frame is only the color. In a part that runs the other way, the fade is at the same end of what
+  is seen.
+- **Actual:** the last frame still showed some of the picture, and a fade-out became a fade-in in a part that runs
+  backwards.
+- **Cause:** the fade ended at the end of the last frame instead of its start, and the directions were not compared.
+- **Test:** `EffectsTest` of the engine.
+
+### 50. Scene changes that were found stay when another video is opened
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** what was found in one video is never used for another one.
+- **Steps:** search for scene changes, and while the answer is open, open a video from another app. Then choose "Set
+  markers".
+- **Expected:** the new video has no markers.
+- **Actual:** it got those of the old one, or the app crashed if it was shorter.
+- **Cause:** opening a video did not forget them. It also forgot neither the open adjustment nor subtitles whose
+  letters were not known yet.
+- **Test:** `EditingTest#whatWasFoundBelongsToItsVideo`.
+
+### 51. One playback error blocks playing until the video is closed
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** a problem that passes can be tried again.
+- **Steps:** let the phone's decoder fail once, such as when another app uses it. Press Play again.
+- **Expected:** the app tries again, and says so if it fails again.
+- **Actual:** Play could not be used.
+- **Cause:** the mark "this phone cannot play it" was never taken away. Edits that the app draws itself also gave
+  their pictures up for good.
+- **Test:** `PlaybackTest#playTriesAgainAfterAnError` and `playTriesToDrawAgain`.
+
+### 52. One failed try of the phone's encoder counts until the app restarts
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** the app uses 10 bits and HDR if the phone can.
+- **Steps:** let another app use the encoder while the export sheet opens. Then close that app.
+- **Expected:** the encoder is offered again.
+- **Actual:** the app said that the phone cannot do it, until it was started again.
+- **Cause:** a failure was remembered for good, like a success. Now it counts for 5 seconds.
+- **Test:** `encoder_test` `busy_encoder`.
+
+### 53. A saved picture of an HDR video loses its colors if the edit has an effect
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** a saved picture says which colors it has.
+- **Steps:** open an HDR video, mirror it, and save a frame as PNG.
+- **Expected:** the color primaries and the light levels of the video, as without the effect.
+- **Actual:** neither of them.
+- **Cause:** pictures with effects got a matrix, a range and a curve, but not the rest.
+- **Test:** `effects_test` with the HDR clips.
+
+### 54. A copy of a project that could not be kept leaves a file behind
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** nothing half-finished stays behind.
+- **Steps:** let the storage run full while the app keeps a version of a project.
+- **Expected:** the unfinished file is deleted.
+- **Actual:** a file with the ending `.new` stayed for good.
+- **Cause:** only a copy that was finished was renamed, and no later one looked for the others.
+- **Test:** `VersionsTest#aVersionThatCannotBeKeptLeavesNothing`.
+
+### 55. Effect files are never deleted
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** the app keeps only files that something still needs.
+- **Steps:** add an effect file (such as a LUT) to an edit, remove it, and discard the edit.
+- **Expected:** the app's copy of the file is deleted when nothing needs it any more.
+- **Actual:** it stays until the app is uninstalled.
+- **Cause:** a project file that the user saved elsewhere holds only the name of the effect file. The app cannot look
+  into all those files, so it cannot know that a copy is not needed. Deleting a needed one would damage the user's work.
+- **Fix:** the user decides (1 January 2027): nothing is deleted by itself. "About and licenses" > "Stored effect files" lists
+  the copies, what is known to use each, and deletes those that the user selects. What the open edit, its undo steps or a
+  waiting export needs cannot be selected. An edit that opens without its files names them.
+- **Test:** `StoredFilesTest`.
+
+### 56. Opening a collected project can leave an unfinished effect file
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** nothing half-finished stays behind.
+- **Steps:** open a collected project whose effect file cannot be read to its end.
+- **Expected:** the app says so and deletes its unfinished copy.
+- **Actual:** a file with the ending `.new` stayed in the app.
+- **Cause:** only a finished copy was renamed, and nobody deleted another one.
+- **Test:** `CollectTest#aCollectedProjectOpensWithoutTheOldFilesAndExportsTheSame`.
+
+### 57. The app does not say that a project file was damaged while it was saved
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** the user knows when a saved file can no longer be used.
+- **Steps:** save a project into full storage, so that what was in the file before cannot be put back either.
+- **Expected:** a message that the file is damaged, and that the edit must be saved elsewhere.
+- **Actual:** the same message as if nothing had happened to the file.
+- **Cause:** the second failure was only noted in the log.
+- **Test:** `ProjectsTest#aFullStorageKeepsTheOldProjectOrSaysThatItIsDamaged`.
+
+### 58. Version 0.4.0 opens projects whose sound settings it does not know
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** an older version refuses a project of which it would lose something (decision 24).
+- **Steps:** change bass, pitch, tempo, fades or the volume curve of an audio track, save the project without any
+  effect on the picture, and open it with 0.4.0.
+- **Expected:** the older version says that a newer one is needed.
+- **Actual:** it opened the project and lost these settings without a word.
+- **Cause:** the version number of the file depended only on the picture.
+- **Test:** `ProjectTest#whatOlderVersionsWouldLoseOfTheSoundNeedsVersion4`.
+
+### 59. A subtitle file that is read slowly gets into the next edit
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** what belongs to one edit never gets into another one.
+- **Steps:** add a subtitle file from a slow folder, and open another video meanwhile.
+- **Expected:** the new edit has no subtitles.
+- **Actual:** it got those of the old one.
+- **Cause:** nothing checked which edit was open when the file was ready.
+- **Test:** `ProjectsTest#aSubtitleFileThatIsReadSlowlyDoesNotGetIntoTheNextEdit`.
+
+### 60. Sound that lies far from its picture in an MKV file is lost
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** all sound of a file is heard and exported.
+- **Steps:** open an MKV file whose sound lies 8 seconds before or after the picture of the same time. Such files are
+  rare.
+- **Expected:** the sound is heard.
+- **Actual:** silence, without a message.
+- **Cause:** the engine expected sound at most 3 s before and 5 s after its picture. Now it notes the largest distance
+  while it opens MKV and TS files, up to 60 s.
+- **Test:** `sound_test` `far_sound`.
+
+### 61. Black borders come back when the picture is straightened
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** what was cut off stays cut off.
+- **Steps:** cut off the black borders of a video, then straighten it.
+- **Expected:** the picture is straight and has no black borders.
+- **Actual:** parts of the borders were seen again. If the picture was straightened first, the borders were searched
+  without the angle, and the crop was wrong.
+- **Cause:** straightening fitted the crop into the whole picture. Now the crop remembers the part without borders.
+  Parts that are straightened already are left as they are, and a message says what to do.
+- **Test:** `EffectsTest#straighteningKeepsBlackBordersOut` (engine), `EditingTest#bordersOfAStraightenedPartAreLeft`.
+
+### 62. Small faults that the code review found
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** see `docs/code-review.md`, 15.
+- **Steps:** see there.
+- **Expected:** see there.
+- **Actual:** some failures could stop the app or leave something behind: deleting a file that Android's list does not
+  give up, a new file that Android does not hand out, a project whose first bytes come slowly, a file that cannot be
+  described, old warnings for a moment in the export sheet, a second loop that follows the player, searches that fail
+  without a line in the log, and videos whose color matrix changes within the file.
+- **Cause:** each one was read in the code. Nobody has seen them happen.
+- **Test:** `ProjectsTest#aProjectIsKnownByMoreThanItsFirstByte` for the first bytes; the others have no test.
+
+### 63. Copies to MKV lost the start of the sound
+
+- **Status:** fixed (after version 0.8.0). Not provoked on a phone.
+- **Requirement:** a copied cut has all the sound of its pictures.
+- **Steps:** cut a part from the middle of a video, export it to MKV with "Copy", play the file.
+- **Expected:** the sound starts with the picture.
+- **Actual:** the first 21 ms of the sound of a usual file were missing, and 0.37 s with a file that hides more at its
+  start.
+- **Cause:** a video file says how much sound a player must leave out at its start. The copy took this value from the
+  source, although its own sound begins with a part that must be heard.
+- **Test:** `copy_test` with `editlist.mp4`. The old test also passed if a sound was missing, so it did not find this.

@@ -35,7 +35,7 @@ p.add_argument("--selfcheck", action="store_true")
 p.add_argument("filter", nargs="?", default="")
 args = p.parse_args()
 OUT = Path(__file__).resolve().parent / "out"
-for folder in ("black", "encoders", "golden", "images", "pairs", "refused", "samples", "sounds", "texts"):
+for folder in ("black", "damaged", "encoders", "golden", "images", "pairs", "refused", "samples", "sounds", "texts"):
     (OUT / folder).mkdir(parents=True, exist_ok=True)
 
 
@@ -223,6 +223,10 @@ NOISE = "0.04*(random(0)-0.5)*lt(mod(t,20),10)"
 clips["sounds/vbr.mp3"] = lavfi(f"aevalsrc='0.5*sin(2*PI*3000*t)*lt(mod(t,1),0.1)+{NOISE}':s=44100:c=stereo:d=660") + ["-c:a", "libmp3lame", "-q:a", "6"]
 clips["sounds/long.mp4"] = (lavfi(f"testsrc2=s=320x180:r=25:d=640,{marks(320, 180)}") + beep(1000, seconds=640)
                             + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "35", "-pix_fmt", "yuv420p", "-g", "50"] + AAC)
+# The sound ends long before the picture.
+for c, codec in (("mp4", AAC), ("mkv", ["-c:a", "libmp3lame", "-b:a", "128k"])):
+    clips[f"sounds/short.{c}"] = (lavfi(f"testsrc2=s=320x180:r=25:d=30,{marks(320, 180)}") + beep(1000, seconds=10)
+                                  + ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "35", "-pix_fmt", "yuv420p", "-g", "50"] + codec)
 # A tone of its own on each channel: 400, 600, 800, 60, 1000 and 1200 Hz.
 TONES = "|".join(f"0.2*sin(2*PI*{hz}*t)" for hz in (400, 600, 800, 60, 1000, 1200))
 SURROUND = lavfi(f"aevalsrc='{TONES}':s=48000:c=5.1:d=4")
@@ -277,11 +281,12 @@ clips["described.mkv"] = SPOKEN + [
     "-map", "2:s", "-map", "3:s", "-c:s:0", "srt", "-c:s:1", "ass", "-metadata:s:s:0", "language=ger", "-metadata:s:s:1", "language=eng", "-metadata:s:s:1", "title=Secret signs",
     "-metadata:s:v", "creation_time=2021-02-03T04:05:06Z", "-metadata", "GPSLatitude=12.97 Secret", "-attach", str(OUT / "texts/facts.txt"), "-metadata:s:t", "mimetype=text/plain",
     "-metadata:s:t", "filename=Secret.txt"]
-# Made from other clips: a rotation flag, and an edit list that hides frames before the start.
+# Made from other clips: a rotation flag, an edit list that hides frames before the start, and a video without a keyframe.
 derived = {
     "rot90.mp4": ["-display_rotation", "90", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
     "pairs/other_rotation.mp4": ["-display_rotation", "90", "-i", str(OUT / "pairs/h264_same.mp4"), "-c", "copy"],
     "editlist.mp4": ["-ss", "1.48", "-i", str(OUT / "h264_bf.mp4"), "-c", "copy"],
+    "damaged/no_keyframe.mkv": ["-i", str(OUT / "h264_bf.mp4"), "-an", "-c", "copy", "-bsf:v", "noise=drop=key"],
 }
 # Where the file is, its SHA-256, options for reading it, and more for writing. Only the container is changed, by a copy.
 WMAPRO = ("isom/vc1-wmapro.ism", "2e3b095a96514b1ea5d8df91120e72040423b05d59ebe945b90a4e043bbd93b9", [])

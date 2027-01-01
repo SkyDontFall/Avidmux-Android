@@ -93,7 +93,7 @@ data class Segment(
 
 /**
  * The effects of this segment, with those of these [kinds] (as [Effects.names] calls them) from [from] (G1). Fades keep their length
- * at the start or end; a zoom is stretched over the same share of this segment; pictures, drawings and texts keep their times from the
+ * and the end at which they are seen; a zoom is stretched over the same share of this segment; pictures, drawings and texts keep their times from the
  * segment's start. What belongs to one video comes along only to a segment of the same video: the crop, the path of a hidden area,
  * the stabilizer and the video's own subtitles.
  */
@@ -116,10 +116,15 @@ fun Segment.withEffectsOf(from: Segment, kinds: Set<String>): Effects {
         "zoom" -> e.copy(zoom = f.zoom?.run { copy(startUs = stretched(startUs), endUs = stretched(endUs)) })
         "deinterlace" -> e.copy(deinterlaced = f.deinterlaced)
         "fit" -> e.copy(fill = f.fill, border = f.border, blurred = f.blurred)
-        "fade" -> e.copy(
-            fadeIn = f.fadeIn?.run { copy(startUs = start, endUs = (start + endUs - startUs).coerceAtMost(end)) },
-            fadeOut = f.fadeOut?.run { copy(startUs = (end - (endUs - startUs)).coerceAtLeast(start), endUs = end) },
-        )
+        "fade" -> {
+            // The last frame is only the color, as in Draft.withFade, so a single frame has no fade.
+            val last = source.index.startUs(frames.last)
+            val (fadeIn, fadeOut) = if (from.motion.reversed == motion.reversed) f.fadeIn to f.fadeOut else f.fadeOut to f.fadeIn
+            e.copy(
+                fadeIn = fadeIn?.takeIf { start < last }?.run { copy(startUs = start, endUs = (start + endUs - startUs).coerceAtMost(last)) },
+                fadeOut = fadeOut?.takeIf { start < last }?.run { copy(startUs = (last - (endUs - startUs)).coerceAtLeast(start), endUs = last) },
+            )
+        }
         "denoise" -> e.copy(denoise = f.denoise)
         "stabilize" -> if (same) e.copy(steady = f.steady) else e
         "hidden areas" -> e.copy(hidden = f.hidden.map { (if (same) it else it.at(fromStart)).copy(span = it.span.moved()) })
@@ -155,7 +160,7 @@ data class Edit(
         require(mode == ExportMode.Copy || output != null || layers?.tracks?.seen.isNullOrEmpty()) { "layers without an output" }
     }
 
-    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate, output?.conversion == Conversion.Video)
+    internal val encoding: LongArray get() = video.toNative(phoneDecoder, output?.size, rate, output != null && !output.isHdr && main.info.isHdr)
 
     val durationUs: Long get() = segments.lengthUs
 
@@ -350,7 +355,7 @@ object Exporter {
         val peak = edit.flat(listOf(PlannedTrack(track, source, track.formatFor(source ?: SILENT))))
             .run { Native.peak(sources, ranges, start, longs, ints, gains, languages, progress) }
         // Below what 24 bits can hold, there is only silence.
-        return Peak(if (peak < 1e-7) null else 20 * log10(peak), edit.segments)
+        return Peak(if (peak < 1e-7) null else 20 * log10(peak), edit.segments, edit.startUs)
     }
 
     /**
@@ -417,7 +422,7 @@ object Exporter {
     /** Measures what the edit has changed since, then runs [export], which returns the number of clipped samples and the lowest gain of a mix. */
     private fun write(edit: Edit, plan: List<PlannedTrack>, progress: Progress?, export: (Flat, Progress?) -> DoubleArray): ExportReport {
         val heard = plan.flatMap { p -> p.mixed.ifEmpty { listOf(p) } }.map { it.track }
-        val stale = heard.filter { it.needsMeasuring(edit.segments) }
+        val stale = heard.filter { it.needsMeasuring(edit.segments, edit.startUs) }
         val ducks = heard.any { it.ducking != null }
         val share = MEASURING / (heard.size + if (ducks) 1 else 0).coerceAtLeast(1)
         val levels = stale.withIndex().associate { (done, track) ->

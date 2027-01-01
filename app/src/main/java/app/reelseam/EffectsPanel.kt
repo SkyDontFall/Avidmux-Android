@@ -303,7 +303,7 @@ private fun Adjustments(how: Adjusting, now: Effects, info: VideoInfo, frames: I
         onValueChangeFinished = { straighten(tilt.roundToInt()) },
     )
     if (now.tilt != 0) RayChip(
-        keepsCorners, { model.changeEffects(frames, only) { it.effects.copy(crop = null).straightened(it.effects.tilt, it.source.info, !keepsCorners) } }, { Text("Show the empty corners") },
+        keepsCorners, { model.changeEffects(frames, only) { it.effects.copy(crop = it.effects.crop?.bare?.run { copy(bare = this) }).straightened(it.effects.tilt, it.source.info, !keepsCorners) } }, { Text("Show the empty corners") },
     )
     CropEdges(now.crop ?: Crop.of(whole), whole) { model.setPart(it) }
 }
@@ -343,7 +343,7 @@ class Shape(val wide: Int, val high: Int) {
 }
 
 private fun cropName(crop: Crop?, whole: PictureSize): String =
-    if (crop == null) "Nothing cut off" else (SHAPES.find { it.crop(whole) == crop }?.let { "${it.name}, " } ?: "") + crop.size
+    if (crop == null) "Nothing cut off" else (SHAPES.find { it.crop(whole) == crop.copy(bare = null) }?.let { "${it.name}, " } ?: "") + crop.size
 
 /** Whether a picture of the [other] size fills this one without borders that anybody would see. */
 private fun PictureSize.hasShapeOf(other: PictureSize): Boolean {

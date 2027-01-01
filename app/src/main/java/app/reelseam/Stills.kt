@@ -5,13 +5,12 @@ import android.graphics.Bitmap
 import app.reelseam.engine.EditStills
 import app.reelseam.engine.SourceFrame
 import app.reelseam.engine.VideoSource
-import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 
 /** Exact preview pictures. All decoding happens on one thread. */
 class Stills {
-    private val thread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val thread = idleEndingThread().asCoroutineDispatcher()
 
     private val stills = EditStills(MAX_DECODERS)
 
@@ -30,12 +29,6 @@ class Stills {
     fun clear(then: () -> Unit = {}) = thread.executor.execute {
         stills.close()
         then()
-    }
-
-    /** The same, for good. */
-    fun close(then: () -> Unit = {}) {
-        clear(then)
-        thread.close()
     }
 
     private companion object {

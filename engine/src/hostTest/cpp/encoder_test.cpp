@@ -318,8 +318,21 @@ std::string refusals() {
     return "";
 }
 
+/** Another app may use the phone's encoder for a moment. That it failed then does not count for good, but that it works does. */
+std::string busyEncoder() {
+    const auto works = [](const char* preset, int seconds) {
+        putenv(const_cast<char*>(preset));
+        return canEncode(Encoder::PhoneH264, 640, 360, false, seconds);
+    };
+    require(!works("PRESET=nothing", FAILURE_SECONDS), "the encoder did not fail");
+    require(!works("PRESET=ultrafast", FAILURE_SECONDS), "it is tried again at once");
+    require(works("PRESET=ultrafast", 0), "it is not tried again");
+    require(works("PRESET=nothing", 0), "it is tried although it works");
+    return "";
+}
+
 std::map<std::string, std::function<std::string()>> tests() {
-    std::map<std::string, std::function<std::string()>> all = {{"refusals", refusals}};
+    std::map<std::string, std::function<std::string()>> all = {{"refusals", refusals}, {"busy_encoder", busyEncoder}};
     for (auto& [name, e] : ALL) {
         const std::string n = name;
         all[n + "_frames"] = [e] { return frames(e); };

@@ -162,14 +162,16 @@ class ImageSeriesTest : ScreenTest() {
 
     @Test
     fun aMissingPictureIsNamedAndTheOthersStay() {
-        fill("a", "jpeg") { "%d.jpg".format(it) }
-        model.open(listOf(ImageSeries(host.folders.tree("a"), "", ".jpg", FrameRate(25, 1)).uri))
+        fill("a", "jpeg") { "Anna %d.jpg".format(it) }
+        model.open(listOf(ImageSeries(host.folders.tree("a"), "Anna ", ".jpg", FrameRate(25, 1)).uri))
         waitFor("opened") { state.opening == null && state.draft != null }
         shownNumber()
-        assertTrue(File(host.documents, "a/7.jpg").delete())
+        assertTrue(File(host.documents, "a/Anna 7.jpg").delete())
         model.goTo(7)
         waitFor("problem") { state.pictureProblem != null }
-        assertTrue(state.pictureProblem, "7.jpg" in state.pictureProblem!!)
+        assertTrue(state.pictureProblem, "Anna 7.jpg" in state.pictureProblem!!)
+        val log = (screen.activity.application as App).log.text()
+        assertTrue(log, "The picture “…” is damaged" in log && "Anna" !in log)
         model.goTo(8)
         assertEquals(8, shownNumber())
         assertNull(state.pictureProblem)

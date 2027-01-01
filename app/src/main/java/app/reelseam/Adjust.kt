@@ -143,7 +143,7 @@ fun EditorViewModel.setPart(part: Crop) {
     if (how.what == Adjust.Crop) changeEffects(frames, only) {
         // Another video of the marked part can have another size.
         val own = it.effects.wholeSize(it.source.info)
-        it.effects.copy(crop = part.of(whole, own).takeUnless { c -> c == Crop.of(own) })
+        it.effects.copy(crop = part.of(whole, own).takeUnless { c -> c == Crop.of(own) }?.copy(bare = it.effects.crop?.bare))
     } else if (how.what == Adjust.Area) changeEffects(frames, only) { segment ->
         val e = segment.effects
         e.copy(hidden = e.hidden.mapIndexed { i, a ->

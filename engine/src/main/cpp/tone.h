@@ -48,5 +48,5 @@ private:
     std::vector<float> light_;      // for each of 65536 levels
     std::vector<float> level_;      // for the square root of light
     SwsPtr sws_;
-    int width_ = 0, height_ = 0, format_ = -1;
+    Looks scaled_;
 };

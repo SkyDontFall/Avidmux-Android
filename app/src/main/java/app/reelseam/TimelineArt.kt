@@ -23,7 +23,12 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.pow
@@ -132,11 +137,18 @@ private fun FrameIndex.keyframeNear(us: Long, frames: IntRange): Int {
 }
 
 /**
+ * One thread that ends by itself when it has had no work for a while. Nobody shuts it down, as a file that was being opened when
+ * the screen ended is closed on it later.
+ */
+fun idleEndingThread(factory: ThreadFactory = Executors.defaultThreadFactory()): ExecutorService =
+    ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue(), factory).apply { allowCoreThreadTimeOut(true) }
+
+/**
  * Makes the small pictures and the waveform of the timeline, for the part on screen only and on a thread of its own, and
  * keeps them in [openCache]. [keyOf] says what tells a file from all others, or null if it is not open anymore.
  */
 class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) -> String?, private val onProblem: (Exception) -> Unit) {
-    private val executor = Executors.newSingleThreadExecutor { work ->
+    private val executor = idleEndingThread { work ->
         Thread({
             // Decoders for playing and stepping go first.
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -212,7 +224,6 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
             closeReaders { true }
             then()
         }
-        executor.shutdown()
     }
 
     private fun closeDecoders(which: (VideoSource) -> Boolean) = decoders.entries.removeAll { (use, d) -> which(use.first).also { if (it) d.close() } }
@@ -287,8 +298,9 @@ class TimelineArt(openCache: () -> ArtCache, private val keyOf: (AutoCloseable) 
         }
     }
 
+    /** The number in brackets goes up when older versions of the app may have kept a wrong waveform. */
     private fun nameOf(heard: Heard, block: Long): String? =
-        keyOf(heard.file)?.let { ArtCache.nameFor("sound $block of track ${heard.track} as ${heard.mixing} of $it") }
+        keyOf(heard.file)?.let { ArtCache.nameFor("sound (2) $block of track ${heard.track} as ${heard.mixing} of $it") }
 
     private fun keptBlock(heard: Heard, block: Long): ShortArray? {
         val name = nameOf(heard, block) ?: return null

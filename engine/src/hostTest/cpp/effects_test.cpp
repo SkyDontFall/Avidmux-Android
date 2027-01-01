@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "borders.h"
+#include "grab.h"
 #include "helpers.h"
 #include "images.h"
 #include "layers.h"
@@ -18,6 +19,7 @@
 extern "C" {
 #include <ass/ass.h>
 #include <libavutil/csp.h>
+#include <libavutil/mastering_display_metadata.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
@@ -296,6 +298,38 @@ void testSdr(const std::shared_ptr<Source>& s, const std::string& folder, const 
             if (av_frame_get_side_data(first, type)) throw Failure(what + "the frames still say how bright their HDR is");
     }
     remove(tmp.c_str());
+}
+
+/** A picture of an HDR video with an effect says the same of its colors as one without, and so does a normal video in an HDR edit. */
+void testHdrPicture(const std::shared_ptr<Source>& s, const std::string& folder) {
+    const auto normal = load(folder + "h264_bf.mp4");
+    FrameDecoder decoder(*s), other(*normal);
+    const Colors colors = Colors::of(*s);
+    Effects mirrored;
+    mirrored.mirrored = true;
+    // The clips have no mastering data. The stage gets this frame from the store of the decoder.
+    auto* own = const_cast<AVFrame*>(decoder.get(5));
+    if (!av_frame_get_side_data(own, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA)) {
+        auto* m = av_mastering_display_metadata_create_side_data(own);
+        m->has_primaries = m->has_luminance = 1;
+        for (auto& p : m->display_primaries) p[0] = p[1] = {1, 3};
+        m->white_point[0] = m->white_point[1] = {1, 3}, m->min_luminance = {1, 100}, m->max_luminance = {1000, 1};
+    }
+    const auto chunks = [](const AVFrame* f) {
+        const PacketPtr png = encodePng(f, 0, {1, 1});
+        const std::string bytes(reinterpret_cast<const char*>(png->data), size_t(png->size));
+        std::string found;
+        for (const char* type : {"cICP", "cHRM", "cLLI", "mDCV"})
+            if (const size_t at = bytes.find(type); at != std::string::npos) found += bytes.substr(at, type == std::string("cICP") ? 8 : 20);
+        return found;
+    };
+    const std::string plain = chunks(own);
+    if (plain.find("cICP\x09") == std::string::npos) throw Failure("the clip has other colors");
+    if (chunks(Stage(*s, decoder, mirrored, seenSize(*s), colors).get(5).get()) != plain) throw Failure("the picture of an HDR video with an effect says something else of its colors");
+    const FramePtr f = Stage(*normal, other, mirrored, seenSize(*s), colors).get(5);
+    if (f->color_primaries != own->color_primaries) throw Failure("a normal video in an HDR edit has other color primaries");
+    if (av_frame_get_side_data(f.get(), AV_FRAME_DATA_CONTENT_LIGHT_LEVEL)) throw Failure("a normal video says how bright its HDR is");
+    if (Colors::of(*s).converted(Colors::Convert::Video).primaries != AVCOL_PRI_BT709) throw Failure("converted colors keep the primaries of HDR");
 }
 
 /** Black borders of a known size are found again. */
@@ -946,7 +980,7 @@ int main(int argc, char** argv) {
             const auto s = load(path);
             testMore(s);
             testRates(s, tmp);
-            if (isHdr(s->firstFrame()->color_trc)) testSdr(s, path.substr(0, path.rfind('/') + 1), tmp);
+            if (isHdr(s->firstFrame()->color_trc)) testSdr(s, path.substr(0, path.rfind('/') + 1), tmp), testHdrPicture(s, path.substr(0, path.rfind('/') + 1));
             // Its colors reach every side of the picture, and one clip of each depth is enough.
             if (name == "h264_bf.mp4" || name == "hevc_10.mp4") testBorders(s, tmp);
             testLooks(s, tmp);

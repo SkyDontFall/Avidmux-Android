@@ -131,6 +131,10 @@ def sign(folder, *password):
         sys.exit(f"{folder} does not hold {KEY}. See: python tools/release.py")
     if dirty := read("git", "status", "--short", "--", ".", ":!*.md"):
         sys.exit(f"Some code is not committed, so nobody could tell what is in the APKs:\n{dirty}")
+    # Git ignores the FFmpeg libraries, so the commit says nothing about them.
+    sys.path.insert(0, str(PROJECT / "testclips"))
+    import phone_tests
+    phone_tests.check_ffmpeg()
     commit = read("git", "rev-parse", "HEAD").strip()
     gradle = PROJECT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     # Without the clean, Gradle changes the old APK in place and can leave many megabytes of nothing in it.

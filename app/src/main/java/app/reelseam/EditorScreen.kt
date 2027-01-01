@@ -113,7 +113,7 @@ fun EditorScreen(model: EditorViewModel) {
         val before = remember { shown }
         val asked = state.received.isNotEmpty()
         LaunchedEffect(shown, asked) { if (asked || shown != before) about = false }
-        return AboutScreen { about = false }
+        return AboutScreen(model) { about = false }
     }
     val onPicked = { picking: Picking, uris: List<Uri> ->
         when (picking) {
@@ -361,7 +361,7 @@ private fun PanelTabs(state: EditorState, open: Panel?, modifier: Modifier, onAu
         RayPillTab("Audio", false, onAudio, Modifier.weight(1f), state.soundText)
     }
 
-/** [onPlayProblem] is called when the user wants to play what this phone cannot play. */
+/** [onPlayProblem] is called when the user wants to play what this phone could not play before. */
 @Composable
 private fun Controls(
     state: EditorState, zoom: TimelineZoom?, export: ExportState, settings: Settings, model: EditorViewModel, inset: Dp, onPlayProblem: () -> Unit,
@@ -520,7 +520,7 @@ private fun Editing(
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
         IconAction(R.drawable.ic_prev_key, "Previous keyframe", timeline.keyframeBefore(frame) != null) { model.previousKeyframe() }
         IconAction(R.drawable.ic_prev_frame, "Previous frame", frame > 0) { model.step(-1) }
-        FilledTonalIconButton({ if (state.playbackProblem == null) model.togglePlay() else onPlayProblem() }, Modifier.size(56.dp).border(1.dp, ReelColors.HairlineStrong, CircleShape)) {
+        FilledTonalIconButton({ if (state.playbackProblem != null) onPlayProblem(); model.togglePlay() }, Modifier.size(56.dp).border(1.dp, ReelColors.HairlineStrong, CircleShape)) {
             Icon(
                 painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
                 if (state.playing) "Pause" else "Play",

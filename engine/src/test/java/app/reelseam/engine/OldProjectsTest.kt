@@ -17,7 +17,7 @@ class OldProjectsTest {
     private val cuts = Draft(Timeline.of(listOf(Segment(b, 5..9), Segment(a, 20..29), Segment(b, 0..0))), Markers(3, 13), 7)
     private val withSound = cuts.copy(sound = listOf(
         SoundTrack(SoundFrom.Added(music, 1), "fra", true, -1500, Level.Gain(-3.5), 44100, Channels.Map(listOf(1, null)), Encoding(SoundCodec.Mp3, 256)),
-        SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, cuts.exportSegments)), channels = Channels.Mix(6)),
+        SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, cuts.exportSegments, cuts.exportStartUs)), channels = Channels.Mix(6)),
     ))
     private val withNames = withSound.copy(
         markers = Markers(5, 5), named = listOf(NamedMarker(0, "Start"), NamedMarker(15, "Ünïcode \"end\"")),

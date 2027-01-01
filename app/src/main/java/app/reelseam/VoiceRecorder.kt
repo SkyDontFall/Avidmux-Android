@@ -16,6 +16,9 @@ import kotlin.concurrent.thread
 private const val RATE = 48000
 private const val HEADER = 44
 
+/** The phone gives no more sound from the microphone. */
+class MicrophoneException : IOException()
+
 /** Records the microphone into a WAV file, on a thread of its own, from [start] to [stop]. */
 class VoiceRecorder private constructor(private val record: AudioRecord, val file: File) {
     @Volatile private var running = true
@@ -24,7 +27,7 @@ class VoiceRecorder private constructor(private val record: AudioRecord, val fil
     @Volatile var firstSampleNanos: Long? = null
         private set
 
-    /** What ended the recording early, such as a full storage. Set as soon as writing fails. */
+    /** What ended the recording early: a full storage, for example, or [MicrophoneException]. Set at once. */
     @Volatile var problem: IOException? = null
         private set
 
@@ -47,7 +50,11 @@ class VoiceRecorder private constructor(private val record: AudioRecord, val fil
         try {
             while (running) {
                 val count = record.read(block, 0, block.size)
-                if (count < 0) break
+                if (count < 0) {
+                    // Stopping can end a read as well.
+                    if (running) problem = MicrophoneException()
+                    break
+                }
                 out.write(block, 0, count)
                 data += count
                 // The phone says when a sample entered the microphone, so that its delay does not count.

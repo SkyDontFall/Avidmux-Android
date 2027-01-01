@@ -1374,3 +1374,9 @@ and makes the add-on about 130 MB larger. In English it was not better (decision
 
 - **Decision:** `app.reelseam.captions` begins at 1.0.0 and gets a new version only when it changes. Whether two versions fit together is the business of the protocol, not of these numbers.
 - The app is 34.8 MB (release, 0.7.0 with this phase). `tools/release.py` checks that it holds no part of the speech engine, that both have the same key, and that neither can use the internet.
+
+### 96. The app deletes its copies of effect files only when the user selects them
+
+- **Decision of the user:** 1 January 2027. A project file that is saved elsewhere names these copies, and the app cannot know all such files, so it deletes nothing by itself.
+- The page "Stored effect files" (`StoredFiles.kt`) shows what is known to use each copy: earlier versions, presets and the recent projects. What the open edit, the last edit or an unfinished export needs cannot be selected.
+- A copy is named by its contents, so adding the same file again repairs every project that uses it.

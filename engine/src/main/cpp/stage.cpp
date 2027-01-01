@@ -148,6 +148,7 @@ Colors Colors::of(const Source& main, const AVFrame* first) {
     const bool usual = main.images() || first->colorspace == AVCOL_SPC_RGB;
     c.curve = first->color_trc;
     c.matrix = !usual ? matrixOf(first) : c.isHdr() ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+    c.primaries = usual && !c.isHdr() ? AVCOL_PRI_BT709 : first->color_primaries;
     c.fullRange = !usual && isFullRange(first);
     c.deep = main.bitDepth() > 8;
     return c;
@@ -155,7 +156,7 @@ Colors Colors::of(const Source& main, const AVFrame* first) {
 
 Colors Colors::converted(Convert how) const {
     if (how == Convert::No || !isHdr()) return *this;
-    return {AVCOL_SPC_BT709, how == Convert::Picture ? AVCOL_TRC_IEC61966_2_1 : AVCOL_TRC_BT709, false, false};
+    return {AVCOL_SPC_BT709, how == Convert::Picture ? AVCOL_TRC_IEC61966_2_1 : AVCOL_TRC_BT709, AVCOL_PRI_BT709, false, false};
 }
 
 std::array<double, 3> Colors::levelsOf(double r, double g, double b) const {
@@ -367,6 +368,15 @@ FramePtr Stage::get(int n) {
     f->colorspace = colors_.matrix;
     f->color_range = colors_.fullRange ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
     f->color_trc = colors_.curve;
+    f->color_primaries = colors_.primaries;
+    if (light_)
+        for (auto type : {AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL}) {
+            const auto* sd = av_frame_get_side_data(light_.get(), type);
+            if (!sd || av_frame_get_side_data(f.get(), type)) continue;
+            auto* copy = av_frame_new_side_data(f.get(), type, sd->size);
+            if (!copy) throw std::bad_alloc();
+            memcpy(copy->data, sd->data, sd->size);
+        }
     f->sample_aspect_ratio = {1, 1};
     return f;
 }
@@ -441,6 +451,7 @@ FramePtr Stage::whole(int n) {
 
 /** Planes of YUV with the depth, matrix and range of the output. They keep the size of the picture and that of its colors. */
 FramePtr Stage::inColors(const AVFrame* f) {
+    if (colors_.isHdr() && isHdr(f->color_trc)) light_ = newFrame(), check(av_frame_copy_props(light_.get(), f), "Video frame");
     // Another layout of the same samples, as the phone's decoder gives them, must not change how they are rounded.
     FramePtr same;
     if (const AVPixelFormat planes = decoder_.planes(); planes != AV_PIX_FMT_NONE && f->format != planes) same = inPlanes(f, planes), f = same.get();
@@ -450,9 +461,9 @@ FramePtr Stage::inColors(const AVFrame* f) {
     if (isPlanes(d, colors_.deep ? 10 : 8) && matrixOf(f) == colors_.matrix && isFullRange(f) == colors_.fullRange) return share(f);
     const bool gray = d->nb_components < 3;
     const AVPixelFormat to = planesOf(gray || d->log2_chroma_w, gray || d->log2_chroma_h, colors_.deep);
-    if (!sws_ || f->width != width_ || f->height != height_ || f->format != format_) {
+    if (const Looks looks = Looks::of(f); !sws_ || looks != scaled_) {
         sws_ = openScaler(f, f->width, f->height, to, SWS_BICUBIC | SWS_ACCURATE_RND, colors_.matrix, colors_.fullRange);
-        width_ = f->width, height_ = f->height, format_ = f->format;
+        scaled_ = looks;
     }
     FramePtr out = pool_.get(to, f->width, f->height);
     out->chroma_location = f->chroma_location;

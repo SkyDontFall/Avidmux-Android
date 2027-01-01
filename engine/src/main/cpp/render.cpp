@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "render.h"
 
+#include <algorithm>
 #include <cstring>
 
 AVColorSpace matrixOf(const AVFrame* f) {
@@ -26,21 +27,34 @@ SwsPtr openScaler(const AVFrame* src, int dstW, int dstH, AVPixelFormat dstForma
     return sws;
 }
 
+/** Turns a picture whose pixels have this many bytes. Goes over it in tiles, as the processor's cache handles whole columns badly. */
+template <int BYTES>
+static void turnPixels(const uint8_t* src, int64_t srcStride, int srcW, int srcH, uint8_t* dst, int64_t dstStride, int degrees) {
+    constexpr int TILE = 32;
+    // How far the next pixel of a row and the next one of a column are from each other after turning.
+    const int64_t right = degrees == 90 ? dstStride : degrees == 180 ? -BYTES : -dstStride;
+    const int64_t down = degrees == 90 ? -BYTES : degrees == 180 ? -dstStride : BYTES;
+    if (right < 0) dst -= right * (srcW - 1);
+    if (down < 0) dst -= down * (srcH - 1);
+    for (int top = 0; top < srcH; top += TILE)
+        for (int left = 0; left < srcW; left += TILE)
+            for (int y = top; y < std::min(top + TILE, srcH); y++)
+                for (int x = left; x < std::min(left + TILE, srcW); x++) memcpy(dst + y * down + x * right, src + y * srcStride + int64_t(x) * BYTES, BYTES);
+}
+
 void rotatePixels(const uint8_t* src, int srcStride, int srcW, int srcH, uint8_t* dst,
                   int dstStride, int bpp, int degrees) {
-    for (int y = 0; y < srcH; y++) {
-        const uint8_t* s = src + int64_t(y) * srcStride;
-        if (degrees == 0) {
-            memcpy(dst + int64_t(y) * dstStride, s, size_t(srcW) * bpp);
-            continue;
-        }
-        for (int x = 0; x < srcW; x++, s += bpp) {
-            int dx, dy;
-            if (degrees == 90) dx = srcH - 1 - y, dy = x;
-            else if (degrees == 180) dx = srcW - 1 - x, dy = srcH - 1 - y;
-            else dx = y, dy = srcW - 1 - x;
-            memcpy(dst + int64_t(dy) * dstStride + int64_t(dx) * bpp, s, bpp);
-        }
+    if (degrees == 0) {
+        for (int y = 0; y < srcH; y++) memcpy(dst + int64_t(y) * dstStride, src + int64_t(y) * srcStride, size_t(srcW) * bpp);
+        return;
+    }
+    switch (bpp) {
+        case 1: return turnPixels<1>(src, srcStride, srcW, srcH, dst, dstStride, degrees);
+        case 2: return turnPixels<2>(src, srcStride, srcW, srcH, dst, dstStride, degrees);
+        case 3: return turnPixels<3>(src, srcStride, srcW, srcH, dst, dstStride, degrees);
+        case 4: return turnPixels<4>(src, srcStride, srcW, srcH, dst, dstStride, degrees);
+        case 6: return turnPixels<6>(src, srcStride, srcW, srcH, dst, dstStride, degrees);
+        default: throw Error("Pixels of this size cannot be turned.");
     }
 }
 

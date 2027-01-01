@@ -45,9 +45,11 @@ class OutputsTest {
             "h264_bf.mp4", "h264_10.mp4", "hevc_bf.mp4", "hevc10.mov", "hdr10.mp4", "mpeg1.mpg", "mpeg2.mp4", "mpeg4.mp4", "mjpeg.mov", "vp8.mkv", "vp9.mp4",
             "vp9_10.mp4", "av1.mp4", "av1_10.mp4", "prores.mov", "dnxhr.mov", "wmv2.mkv", "msmpeg4v3.mkv",
         )
+        val decoded = mutableSetOf<String>()
         for (name in clips) Clips.open(name).use { source ->
             val codec = source.info.codec
             val decodes = phoneCodes(Clips.file(name)) == source.codes(0..source.index.lastFrame)
+            if (decodes) decoded += name
             val range = source.index.snapForCopy(source.index.count / 2..source.index.lastFrame)!!
             val want = source.codes(range)
             for (c in Container.entries) if (!c.isRaw && Exporter.pictureProblem(source, c) == null) attempt("$codec, ${source.info.bitDepth}-bit, in ${c.label}") {
@@ -62,6 +64,8 @@ class OutputsTest {
             }
         }
         assertEquals(emptyList<String>(), problems)
+        // Every phone must decode these, or nothing would have been compared for them.
+        assertEquals(emptySet<String>(), setOf("h264_bf.mp4", "hevc_bf.mp4", "vp8.mkv", "vp9.mp4") - decoded)
     }
 
     @Test

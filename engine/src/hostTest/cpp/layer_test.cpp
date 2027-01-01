@@ -13,6 +13,7 @@
 #include "helpers.h"
 #include "images.h"
 #include "reencode.h"
+#include "render.h"
 #include "text.h"
 
 namespace {
@@ -500,9 +501,32 @@ std::string wrong() {
     return "13 of 13";
 }
 
+/** Turned pictures have each pixel where a simple loop puts it, and nothing is written beside them. */
+std::string turning() {
+    int count = 0;
+    for (const int bytes : {1, 2, 3, 4, 6})
+        for (const Size size : {Size{1, 1}, {32, 32}, {33, 31}, {7, 100}, {131, 65}})
+            for (const int degrees : {0, 90, 180, 270}) {
+                const bool side = degrees % 180;
+                const int w = size.width, h = size.height, stride = w * bytes + 5, toW = side ? h : w, toH = side ? w : h, toStride = toW * bytes + 7;
+                std::vector<uint8_t> from(size_t(stride * h)), to(size_t(toStride * toH), 0xEE), wanted = to;
+                for (size_t i = 0; i < from.size(); i++) from[i] = uint8_t(i * 31 + i / 256);
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++) {
+                        const int toX = degrees == 0 ? x : degrees == 90 ? h - 1 - y : degrees == 180 ? w - 1 - x : y;
+                        const int toY = degrees == 0 ? y : degrees == 90 ? x : degrees == 180 ? h - 1 - y : w - 1 - x;
+                        for (int b = 0; b < bytes; b++) wanted[size_t(toY * toStride + toX * bytes + b)] = from[size_t(y * stride + x * bytes + b)];
+                    }
+                rotatePixels(from.data(), stride, w, h, to.data(), toStride, bytes, degrees);
+                require(to == wanted, std::to_string(bytes) + " bytes, " + std::to_string(w) + "x" + std::to_string(h) + " by " + std::to_string(degrees));
+                count++;
+            }
+    return std::to_string(count) + " pictures";
+}
+
 const std::map<std::string, std::function<std::string()>> TESTS = {
     {"blends", blends}, {"places", places}, {"masks", masks}, {"order", order}, {"keys", keys}, {"movement", movement}, {"animations", animations}, {"texts", texts}, {"stills", stills}, {"hdr", hdr},
-    {"held", held}, {"wrong", wrong}};
+    {"held", held}, {"wrong", wrong}, {"turning", turning}};
 
 }  // namespace
 

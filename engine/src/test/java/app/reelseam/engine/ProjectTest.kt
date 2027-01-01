@@ -98,7 +98,7 @@ class ProjectTest {
     @Test
     fun effectsComeBackTheSame() {
         assertEquals(3, JSONObject(project.toJson()).getInt("version"))
-        val effects = Effects(90, mirrored = true, crop = Crop(2, 4, 200, 100), fill = Fill.Cut, fadeOut = Fade(0, 1_000_000, Fade.WHITE),
+        val effects = Effects(90, mirrored = true, crop = Crop(2, 4, 200, 100, bare = Crop(2, 4, 202, 110)), fill = Fill.Cut, fadeOut = Fade(0, 1_000_000, Fade.WHITE),
             tilt = -123, border = 0x1565C0, blurred = true, zoom = Zoom(ZoomPart.ALL, ZoomPart.middle(1.5), 40_000, 900_000), deinterlaced = true,
             grade = Grade(5, 6, -7, 8, EffectFile("00112233445566778899aabbccddeeff.cube", "a.cube")), denoise = 100, sharpen = 25,
             hidden = listOf(Area(0.0, 0.5, 0.5, 0.5), Area(0.2, 0.2, 0.1, 0.1, Hiding.Fill)),
@@ -202,9 +202,9 @@ class ProjectTest {
     private val processed = draft.copy(sound = listOf(
         SoundTrack(SoundFrom.Added(music, 1), "fra", true, -1500, Level.Gain(-3.5), 44100, Channels.Map(listOf(1, null)), Encoding(SoundCodec.Mp3, 256),
             SoundShape(Compression.Medium, 3, -12, 12, pitch = -7), tempo = 150),
-        SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, draft.exportSegments)), channels = Channels.Mix(6),
+        SoundTrack(SoundFrom.Videos(0), "und", false, 250, Level.Normalized(Peak(-12.25, draft.exportSegments, draft.exportStartUs)), channels = Channels.Mix(6),
             fadeInMs = 1500, fadeOutMs = 10_000, curve = listOf(CurvePoint(0, -40.0), CurvePoint(1_234_567, 12.0), CurvePoint(2_000_000, -3.5))),
-        SoundTrack(SoundFrom.Videos(0), level = Level.Normalized(Peak(null, draft.exportSegments)), encoding = Encoding(SoundCodec.Flac, bits = 24)),
+        SoundTrack(SoundFrom.Videos(0), level = Level.Normalized(Peak(null, draft.exportSegments, draft.exportStartUs)), encoding = Encoding(SoundCodec.Flac, bits = 24)),
         SoundTrack(SoundFrom.Videos(0), level = Level.Normalized()),
     ))
 
@@ -222,6 +222,16 @@ class ProjectTest {
         assertEquals("no sound at all is not the same as untouched", emptyList<SoundTrack>(),
             Project.fromJson(projectOf(draft.copy(sound = emptyList())).toJson()).toDraft(listOf(a, b)).sound)
         assertEquals(null, Project.fromJson(projectOf(draft).toJson()).toDraft(listOf(a, b)).sound)
+    }
+
+    /** Version 3 did not know how the sound can be shaped, and would lose it without a word. */
+    @Test
+    fun whatOlderVersionsWouldLoseOfTheSoundNeedsVersion4() {
+        val plain = SoundTrack(SoundFrom.Videos(0), shiftMs = 20)
+        fun version(track: SoundTrack) = JSONObject(projectOf(draft.copy(sound = listOf(track))).toJson()).getInt("version")
+        assertEquals(3, version(plain))
+        for (track in listOf(plain.copy(shape = SoundShape(bassDb = 3)), plain.copy(fadeInMs = 100), plain.copy(fadeOutMs = 100), plain.copy(curve = listOf(CurvePoint(0, -3.0))), SoundTrack(SoundFrom.Added(music), tempo = 150)))
+            assertEquals("$track", 4, version(track))
     }
 
     @Test

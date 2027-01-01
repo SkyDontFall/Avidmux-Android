@@ -12,13 +12,13 @@ import android.system.StructStatVfs
 import app.reelseam.engine.EffectFile
 import app.reelseam.engine.EngineException
 import app.reelseam.engine.Project
+import app.reelseam.engine.effectFilesIn
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
-import org.json.JSONArray
 import org.json.JSONObject
 
 const val PROJECT_ENDING = ".reelseam"
@@ -47,12 +47,12 @@ class Collector(private val context: Context) {
     suspend fun collect(project: Project, tree: Uri, name: String, progress: (Float) -> Unit): Int {
         val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         list(root).find { it.isProject }?.let {
-            throw EngineException("There is already a project in this folder: ${it.name}. Choose an empty folder, or delete that file first if you do not need it.")
+            throw EngineException("There is already a project in this folder: “${it.name}”. Choose an empty folder, or delete that file first if you do not need it.")
         }
         val made = mutableListOf<Uri>()
         try {
             val needed = (project.sources.map { it.uri to it.size } + project.sounds.map { it.uri to it.size }).distinctBy { it.first }
-            val effects = effectFiles(project).map { EffectFile(it, it).file }
+            val effects = effectFilesIn(JSONObject(project.toJson())).map { it.file }.distinct()
             effects.find { !it.exists() }?.let { throw EngineException("A file of an effect is gone, so the project cannot be collected.") }
             val total = needed.sumOf { it.second } + effects.sumOf { it.length() }
 
@@ -129,7 +129,7 @@ class Collector(private val context: Context) {
         val items = list(root)
         val projects = items.filter { it.isProject }.sortedBy { it.name }
         if (projects.size > 1) throw EngineException(
-            "There are ${projects.size} projects in this folder: ${projects.joinToString { it.name }}. Move all but the one that you want to another place, then open the folder again.",
+            "There are ${projects.size} projects in this folder: ${projects.joinToString { "“${it.name}”" }}. Move all but the one that you want to another place, then open the folder again.",
         )
         val file = projects.firstOrNull() ?: throw EngineException("There is no project in this folder.")
         val bytes = resolver.openInputStream(file.uri)?.use { it.readProject() }
@@ -137,14 +137,18 @@ class Collector(private val context: Context) {
         if (bytes.isEmpty()) throw EngineException("This collection is not complete. Collect the project again.")
         val project = Project.fromJson(bytes.decodeToString())
 
-        for (name in effectFiles(project)) {
-            val kept = EffectFile(name, name).file
+        for (kept in effectFilesIn(JSONObject(project.toJson())).map { it.file }.distinct()) {
+            val name = kept.name
             if (kept.exists()) continue
             val found = items.find { it.name == name } ?: throw EngineException("A file of an effect is missing in this folder.")
             EffectFile.folder.mkdirs()
             val aside = File(EffectFile.folder, "$name.new")
-            resolver.openInputStream(found.uri)?.use { input -> aside.outputStream().use(input::copyTo) }
-            if (!aside.renameTo(kept)) throw EngineException("A file of an effect could not be kept.")
+            try {
+                resolver.openInputStream(found.uri)?.use { input -> aside.outputStream().use(input::copyTo) }
+                if (!aside.renameTo(kept)) throw EngineException("A file of an effect could not be kept.")
+            } finally {
+                aside.delete()
+            }
         }
 
         fun find(address: String, called: String, size: Long): String {
@@ -203,24 +207,5 @@ class Collector(private val context: Context) {
         } catch (_: IOException) {
             null
         }?.takeIf { it > 0 }
-    }
-
-    private companion object {
-        /** The names of the app's own files that the project uses, wherever in it they are. */
-        fun effectFiles(project: Project): Set<String> {
-            val names = mutableSetOf<String>()
-            val pattern = Regex("[0-9a-f]{16,64}\\.[a-z0-9]{1,5}")
-            fun look(value: Any?) {
-                when (value) {
-                    is JSONObject -> {
-                        if (value.has("label") && value.optString("name").matches(pattern)) names += value.getString("name")
-                        value.keys().forEach { look(value.opt(it)) }
-                    }
-                    is JSONArray -> for (i in 0..<value.length()) look(value.opt(i))
-                }
-            }
-            look(JSONObject(project.toJson()))
-            return names
-        }
     }
 }

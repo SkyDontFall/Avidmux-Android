@@ -286,6 +286,36 @@ class EditingTest : ScreenTest() {
         assertEquals(0, draft.named.size)
     }
 
+    /** Another app can send a video while the dialog is open. */
+    @Test
+    fun whatWasFoundBelongsToItsVideo() {
+        open("black/h264.mp4")
+        findScenes()
+        open("insert.mp4")
+        assertEquals(null, state.scenes)
+    }
+
+    /** The crop counts after straightening, where black borders lean. */
+    @Test
+    fun bordersOfAStraightenedPartAreLeft() {
+        open("h264_bf.mp4")
+        model.changeEffects(draft.timeline.all, null) { it.effects.straightened(20, it.source.info) }
+        val before = draft
+        model.removeBorders(draft.timeline.all, null)
+        waitFor("answer") { state.message != null }
+        assertTrue(state.message!!, state.message!!.startsWith("This part is left as it is"))
+        assertEquals(before, draft)
+    }
+
+    /** As the video stream of a file that was cut out somewhere. */
+    @Test
+    fun aVideoWithoutKeyframesHasDetails() {
+        open("damaged/no_keyframe.mkv")
+        val source = state.main!!.source
+        assertEquals(0, source.index.keyframeCount)
+        assertEquals("none", infoParts(source.info, source.index, null, emptyList()).flatMap { it.lines }.single { it.first == "Keyframes" }.second)
+    }
+
     private fun findScenes() {
         closePlayProblem()
         // The panel stays open for the next video.

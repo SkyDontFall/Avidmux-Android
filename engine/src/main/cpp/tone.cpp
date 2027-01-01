@@ -105,9 +105,9 @@ inline void ToneMapper::map(float& r, float& g, float& b) const {
 }
 
 FramePtr ToneMapper::convert(const AVFrame* f, FramePool& pool) {
-    if (!sws_ || f->width != width_ || f->height != height_ || f->format != format_) {
+    if (const Looks looks = Looks::of(f); !sws_ || looks != scaled_) {
         sws_ = openScaler(f, f->width, f->height, AV_PIX_FMT_GBRP16, SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP, AVCOL_SPC_RGB, true);
-        width_ = f->width, height_ = f->height, format_ = f->format;
+        scaled_ = looks;
     }
     const FramePtr rgb = pool.get(AV_PIX_FMT_GBRP16, f->width, f->height);
     check(sws_scale(sws_.get(), f->data, f->linesize, 0, f->height, rgb->data, rgb->linesize), "Converting the colors");

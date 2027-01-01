@@ -156,10 +156,10 @@ public:
 
 private:
     void scale(const AVFrame* f, AVFrame* to, AVColorSpace matrix, bool fullRange) {
-        if (!sws_ || f->width != width_ || f->height != height_ || f->format != format_) {
+        if (const Looks looks = Looks::of(f); !sws_ || looks != scaled_) {
             sws_ = openScaler(f, to->width, to->height, static_cast<AVPixelFormat>(to->format),
                               SWS_BICUBIC | SWS_ACCURATE_RND, matrix, fullRange);
-            width_ = f->width, height_ = f->height, format_ = f->format;
+            scaled_ = looks;
         }
         check(sws_scale(sws_.get(), f->data, f->linesize, 0, f->height, to->data, to->linesize),
               "Converting the video");
@@ -171,7 +171,7 @@ private:
     AVPixelFormat to_;
     bool tenBit_;
     SwsPtr sws_;
-    int width_ = 0, height_ = 0, format_ = -1;
+    Looks scaled_;
 };
 
 /** Who encodes, and how many bits each sample keeps. */

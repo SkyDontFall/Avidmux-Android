@@ -14,11 +14,16 @@ import java.time.temporal.ChronoUnit
 
 /**
  * What happened in the app, for the user to read and, if they want, to share. Never holds names, paths or
- * addresses of files. Messages of the engine are safe, as it only ever sees file descriptors; of any
+ * addresses of files. Messages for the user have names between “ and ”, which [error] leaves out; of any
  * other error only the kind is written down.
  */
 class DiagnosticLog(private val context: Context) {
-    private val file = File(context.filesDir, "log.txt")
+    private val file = File(context.filesDir, "events.txt")
+
+    init {
+        // That of older versions can hold names of pictures.
+        File(context.filesDir, "log.txt").delete()
+    }
 
     @Synchronized
     fun add(event: String) {
@@ -32,7 +37,13 @@ class DiagnosticLog(private val context: Context) {
     }
 
     fun error(what: String, e: Throwable) =
-        add("$what: " + if (e is EngineException) e.message else e.javaClass.simpleName)
+        add("$what: " + if (e is EngineException) e.message.orEmpty().withoutNames() else e.javaClass.simpleName)
+
+    /** From the first “ to the last ”, as a name can hold these and line breaks too. */
+    private fun String.withoutNames(): String {
+        val (from, to) = indexOf('“') to lastIndexOf('”')
+        return if (from < 0) this else substring(0, from) + "“…”" + if (to > from) substring(to + 1) else ""
+    }
 
     /** Notes a crash, then lets Android handle it as usual. */
     fun watchForCrashes() {

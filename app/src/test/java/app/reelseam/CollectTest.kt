@@ -49,6 +49,13 @@ class CollectTest : ScreenTest() {
         listOf("first.mp4", "second.mp4", "claps.wav").forEach { File(host.documents, it).delete() }
         val picture = (before.layers[0].layers[0].content as LayerContent.Image).file
         assertTrue(picture.file.delete())
+        host.folders.broken = picture.name
+        model.open(listOf(host.folders.tree("collected")))
+        if (state.received.isNotEmpty()) model.answerReceived(EditorViewModel.Received.Replace)
+        waitFor("refused") { state.opening == null && state.message != null }
+        assertEquals("nothing half-finished stays", emptyList<String>(), EffectFile.folder.list()!!.filter { it.startsWith(picture.name) })
+        model.dismissMessage()
+        host.folders.broken = null
         model.open(listOf(host.folders.tree("collected")))
         if (state.received.isNotEmpty()) model.answerReceived(EditorViewModel.Received.Replace)
         waitFor("opened") { state.opening == null && state.projectFile != null }
@@ -72,6 +79,7 @@ class CollectTest : ScreenTest() {
         waitFor("refused") { state.opening == null && state.message != null }
         assertTrue(state.message!!, "Old.reelseam" in state.message!! && "delete that file" in state.message!!)
         assertEquals(listOf("Old.reelseam"), folder.list()!!.toList())
+        assertTrue("Old.reelseam" !in (screen.activity.application as App).log.text())
 
         model.dismissMessage()
         old.delete()
@@ -86,7 +94,8 @@ class CollectTest : ScreenTest() {
         for (name in listOf("Trip.reelseam", "Trip (1).reelseam")) File(folder, name).writeText("{}")
         model.open(listOf(host.folders.tree("several")))
         waitFor("refused") { state.opening == null && state.message != null }
-        assertTrue(state.message!!, "2 projects" in state.message!! && "Trip (1).reelseam, Trip.reelseam" in state.message!!)
+        assertTrue(state.message!!, "2 projects" in state.message!! && "“Trip (1).reelseam”, “Trip.reelseam”" in state.message!!)
+        assertTrue("Trip" !in (screen.activity.application as App).log.text())
         assertEquals(null, state.draft)
     }
 

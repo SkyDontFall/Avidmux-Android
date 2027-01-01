@@ -60,6 +60,7 @@ fun FullScreen(
         if (controls) Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Box(Modifier.fillMaxWidth().weight(1f)) { Bar(state, draft, settings, model, onEnd) }
             Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp)) {
+                state.playbackProblem?.let { Text("This phone cannot play ${it.name}.", Modifier.padding(horizontal = 10.dp), MaterialTheme.colorScheme.error) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween) {
                     val style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
                     Text("${formatTime(draft.positionUs)} / ${formatTime(draft.timeline.durationUs)}", style = style)
@@ -137,7 +138,7 @@ private fun Bar(state: EditorState, draft: Draft, settings: Settings, model: Edi
             val frame = draft.frame
             IconAction(R.drawable.ic_mark_start, "Set start") { model.setStart() }
             IconAction(R.drawable.ic_prev_frame, "Previous frame", frame > 0) { model.step(-1) }
-            IconAction(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, if (state.playing) "Pause" else "Play", state.playbackProblem == null) {
+            IconAction(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play, if (state.playing) "Pause" else "Play") {
                 model.togglePlay()
             }
             IconAction(R.drawable.ic_next_frame, "Next frame", frame < draft.timeline.lastFrame) { model.step(1) }

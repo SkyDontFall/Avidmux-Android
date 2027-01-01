@@ -11,7 +11,7 @@
 [Android 10+ (arm64)](https://github.com/SkyDontFall/ReelSeam/releases)
 [Offline Only](app/src/main/AndroidManifest.xml)
 
-[Download Latest APK](https://github.com/SkyDontFall/ReelSeam/releases/latest) · [Try the 0.7.0 Alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.7.0-alpha) · [Supported Formats](docs/formats.md) · [Roadmap](ROADMAP.md) · [Report a Bug](https://github.com/SkyDontFall/ReelSeam/issues)
+[Download Latest APK](https://github.com/SkyDontFall/ReelSeam/releases/latest) · [Try the 0.8.0 Alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.8.0-alpha) · [Supported Formats](docs/formats.md) · [Roadmap](ROADMAP.md) · [Report a Bug](https://github.com/SkyDontFall/ReelSeam/issues)
 
 </div>
 
@@ -90,7 +90,7 @@ See [docs/formats.md](docs/formats.md) for detailed container and codec compatib
 ## Installation
 
 ### Download the APK (Recommended)
-1. Open the [Releases page](https://github.com/SkyDontFall/ReelSeam/releases/latest) and download the latest `arm64-v8a` APK. That is the stable version, 0.6.0. The export queue, presets, templates, batches and the other parts of "Batch Work & Larger Projects" are in the [0.7.0 alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.7.0-alpha), which installs over it and keeps the app's data.
+1. Open the [Releases page](https://github.com/SkyDontFall/ReelSeam/releases/latest) and download the latest `arm64-v8a` APK. That is the stable version, 0.6.0. The export queue, presets, templates, batches and the other parts of "Batch Work & Larger Projects" and captions from speech are in the [0.8.0 alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.8.0-alpha), which installs over it and keeps the app's data. For captions, also install the `ReelSeam-Captions` APK from the same page.
 2. Install on any **Android 10+** (`arm64-v8a`) device.
 3. Open a clip directly inside ReelSeam or share any video from your gallery using **Open with → ReelSeam**.
 

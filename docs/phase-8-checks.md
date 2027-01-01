@@ -80,7 +80,7 @@ that is shown; a voice recording into full storage says why after "Stop" and kee
 **Noticed:**
 
 - While a voice is recorded into full storage, the screen still said that it records, until "Stop". **Fixed after these checks:** recording now
-  stops by itself and says why. Tested on the desktop, not yet on the phone.
+  stops by itself and says why. Checked on the desktop and on the test phone.
 - After the app was force-stopped, a video that another app handed over must be chosen again. That is a rule of Android, and the app says so.
 
 **Noticed, not changed:** if the add-on is installed while ReelSeam stays in front, for example in a split screen, the sheet shows it only after the user

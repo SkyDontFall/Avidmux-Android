@@ -1733,6 +1733,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             while (state.value.playing) {
                 followPlayer()
                 timeRecording()
+                // Writing failed, so the screen must not go on to say that it records.
+                if (recorder?.problem != null) pause()
                 delay(33)
             }
         }

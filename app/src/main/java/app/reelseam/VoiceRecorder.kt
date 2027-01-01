@@ -24,7 +24,7 @@ class VoiceRecorder private constructor(private val record: AudioRecord, val fil
     @Volatile var firstSampleNanos: Long? = null
         private set
 
-    /** What ended the recording early, such as a full storage. Only known after [stop]. */
+    /** What ended the recording early, such as a full storage. Set as soon as writing fails. */
     @Volatile var problem: IOException? = null
         private set
 

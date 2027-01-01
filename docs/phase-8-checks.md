@@ -77,9 +77,10 @@ that is shown; a voice recording into full storage says why after "Stop" and kee
 - The track made with the screen off (check 4).
 - By hand: record a voice, line up two real recordings, drag a movement point, hear a transition, judge the new look and how smooth a large project is.
 
-**Noticed, not changed:**
+**Noticed:**
 
-- While a voice is recorded into full storage, the screen still says that it records, until "Stop".
+- While a voice is recorded into full storage, the screen still said that it records, until "Stop". **Fixed after these checks:** recording now
+  stops by itself and says why. Tested on the desktop, not yet on the phone.
 - After the app was force-stopped, a video that another app handed over must be chosen again. That is a rule of Android, and the app says so.
 
 **Noticed, not changed:** if the add-on is installed while ReelSeam stays in front, for example in a split screen, the sheet shows it only after the user

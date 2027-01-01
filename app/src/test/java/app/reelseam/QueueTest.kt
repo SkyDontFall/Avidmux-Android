@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.reelseam
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.net.Uri
 import android.os.Looper
 import app.reelseam.engine.Container
@@ -14,9 +16,11 @@ import app.reelseam.engine.VideoSource
 import app.reelseam.engine.whole
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -267,17 +271,19 @@ class QueueTest {
         assertEquals(listOf("a.mp4"), files(pending = 0))
     }
 
+    /** Holds up whoever wants to write a file, and counts them as [waiting]. */
+    private fun gate(waiting: AtomicInteger): CountDownLatch = object : CountDownLatch(1) {
+        override fun await() {
+            waiting.incrementAndGet()
+            super.await()
+        }
+    }.also { host.media.gate = it }
+
     /** One export of the queue and one apart from it run at once. The app shows the second one, the notification the first. */
     private fun cancelOneOfTwo(shown: (ExportManager) -> ExportState?, left: String) {
         val exports = app.exports
         val waiting = AtomicInteger()
-        val gate = object : CountDownLatch(1) {
-            override fun await() {
-                waiting.incrementAndGet()
-                super.await()
-            }
-        }
-        host.media.gate = gate
+        val gate = gate(waiting)
         exports.enqueue(job("queued"))
         waitFor("the queue runs") { waiting.get() == 1 }
         val sheet = app.contentResolver.openFileDescriptor(host.clip("h264_bf.mp4"), "r")!!.use { VideoSource.open(it) }
@@ -349,6 +355,43 @@ class QueueTest {
         exports.resume()
         exports.settle()
         assertEquals(JobState.Done, exports.queue[id]!!.state)
+    }
+
+    @Test
+    fun aTimeLimitSaysWhyWorkApartFromTheQueueEnded() {
+        val exports = app.exports
+        val told = shadowOf(app.getSystemService(NotificationManager::class.java))
+        fun ended(by: String, why: String) {
+            waitFor("over") { !exports.isRunning }
+            assertEquals(by, why, (exports.state.value as? ExportState.Failed)?.text.orEmpty())
+            assertEquals(by, why, told.allNotifications.singleOrNull()?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty())
+            exports.dismiss()
+            app.getSystemService(NotificationManager::class.java).cancelAll()
+        }
+        val over = "Android ended the time for work in the background. Open ReelSeam and"
+        app.contentResolver.openFileDescriptor(host.clip("h264_bf.mp4"), "r")!!.use { VideoSource.open(it) }.use { source ->
+            val timeline = Timeline.of(listOf(source.whole()))
+            for ((by, stop) in listOf("the user" to { exports.cancel(exports.state.value) }, "Android" to exports::timeLimit)) {
+                val isUser = by == "the user"
+                val waiting = AtomicInteger()
+                val gate = gate(waiting)
+                exports.start(ExportJob.Pictures(List(2) { timeline.sourceFrame(it) }, 0, "quick"))
+                waitFor("it writes") { waiting.get() == 1 }
+                stop()
+                gate.countDown()
+                ended(by, if (isUser) "" else "Export failed. $over export again.")
+                assertTrue(host.media.entries.isEmpty())
+
+                val result = runBlocking {
+                    exports.alongside<Unit>("Making", "captions") { progress ->
+                        while (progress.onProgress(0.5)) stop()
+                        throw CancellationException()
+                    }
+                }
+                assertNull(result)
+                ended(by, if (isUser) "" else "Making captions was stopped. $over start it again.")
+            }
+        }
     }
 
     @Test

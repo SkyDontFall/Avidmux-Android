@@ -61,7 +61,6 @@ class FrameIndex(
     /** Whether a copy can start here, as the first segment or [after] another one. */
     fun canStartAt(frame: Int, after: Boolean): Boolean = (if (after) joinStarts else copyStarts).binarySearch(frame) >= 0
     fun canJoinAt(frame: Int): Boolean = canStartAt(frame, after = true)
-    fun canEndAt(frame: Int): Boolean = copyEnds.binarySearch(frame) >= 0
     /** The first frame from [frame] on that a copy can end with. */
     fun copyEndFrom(frame: Int): Int? = copyEnds.firstAtLeast(frame)
 

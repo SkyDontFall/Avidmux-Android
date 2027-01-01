@@ -228,8 +228,13 @@ A second round, on the same day and build, with one export of all of it (36 s, 7
 | "Copy these effects" (colors, drawings, text) to the second segment | The second segment has them in the file |
 | Bass +9 dB, mix to mono | One channel; below 120 Hz 6.9 dB louder than the source (FFmpeg's `bass=g=9` on the PC: 7.7 dB) |
 
-Not looked at on the screen: LUT, sharpen, denoise, subtitles, pictures on top, direction, zoom, fades, the other sound
-filters, HDR on an HDR screen, the phone's decoder with `PHONES`. Nothing was checked by ear.
+A third round, on 31 December 2026, with the shipping build of Phase 8: LUT, zoom, fades, backwards, a picture on top and subtitles in the picture were
+set by touch and are right in the exported file. Sharpen and denoise could be set and exported; their effect on the picture was not judged.
+
+Not looked at on the screen: the other sound filters, HDR on an HDR screen, the phone's decoder with `PHONES`. Nothing was checked by ear.
+
+On 31 December 2026, on `1b8fabb` (Phase 8): all tests of the engine and the app passed again, and `testclips/shipping_tests.py` in one run
+(35 of 35).
 
 ## Bug 35, repaired
 

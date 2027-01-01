@@ -84,9 +84,9 @@ fun MakeCaptions(state: EditorState, model: EditorViewModel, onStarted: () -> Un
     }
 }
 
-/** The [texts] of subtitle track [number], to be read and corrected. */
+/** The [texts] of subtitle track [number], to be read and, if they are [current], corrected: the numbers of old ones can be those of others. */
 @Composable
-fun CaptionSheet(state: EditorState, draft: Draft, number: Int, texts: List<ShownCaption>, model: EditorViewModel, onDismiss: () -> Unit, onGoTo: () -> Unit) = Sheet("Texts of track ${number + 1}", onDismiss) {
+fun CaptionSheet(state: EditorState, draft: Draft, number: Int, texts: List<ShownCaption>, current: Boolean, model: EditorViewModel, onDismiss: () -> Unit, onGoTo: () -> Unit) = Sheet("Texts of track ${number + 1}", onDismiss) {
     var changing by remember { mutableStateOf<ShownCaption?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val here = draft.timeline.startUs(draft.frame)
@@ -96,7 +96,7 @@ fun CaptionSheet(state: EditorState, draft: Draft, number: Int, texts: List<Show
     if (texts.isEmpty()) Small("No text of this track is in the edit.")
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.6f).dp), position) {
         itemsIndexed(texts) { _, shown ->
-            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Change") { changing = shown }.padding(vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().clickable(current, "Change") { changing = shown }.padding(vertical = 8.dp)) {
                 Text("${formatTime(shown.fromUs)} – ${formatTime(shown.toUs)}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(shown.caption.text, style = MaterialTheme.typography.bodyMedium)
             }

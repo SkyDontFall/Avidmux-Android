@@ -321,7 +321,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             for (frame in wantedFrame) showFrame(frame)
         }
-        _state.update { it.copy(lastSession = store.loadSession(), recents = store.recents()) }
+        val last = store.loadSession {
+            log.error("Reading the last edit", it)
+            say("The last edit could not be opened. " + if (it is EngineException) it.message else "Its file is damaged.")
+        }
+        _state.update { it.copy(lastSession = last, recents = store.recents()) }
         viewModelScope.launch { keepSession() }
     }
 
@@ -1446,9 +1450,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             (if (timeline.draws(from)) timeline.drawing(new, true) else timeline) to new
         }
 
-    fun drawCaptions(number: Int, on: Boolean) = withTexts(number) { timeline, from -> timeline.drawing(from, on) to from }
+    /** What is drawn is no longer on at first as a track: a player would show the same texts twice. */
+    fun drawCaptions(number: Int, on: Boolean) = withTexts(number, { it.copy(isDefault = it.isDefault && !on) }) { timeline, from -> timeline.drawing(from, on) to from }
 
-    private fun withTexts(number: Int, change: (Timeline, SubtitlesFrom.Added) -> Pair<Timeline, SubtitlesFrom.Added>) {
+    private fun withTexts(number: Int, also: (SubtitleTrack) -> SubtitleTrack = { it }, change: (Timeline, SubtitlesFrom.Added) -> Pair<Timeline, SubtitlesFrom.Added>) {
         val draft = state.value.draft ?: return
         val track = draft.subtitleTracks.getOrNull(number) ?: return
         val from = track.from as? SubtitlesFrom.Added ?: return
@@ -1458,7 +1463,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 // Unless something else has changed meanwhile, which only a very fast finger could do.
                 edit { now ->
                     if (now.timeline != draft.timeline || now.subtitleTracks != draft.subtitleTracks) null
-                    else now.copy(timeline = timeline, subtitles = now.subtitleTracks.mapIndexed { i, t -> if (i == number) track.copy(from = new) else t })
+                    else now.copy(timeline = timeline, subtitles = now.subtitleTracks.mapIndexed { i, t -> if (i == number) also(track.copy(from = new)) else t })
                 }
             } catch (e: IOException) {
                 log.error("Keeping captions", e)
@@ -1728,6 +1733,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             while (state.value.playing) {
                 followPlayer()
                 timeRecording()
+                // Writing failed, so the screen must not go on to say that it records.
+                if (recorder?.problem != null) pause()
                 delay(33)
             }
         }

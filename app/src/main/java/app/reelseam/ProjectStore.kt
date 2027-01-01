@@ -10,7 +10,9 @@ import app.reelseam.engine.EngineException
 import app.reelseam.engine.Project
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -24,6 +26,21 @@ data class Session(val project: Project, val file: ProjectFile?, val unsaved: Bo
 /** A video or project that was opened before. */
 data class Recent(val uri: Uri, val name: String, val isProject: Boolean)
 
+private const val MAX_PROJECT = 10_000_000
+
+/** All of it, unless that is more than a project can be. [onStart] is given the first bytes as text. */
+internal inline fun InputStream.readProject(onStart: (String) -> Unit = {}): ByteArray {
+    val bytes = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) return bytes.toByteArray()
+        bytes.write(buffer, 0, n)
+        if (bytes.size() == n) onStart(bytes.toString())
+        if (bytes.size() > MAX_PROJECT) throw EngineException("This file is too large to be opened as a project.")
+    }
+}
+
 /** Reads and writes project files, the current session and the list of recent files. */
 class ProjectStore(private val context: Context) {
     private val sessionFile = AtomicFile(File(context.filesDir, "session.json"))
@@ -32,17 +49,9 @@ class ProjectStore(private val context: Context) {
     /** Null if the file is not a project. */
     fun read(uri: Uri): Project? {
         context.contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                bytes.write(buffer, 0, n)
-                // Videos are recognized by their first bytes and not read any further.
-                if (bytes.size() == n && !Project.startsLikeOne(bytes.toString())) return null
-                if (bytes.size() > MAX_PROJECT) throw EngineException("This file is too large to be opened as a project.")
-            }
-            return Project.fromJson(bytes.toString()).also { keepAccess(uri) }
+            // Videos are recognized by their first bytes and not read any further.
+            val bytes = input.readProject { if (!Project.startsLikeOne(it)) return null }
+            return Project.fromJson(bytes.decodeToString()).also { keepAccess(uri) }
         }
         throw EngineException("The file could not be opened.")
     }
@@ -71,16 +80,7 @@ class ProjectStore(private val context: Context) {
 
     /** Null if there is nothing to read, or more than a project can be. */
     private fun contentOf(uri: Uri): ByteArray? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (bytes.size() <= MAX_PROJECT) {
-                val n = input.read(buffer)
-                if (n < 0) return@use bytes.toByteArray()
-                bytes.write(buffer, 0, n)
-            }
-            null
-        }
+        context.contentResolver.openInputStream(uri)?.use { it.readProject() }
     }.getOrNull()
 
     /** Without this a project could be opened and saved again only until the phone restarts. */
@@ -93,15 +93,22 @@ class ProjectStore(private val context: Context) {
         }
     }
 
-    fun loadSession(): Session? = try {
+    /** Null if there is none, or if it cannot be read, which [onDamaged] is told. */
+    fun loadSession(onDamaged: (Exception) -> Unit): Session? = try {
         val json = JSONObject(sessionFile.readFully().decodeToString())
         val file = json.optJSONObject("file")?.let { ProjectFile(Uri.parse(it.getString("uri")), it.getString("name")) }
         Session(Project.fromJson(json.getString("project")), file, json.getBoolean("unsaved"))
-    } catch (_: IOException) {
+    } catch (_: FileNotFoundException) {
         null // there is none
-    } catch (_: JSONException) {
-        null
-    } catch (_: EngineException) {
+    } catch (e: Exception) {
+        if (e !is IOException && e !is JSONException && e !is EngineException) throw e
+        // Kept for a look at it, as the next edit writes over the file.
+        try {
+            sessionFile.baseFile.copyTo(File(sessionFile.baseFile.path + ".damaged"), overwrite = true)
+        } catch (_: IOException) {
+            // A full phone must not stop the app here.
+        }
+        onDamaged(e)
         null
     }
 
@@ -138,7 +145,6 @@ class ProjectStore(private val context: Context) {
     fun clearRecents() = settings.edit { remove(RECENTS) }
 
     private companion object {
-        const val MAX_PROJECT = 10_000_000
         const val MAX_RECENTS = 10
         const val RECENTS = "files"
     }

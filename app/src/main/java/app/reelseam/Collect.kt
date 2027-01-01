@@ -3,7 +3,6 @@ package app.reelseam
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -133,7 +132,7 @@ class Collector(private val context: Context) {
             "There are ${projects.size} projects in this folder: ${projects.joinToString { it.name }}. Move all but the one that you want to another place, then open the folder again.",
         )
         val file = projects.firstOrNull() ?: throw EngineException("There is no project in this folder.")
-        val bytes = resolver.openInputStream(file.uri)?.use { it.readNBytesAtMost(MOST_PROJECT) }
+        val bytes = resolver.openInputStream(file.uri)?.use { it.readProject() }
             ?: throw EngineException("The project could not be read.")
         if (bytes.isEmpty()) throw EngineException("This collection is not complete. Collect the project again.")
         val project = Project.fromJson(bytes.decodeToString())
@@ -192,8 +191,7 @@ class Collector(private val context: Context) {
 
     /** Null if that cannot be found out. */
     private fun freeAt(file: Uri): Long? {
-        val told = File(context.filesDir, "free_bytes")
-        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && told.exists()) return told.readText().trim().toLongOrNull()
+        toldFree(context)?.let { return it }
         return try {
             resolver.openFileDescriptor(file, "rw")?.use {
                 // Desktop tests have no such thing.
@@ -207,21 +205,7 @@ class Collector(private val context: Context) {
         }?.takeIf { it > 0 }
     }
 
-    private fun InputStream.readNBytesAtMost(most: Int): ByteArray {
-        val bytes = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val n = read(buffer)
-            if (n < 0) return bytes.toByteArray()
-            bytes.write(buffer, 0, n)
-            if (bytes.size() > most) throw EngineException("This file is too large to be opened as a project.")
-        }
-    }
-
     private companion object {
-        const val ALWAYS_FREE = 50_000_000L
-        const val MOST_PROJECT = 10_000_000
-
         /** The names of the app's own files that the project uses, wherever in it they are. */
         fun effectFiles(project: Project): Set<String> {
             val names = mutableSetOf<String>()

@@ -283,6 +283,25 @@ class ProjectsTest : ScreenTest() {
     }
 
     @Test
+    fun aLastEditThatCannotBeReadIsKeptAsideAndTheUserIsTold() {
+        val file = app.getFileStreamPath("session.json")
+        val aside = File(file.path + ".damaged")
+        assertNull("nothing to say without one", startAgain().state.value.message)
+        assertFalse(aside.exists())
+        for ((text, why) in listOf(
+            "{\"project\": " to "Its file is damaged.",
+            "{\"project\": \"{}\", \"unsaved\": true}" to "This is not a ReelSeam project.",
+        )) {
+            file.writeText(text)
+            val next = startAgain().state.value
+            assertNull(next.lastSession)
+            assertEquals("The last edit could not be opened. $why", next.message)
+            assertEquals(text, aside.readText())
+        }
+        assertTrue(File(app.filesDir, "log.txt").readText().contains("Reading the last edit: JSONException"))
+    }
+
+    @Test
     fun theLastSessionStaysIfTheNewFileDoesNotOpen() {
         makeEdit()
         sessionKept()

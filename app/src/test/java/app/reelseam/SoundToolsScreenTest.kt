@@ -234,10 +234,12 @@ class SoundToolsScreenTest : ScreenTest() {
         // In the middle of a block of the recording, some blocks from here.
         FileChannel.open(file.toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
             channel.lock(44 + 10 * 9600L + 100, 1_000_000_000, false).use {
+                // The writing fails here, while nothing of the app's main thread runs.
                 Thread.sleep(2000)
-                model.pause()
             }
         }
+        // It stops by itself, without "Stop recording".
+        waitFor("stopped") { !state.recording && !state.playing }
         waitFor("added: ${state.message}") { state.soundTracks.size == 2 }
         assertEquals("The recording ended early, as it could not be written. Is the storage full?", state.message)
         assertEquals(1_000_000.0, state.sounds.values.single().source.durationUs.toDouble(), 1000.0)

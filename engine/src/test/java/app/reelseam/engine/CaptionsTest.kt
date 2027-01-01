@@ -33,6 +33,8 @@ class CaptionsTest {
         assertNull(captionsIn("[Script Info]\nTitle: x\n"))
         assertEquals("no time, no text", emptyList<Caption>(), captionsIn("1\n00:00:01,000 --> 00:00:01,000\nx\n\n2\n00:00:02,000 --> 00:00:03,000\n\n"))
         assertEquals("1\n00:00:00,000 --> 00:00:01,000\na\nb\n\n", listOf(Caption(0, 1000, "a\n\nb")).toSrt())
+        for (hour in listOf("99999999999999999999", "3000000000000")) for (times in listOf("$hour:00:00,000 --> $hour:00:01,000", "$hour:00:00,000 --> 00:00:03,000", "00:00:02,000 --> $hour:00:00,000"))
+            assertEquals(times, listOf(Caption(0, 1000, "a")), captionsIn("1\n00:00:00,000 --> 00:00:01,000\na\n\n2\n$times\nbad\n"))
     }
 
     @Test

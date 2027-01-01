@@ -1,0 +1,22 @@
+# Only whether the Kotlin code and the phone tests compile. The C++ code, lint and the desktop tests need FFmpeg, which is not in Git.
+name: Compile
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  kotlin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # The phone tests of the app exist only with checkId.
+      - run: sh ./gradlew :engine:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin -PcheckId -x :engine:checkFfmpeg --console=plain

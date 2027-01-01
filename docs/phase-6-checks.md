@@ -50,6 +50,8 @@ These need a person with the phone, and were not done:
 - **Sound of playing:** the sound of transitions and layers while playing was not heard by a person. The sound of exports is tested.
 - **Slideshow and image sequences** by hand. They were checked on the desktop, and one transition between photos plays on the phone.
 
+Still open on 31 December 2026: no person did them with Phase 8 either ([phase-8-checks.md](phase-8-checks.md)).
+
 ## Known open problems
 
 - **4K export with a transition** with the phone's decoder and the phone's encoder together does not start: too many codecs at once

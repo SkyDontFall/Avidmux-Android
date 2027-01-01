@@ -11,7 +11,7 @@
 [Android 10+ (arm64)](https://github.com/SkyDontFall/ReelSeam/releases)
 [Offline Only](app/src/main/AndroidManifest.xml)
 
-[Download Latest APK](https://github.com/SkyDontFall/ReelSeam/releases/latest) · [Try the 0.7.0 Alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.7.0-alpha) · [Supported Formats](docs/formats.md) · [Roadmap](ROADMAP.md) · [Report a Bug](https://github.com/SkyDontFall/ReelSeam/issues)
+[Download Latest APK](https://github.com/SkyDontFall/ReelSeam/releases/latest) · [Try the 0.8.0 Alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.8.0-alpha) · [Supported Formats](docs/formats.md) · [Roadmap](ROADMAP.md) · [Report a Bug](https://github.com/SkyDontFall/ReelSeam/issues)
 
 </div>
 
@@ -68,7 +68,7 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 
 ### Subtitles, Chapters & Utility Exports
 - **Subtitles & chapters:** SRT/ASS and embedded text subtitles that automatically follow your cuts, plus chapter generation from named markers.
-- **Captions from speech:** With the separate, free add-on **ReelSeam Captions**, the app writes down what is said, on your phone and without the internet. Correct the texts, export them as a subtitle track or an SRT file, or draw them into the picture. *(On the way to 0.8.0, not released yet.)*
+- **Captions from speech:** With the separate, free add-on **ReelSeam Captions**, the app writes down what is said, on your phone and without the internet. Correct the texts, export them as a subtitle track or an SRT file, or draw them into the picture. *(New in 0.8.0.)*
 - **Quick exports:** Export PNG/JPEG frame sequences (up to 300 frames), animated GIFs and WebP clips, contact sheets (up to 200 frames), or import image sequences.
 - **Workflow polish:** Save and reopen projects, automatic crash recovery, Android Share / "Open with" integration, and background exports with live notification progress.
 
@@ -90,7 +90,7 @@ See [docs/formats.md](docs/formats.md) for detailed container and codec compatib
 ## Installation
 
 ### Download the APK (Recommended)
-1. Open the [Releases page](https://github.com/SkyDontFall/ReelSeam/releases/latest) and download the latest `arm64-v8a` APK. That is the stable version, 0.6.0. The export queue, presets, templates, batches and the other parts of "Batch Work & Larger Projects" are in the [0.7.0 alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.7.0-alpha), which installs over it and keeps the app's data.
+1. Open the [Releases page](https://github.com/SkyDontFall/ReelSeam/releases/latest) and download the latest `arm64-v8a` APK. That is the stable version, 0.6.0. The export queue, presets, templates, batches and the other parts of "Batch Work & Larger Projects" and captions from speech are in the [0.8.0 alpha](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.8.0-alpha), which installs over it and keeps the app's data. For captions, also install the `ReelSeam-Captions` APK from the same page.
 2. Install on any **Android 10+** (`arm64-v8a`) device.
 3. Open a clip directly inside ReelSeam or share any video from your gallery using **Open with → ReelSeam**.
 
@@ -114,21 +114,24 @@ To install a side-by-side test build without touching your installed app data:
 
 ## Architecture
 
-ReelSeam is split cleanly into two Gradle modules:
+ReelSeam is split cleanly into Gradle modules. The captions add-on is a second APK.
 
 | Module | Stack | Responsibility |
 | :--- | :--- | :--- |
 | `:app` | Kotlin, Jetpack Compose, Material 3, Media3 ExoPlayer | Editor UI, timeline & waveform cache, split-screen compare, project storage, foreground `ExportService` |
 | `:engine` | C++, JNI, FFmpeg 9.1, dav1d, x264, x265, SVT-AV1, libvpx, vid.stab, libass | Pure native media engine with zero UI dependencies—remuxing, decoding, filters, audio DSP, stabilization, and encoding |
+| `:addon` | Kotlin | The protocol between the app and an add-on |
+| `:captions` | C++, Kotlin, whisper.cpp | The separate **ReelSeam Captions** add-on: speech to text |
 
 ---
 
 <details>
-<summary><strong>Current Status &amp; Known Limitations (v0.7.0 alpha)</strong></summary>
+<summary><strong>Current Status &amp; Known Limitations (v0.8.0)</strong></summary>
 
-ReelSeam is under active development (Phases 1–7 built). The export queue, batches and collected projects passed their checks on one phone ([docs/phase-7-checks.md](docs/phase-7-checks.md)). A few checks by hand from 0.6.0 are still open; [docs/phase-6-checks.md](docs/phase-6-checks.md) lists them. Please keep the following current constraints in mind:
+ReelSeam is under active development (Phases 1–8 built). The export queue, batches and collected projects passed their checks on one phone ([docs/phase-7-checks.md](docs/phase-7-checks.md)). A few checks by hand from 0.6.0 are still open; [docs/phase-6-checks.md](docs/phase-6-checks.md) and [docs/phase-8-checks.md](docs/phase-8-checks.md) list them. Please keep the following current constraints in mind:
 
 - **Device coverage:** Primarily tested so far on one Android 16 phone (`arm64-v8a`, Android 10+ supported). Bug reports from other devices and Android versions are welcome.
+- **Captions:** Clear English speech is written down well. Other languages are clearly worse (measured: German and Spanish).
 - **Smart-cut:** Pure stream-copy cuts snap to keyframes; hybrid smart-cut (re-encoding only boundary GOPs) is not yet enabled in the app UI (see [docs/smart-cut.md](docs/smart-cut.md)).
 - **Open-GOP streams:** Stream-copy boundaries respect IDR keyframe constraints.
 - **HDR metadata:** Dolby Vision and HDR10+ dynamic metadata are dropped when re-encoding.

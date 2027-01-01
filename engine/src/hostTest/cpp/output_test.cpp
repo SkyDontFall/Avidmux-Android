@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Desktop check of the file types that only outputs have in common, and of a new look without re-encoding:
 // output_test <clip>... Copies a part of each clip into each type that can hold it, and encodes a short part for each.
+#include <set>
+
 #include "helpers.h"
 #include "reencode.h"
 #include "render.h"
@@ -9,6 +11,21 @@ static const std::vector<Container> TYPES = {Container::Mov, Container::Ts,     
                                              Container::Flv, Container::RawH264, Container::RawHevc};
 
 static std::string g_tmp;
+
+/** The types that must take the video of a clip without re-encoding. All others must refuse it. */
+static std::set<Container> takenBy(AVCodecID codec, bool turned) {
+    using enum Container;
+    switch (codec) {
+        // TS and FLV files cannot say that a video is turned.
+        case AV_CODEC_ID_H264: return turned ? std::set{Mov, RawH264} : std::set{Mov, Ts, Flv, RawH264};
+        case AV_CODEC_ID_HEVC: return {Mov, Ts, Flv, RawHevc};
+        case AV_CODEC_ID_MPEG1VIDEO: case AV_CODEC_ID_MPEG2VIDEO: return {Mov, Ts, Mpg};
+        case AV_CODEC_ID_MPEG4: return {Mov, Ts};
+        case AV_CODEC_ID_AV1: case AV_CODEC_ID_VP9: case AV_CODEC_ID_FLV1: return {Flv};
+        case AV_CODEC_ID_DNXHD: case AV_CODEC_ID_MJPEG: case AV_CODEC_ID_MSMPEG4V3: case AV_CODEC_ID_PRORES: return {Mov};
+        default: return {};
+    }
+}
 
 /** The number in a frame whose pixels were turned clockwise by this much. */
 static int readTurned(const AVFrame* f, int turned) {
@@ -204,6 +221,7 @@ static bool test(const std::string& path) {
     for (Container c : TYPES) {
         if (const char* only = getenv("ONLY"); only && strcmp(only, label(c))) continue;
         std::string why = pictureProblem(*s, c);
+        if (why.empty() != (takenBy(s->videoParams()->codec_id, s->rotation()).count(c) > 0)) say(c, "copied", why.empty() ? "should have been refused" : "refused: " + why);
         if (why.empty()) {
             copied += std::string(" ") + label(c);
             why = problemIn([&] {

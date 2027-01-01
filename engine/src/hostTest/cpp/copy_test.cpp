@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Desktop check of lossless trimming: copy_test <clip>...
+#include <set>
+
 #include "helpers.h"
+
+/** The clips with something that neither MP4 nor MKV can hold, and those that only MP4 cannot. The app must refuse these, and no others. */
+static const std::set<std::string> IN_NEITHER = {
+    "dnxhr.mkv", "dnxhr.mov", "dnxhr.mxf", "mpeg2_bluray.m2ts", "mpeg2_pcm.vob", "msmpeg4v2.asf",
+    "msmpeg4v2.avi", "sorenson.flv", "sorenson_adpcm.flv", "sorenson_nelly.flv", "sorenson_pcm.flv",
+    "sorenson_speex.flv", "wmv1.wmv", "wmv2.mkv", "wmv2.wmv"};
+static const std::set<std::string> NOT_IN_MP4 = {
+    "av1_10.mkv", "msmpeg4v3.asf", "msmpeg4v3.avi", "msmpeg4v3.mkv", "prores.mkv", "prores.mov", "prores.mxf",
+    "vp8.mkv"};
+
+/** How many beeps belong to these frames, without one that a cut may shorten. */
+static int beepsIn(const Source& s, int track, int first, int last) {
+    const double tb = av_q2d(s.video()->time_base), start = s.frame(first).pts * tb, end = s.frame(last).pts * tb;
+    int n = 0;
+    for (double b : beepTimes(s, track)) n += b > start + 0.15 && b + 0.1 < end;
+    return n;
+}
 
 static std::vector<int> codes(const Source& s, int first, int last, int* errors) {
     FrameDecoder d(s);
@@ -93,6 +112,7 @@ static bool test(const char* path) {
     double worst = 0;
     int beeps = 0;
     for (Container c : {Container::Mp4, Container::Mkv}) {
+        bool refused = false;
         for (auto [a, b] : ranges) {
             std::string why;
             const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/copy_" + name +
@@ -100,6 +120,7 @@ static bool test(const char* path) {
             try {
                 if (auto p = problemOf(*s, {{s, a, b}}, c, false); !p.empty()) {
                     printf("note %-22s %s\n", name, p.c_str());
+                    refused = true;
                     break;
                 }
                 int out = open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0644);
@@ -136,7 +157,9 @@ static bool test(const char* path) {
                     // Compared with the source, whose own encoder delay is not our doing.
                     const double e = worstSyncError(r, t, 0, all[a], &n) - worstSyncError(*s, t, a, all[a], nullptr);
                     beeps += n;
-                    if (n < (b - a + 1) / 25 - 1) why = "only " + std::to_string(n) + " beeps";
+                    // Each whole second that begins in the range has a beep, if the source has sound there. One at the edge may be cut off.
+                    const int there = beepsIn(*s, t, a, b);
+                    if (n < there) why = "only " + std::to_string(n) + " of " + std::to_string(there) + " beeps";
                     if (std::abs(e) > std::abs(worst)) worst = e;
                     if (std::abs(e) >= 0.05) why = "sound is off by " + std::to_string(e) + " s";
                 }
@@ -149,6 +172,10 @@ static bool test(const char* path) {
             } else {
                 remove(tmp.c_str());
             }
+        }
+        if (refused != (IN_NEITHER.count(name) || (c == Container::Mp4 && NOT_IN_MP4.count(name)))) {
+            ok = false;
+            printf("FAIL %-22s %s %s\n", name, muxerName(c), refused ? "should hold it" : "should have been refused");
         }
     }
     const std::string tmp = std::string(getenv("TEMP") ? getenv("TEMP") : "/tmp") + "/copy_storage_" + name + ".mkv";

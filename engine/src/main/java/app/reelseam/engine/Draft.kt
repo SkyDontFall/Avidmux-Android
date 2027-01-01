@@ -93,6 +93,13 @@ data class Draft(
         return OutputPicture(main, canvas ?: usualSize(main), if (converts && main.info.isHdr) Conversion.Video else Conversion.None)
     }
 
+    /**
+     * The same for a re-encoded export whose own main video is [part]. Without effects, that one would decide about the size and the
+     * turn, which belong to the whole edit with its [main] video.
+     */
+    fun exportOutput(main: Footage, part: Footage): OutputPicture? =
+        output(main) ?: OutputPicture(main, usualSize(main)).takeIf { it.size != Effects.NONE.sizeOf(part.info) }
+
     /** The size of the result while the user has not chosen one. */
     fun usualSize(main: Footage): PictureSize = timeline.segments.firstOrNull { it.source == main }?.effects.let { (it ?: Effects.NONE).sizeOf(main.info) }
 

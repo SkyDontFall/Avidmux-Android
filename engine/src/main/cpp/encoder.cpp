@@ -2,10 +2,12 @@
 #include "encoder.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <tuple>
 
 AVCodecID codecOf(Encoder encoder) {
@@ -170,21 +172,22 @@ CodecPtr openEncoder(Encoder encoder, const VideoEncoding& encoding, const Video
                 avError(error) + ").");
 }
 
-bool canEncode(Encoder encoder, int width, int height, bool tenBit) {
+bool canEncode(Encoder encoder, int width, int height, bool tenBit, int failureSeconds) {
     if (tenBit && !knowsTenBits(encoder)) return false;
     if (!isPhones(encoder)) return true;
+    using Clock = std::chrono::steady_clock;
     static std::mutex lock;
-    static std::map<std::tuple<Encoder, int, int, bool>, bool> known;
+    // When it failed last, or nothing if it works.
+    static std::map<std::tuple<Encoder, int, int, bool>, std::optional<Clock::time_point>> tried;
     std::lock_guard guard(lock);
-    auto [it, isNew] = known.try_emplace({encoder, width, height, tenBit});
-    if (isNew) {
-        VideoFormat f{width, height, {1, 1}, {1, 30}, 30, 10000000, tenBit};
-        try {
-            openEncoder(encoder, {}, f);
-            it->second = true;
-        } catch (const Error&) {
-            it->second = false;
-        }
+    const std::tuple key(encoder, width, height, tenBit);
+    if (const auto it = tried.find(key); it != tried.end() && (!it->second || Clock::now() - *it->second < std::chrono::seconds(failureSeconds))) return !it->second;
+    std::optional<Clock::time_point> failed;
+    try {
+        openEncoder(encoder, {}, {width, height, {1, 1}, {1, 30}, 30, 10000000, tenBit});
+    } catch (const Error&) {
+        failed = Clock::now();
     }
-    return it->second;
+    tried[key] = failed;
+    return !failed;
 }

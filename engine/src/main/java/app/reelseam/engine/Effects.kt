@@ -39,8 +39,11 @@ val VideoInfo.seenSize: PictureSize
         return PictureSize(if (pixelAspect > 1) even(wide * pixelAspect) else wide, if (pixelAspect < 1) even(high / pixelAspect) else high).turned(rotation)
     }
 
-/** The part of a picture that stays, in pixels of the upright and turned one. Colors belong to pairs of pixels, so all numbers are even. */
-data class Crop(val left: Int, val top: Int, val width: Int, val height: Int) {
+/**
+ * The part of a picture that stays, in pixels of the upright and turned one. Colors belong to pairs of pixels, so all numbers are even.
+ * [bare] is the part without black borders, if they were cut off, so that straightening does not bring them back.
+ */
+data class Crop(val left: Int, val top: Int, val width: Int, val height: Int, val bare: Crop? = null) {
     init {
         require(left >= 0 && top >= 0 && width >= SMALLEST && height >= SMALLEST && (left or top or width or height) % 2 == 0) { "bad crop $this" }
     }
@@ -91,16 +94,29 @@ data class Crop(val left: Int, val top: Int, val width: Int, val height: Int) {
 
         fun of(whole: PictureSize) = Crop(0, 0, whole.width, whole.height)
 
-        /** The largest part with the shape of [like] around the middle of a picture that is turned by [tilt] tenths of a degree, without its empty corners. */
-        fun within(whole: PictureSize, tilt: Int, like: PictureSize = whole): Crop {
+        /**
+         * The largest part with the shape of [like] in a picture that is turned by [tilt] tenths of a degree, without its empty corners. It is
+         * around the middle of [area], the part of the picture before it was turned that may be seen.
+         */
+        fun within(whole: PictureSize, tilt: Int, like: PictureSize = whole, area: Crop = of(whole)): Crop {
             val angle = abs(tilt) * PI / 1800
             val wide = like.width / 2.0
             val high = like.height / 2.0
-            // One pixel less, as the edge of a turned picture is not sharp.
-            val scale = minOf((whole.width / 2.0 - 1) / (wide * cos(angle) + high * sin(angle)), (whole.height / 2.0 - 1) / (wide * sin(angle) + high * cos(angle)))
+            // The picture turns around its own middle, and the middle of the area with it.
+            val turned = tilt * PI / 1800
+            val dx = area.left + area.width / 2.0 - whole.width / 2.0
+            val dy = area.top + area.height / 2.0 - whole.height / 2.0
+            val x = whole.width / 2.0 + dx * cos(turned) - dy * sin(turned)
+            val y = whole.height / 2.0 + dx * sin(turned) + dy * cos(turned)
+            // One pixel less, as the edge of a turned picture is not sharp. Nor can it reach out of the picture.
+            val scale = minOf(
+                minOf((area.width / 2.0 - 1) / (wide * cos(angle) + high * sin(angle)), (area.height / 2.0 - 1) / (wide * sin(angle) + high * cos(angle))),
+                minOf(x, whole.width - x) / wide, minOf(y, whole.height - y) / high,
+            )
             val width = (2 * (wide * scale).toInt()).coerceIn(SMALLEST, whole.width)
             val height = (2 * (high * scale).toInt()).coerceIn(SMALLEST, whole.height)
-            return Crop((whole.width - width) / 4 * 2, (whole.height - height) / 4 * 2, width, height)
+            fun start(all: Int, length: Int, moved: Double) = ((all - length) / 4 * 2 + 2 * (moved / 2).roundToInt()).coerceIn(0, (all - length) / 2 * 2)
+            return Crop(start(whole.width, width, x - whole.width / 2.0), start(whole.height, height, y - whole.height / 2.0), width, height)
         }
     }
 }
@@ -148,7 +164,7 @@ data class Fade(val startUs: Long, val endUs: Long, val color: Int = BLACK, val 
  */
 data class EffectFile(val name: String, val label: String) {
     init {
-        require(name.matches(Regex("[0-9a-f]{16,64}\\.[a-z0-9]{1,5}"))) { "bad file name $name" }
+        require(isName(name)) { "bad file name $name" }
     }
 
     val file: File get() = File(folder, name)
@@ -162,6 +178,9 @@ data class EffectFile(val name: String, val label: String) {
     companion object {
         /** Where the copies are. The app sets it when it starts. */
         @Volatile var folder: File = File(System.getProperty("java.io.tmpdir") ?: ".")
+
+        private val names = Regex("[0-9a-f]{16,64}\\.[a-z0-9]{1,5}")
+        fun isName(text: String): Boolean = text.matches(names)
 
         /** Keeps what [input] holds, a file that the user calls [label], unless the same is kept already. */
         fun store(input: InputStream, label: String): EffectFile {
@@ -192,6 +211,34 @@ data class EffectFile(val name: String, val label: String) {
 
 internal fun EffectFile.toJson() = JSONObject().put("name", name).put("label", label)
 internal fun JSONObject.toFile() = EffectFile(getString("name"), getString("label"))
+
+/** The app's own files that [saved] names, wherever in it they are: a project, a preset or a part of one, as JSON. */
+fun effectFilesIn(saved: Any?): Set<EffectFile> {
+    val files = mutableSetOf<EffectFile>()
+    fun look(value: Any?) {
+        when (value) {
+            is JSONObject -> {
+                if (value.has("label") && EffectFile.isName(value.optString("name"))) files += value.toFile()
+                value.keys().forEach { look(value.opt(it)) }
+            }
+            is JSONArray -> for (i in 0..<value.length()) look(value.opt(i))
+        }
+    }
+    look(saved)
+    return files
+}
+
+/** The app's own files that these segments show. */
+fun List<Segment>.effectFiles(): Set<EffectFile> = distinctBy { it.effects }.flatMapTo(mutableSetOf()) { effectFilesIn(it.effects.toJson()) }
+
+/** The app's own files that this edit shows. */
+fun Draft.effectFiles(): Set<EffectFile> = timeline.segments.effectFiles() +
+    layers.flatMap { it.layers }.flatMap { layer ->
+        when (val content = layer.content) {
+            is LayerContent.Video -> listOf(content.segment).effectFiles()
+            else -> effectFilesIn(content.toJson())
+        }
+    }
 
 /** Changes of the colors, each from -100 to 100, and a 3D LUT (a .cube file), which comes first. The same as Effects::Look in C++. */
 data class Grade(val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val warmth: Int = 0, val lut: EffectFile? = null) {
@@ -401,7 +448,10 @@ data class Effects(
     fun wholeSize(info: VideoInfo): PictureSize = info.seenSize.turned(turn)
 
     /** Whether empty corners may be seen. */
-    fun showsCorners(info: VideoInfo): Boolean {
+    fun showsCorners(info: VideoInfo): Boolean = showsMoreThan(Crop.of(wholeSize(info)), info)
+
+    /** Whether the angle brings something into view that is not in this [area] of the picture. */
+    private fun showsMoreThan(area: Crop, info: VideoInfo): Boolean {
         if (tilt == 0) return false
         val whole = wholeSize(info)
         val c = crop ?: Crop.of(whole)
@@ -409,17 +459,21 @@ data class Effects(
         return listOf(c.left, c.left + c.width).any { x -> listOf(c.top, c.top + c.height).any { y ->
             val dx = x - whole.width / 2.0
             val dy = y - whole.height / 2.0
-            abs(dx * cos(angle) + dy * sin(angle)) > whole.width / 2.0 || abs(dy * cos(angle) - dx * sin(angle)) > whole.height / 2.0
+            val x1 = dx * cos(angle) + dy * sin(angle) + whole.width / 2.0
+            val y1 = dy * cos(angle) - dx * sin(angle) + whole.height / 2.0
+            x1 < area.left || x1 > area.left + area.width || y1 < area.top || y1 > area.top + area.height
         } }
     }
 
     /** Turned by this many tenths of a degree in all. If empty corners would be seen, it is cropped to a part without them, unless they may stay. */
     fun straightened(tilt: Int, info: VideoInfo, keepsCorners: Boolean = false): Effects {
         val whole = wholeSize(info)
+        val bare = crop?.bare
+        val area = bare ?: Crop.of(whole)
         // What was cut off only because of the angle comes back with another one.
-        val own = crop.takeUnless { this.tilt != 0 && it == Crop.within(whole, this.tilt) }
+        val own = crop.takeUnless { this.tilt != 0 && it == Crop.within(whole, this.tilt, area.size, area).copy(bare = bare) } ?: bare?.copy(bare = bare)
         val next = copy(tilt = tilt, crop = own)
-        return if (keepsCorners || !next.showsCorners(info)) next else next.copy(crop = Crop.within(whole, tilt, own?.size ?: whole))
+        return if (keepsCorners || !next.showsMoreThan(area, info)) next else next.copy(crop = Crop.within(whole, tilt, own?.size ?: whole, area).copy(bare = bare))
     }
 
     /** Whether the picture stays as it is. How it is fitted counts only in an output of another shape. */
@@ -461,9 +515,9 @@ data class Effects(
         fun ZoomPart.turned() = if (right) ZoomPart((1 - top - size).coerceAtLeast(0.0), left, size) else ZoomPart(top, (1 - left - size).coerceAtLeast(0.0), size)
         val next = copy(turn = (turn + if (clockwise) 90 else 270) % 360, zoom = zoom?.run { copy(start = start.turned(), end = end.turned()) })
         // The crop counts in the picture after the change of sides, where it turns as the user sees it.
-        return if (crop == null) next else next.copy(crop = crop.run {
-            if (right) Crop(before.height - top - height, left, height, width) else Crop(top, before.width - left - width, height, width)
-        })
+        fun Crop.turned(): Crop =
+            if (right) Crop(before.height - top - height, left, height, width, bare?.turned()) else Crop(top, before.width - left - width, height, width, bare?.turned())
+        return next.copy(crop = crop?.turned())
     }
 
     /** With left and right, or top and bottom, in each other's place, and the same part of the picture as before. */
@@ -472,8 +526,9 @@ data class Effects(
         fun ZoomPart.swapped() = if (sideways) copy(left = (1 - left - size).coerceAtLeast(0.0)) else copy(top = (1 - top - size).coerceAtLeast(0.0))
         // In a mirror, it leans the other way.
         val next = copy(tilt = -tilt, zoom = zoom?.run { copy(start = start.swapped(), end = end.swapped()) })
-        return if (sideways) next.copy(mirrored = !mirrored, crop = crop?.run { copy(left = all.width - left - width) })
-        else next.copy(flipped = !flipped, crop = crop?.run { copy(top = all.height - top - height) })
+        fun Crop.swapped(): Crop =
+            if (sideways) copy(left = all.width - left - width, bare = bare?.swapped()) else copy(top = all.height - top - height, bare = bare?.swapped())
+        return if (sideways) next.copy(mirrored = !mirrored, crop = crop?.swapped()) else next.copy(flipped = !flipped, crop = crop?.swapped())
     }
 
     /** One effect in each line, for Effects::parse() in C++. */
@@ -511,7 +566,7 @@ data class Effects(
         if (turn != 0) put("turn", turn)
         if (mirrored) put("mirrored", true)
         if (flipped) put("flipped", true)
-        crop?.let { put("crop", JSONObject().put("left", it.left).put("top", it.top).put("width", it.width).put("height", it.height)) }
+        crop?.let { put("crop", it.toJson().put("bare", it.bare?.toJson())) }
         if (fill != Fill.Borders) put("fill", fill.id)
         if (deinterlaced) put("deinterlaced", true)
         if (tilt != 0) put("tilt", tilt)
@@ -567,6 +622,8 @@ data class Effects(
             optJSONArray(key)?.let { a -> List(a.length()) { a.getJSONObject(it).item() } } ?: emptyList()
 
         private val Fill.id get() = name.lowercase()
+        private fun Crop.toJson() = JSONObject().put("left", left).put("top", top).put("width", width).put("height", height)
+        private fun JSONObject.toCrop() = Crop(getInt("left"), getInt("top"), getInt("width"), getInt("height"))
         private fun ZoomPart.toJson() = JSONObject().put("left", left).put("top", top).put("size", size)
         private fun Fade.toJson() = JSONObject().put("startUs", startUs).put("endUs", endUs).put("color", color).apply { if (!sound) put("sound", false) }
 
@@ -574,7 +631,7 @@ data class Effects(
             fun fade(name: String) = optJSONObject(name)?.run { Fade(getLong("startUs"), getLong("endUs"), getInt("color"), optBoolean("sound", true)) }
             Effects(
                 optInt("turn"), optBoolean("mirrored"), optBoolean("flipped"),
-                optJSONObject("crop")?.run { Crop(getInt("left"), getInt("top"), getInt("width"), getInt("height")) },
+                optJSONObject("crop")?.run { toCrop().copy(bare = optJSONObject("bare")?.toCrop()) },
                 if (has("fill")) Fill.entries.find { it.id == getString("fill") } ?: throw JSONException("unknown fill") else Fill.Borders,
                 fade("fadeIn"), fade("fadeOut"), optInt("tilt"), optInt("border"), optBoolean("blurred"),
                 optJSONObject("zoom")?.run {

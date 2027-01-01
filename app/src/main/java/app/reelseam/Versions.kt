@@ -69,8 +69,13 @@ class Versions(private val folder: File) {
         val next = maxOf(now, (files().firstOrNull()?.first ?: 0) + 1)
         // Written aside first, so that a version is whole or not there.
         val aside = File(folder, "$next.new")
-        aside.writeText(text)
-        if (!aside.renameTo(File(folder, "$next.json"))) throw IOException("The version could not be kept.")
+        try {
+            aside.writeText(text)
+            if (!aside.renameTo(File(folder, "$next.json"))) throw IOException("The version could not be kept.")
+        } finally {
+            // Also those that stayed when the app was stopped here.
+            folder.listFiles { file -> file.name.endsWith(".new") }.orEmpty().forEach { it.delete() }
+        }
         files().drop(MOST_VERSIONS).forEach { it.second.delete() }
     }
 

@@ -67,10 +67,13 @@ class EditPlayer(context: Context, private val listener: Listener) {
     private var hadEffects = false
     private val files = DefaultMediaSourceFactory(context)
     private val main = Handler(Looper.getMainLooper())
-    /** Whether [pictures] draws this edit. */
-    private var isDrawn = false
+    /** What [pictures] draws of this edit, or null if the player shows it itself. */
+    private var scene: EditPictures.Scene? = null
+    private val isDrawn get() = scene != null
+    /** Whether [pictures] gave [scene] up, as it could not be played. */
+    private var gaveUp = false
     private val pictures = EditPictures(context, object : EditPictures.Listener {
-        override fun onUnplayable(source: Footage) { main.post { listener.onUnplayable(source) } }
+        override fun onUnplayable(source: Footage) { main.post { gaveUp = true; listener.onUnplayable(source) } }
         override fun onNotShown(what: String) { main.post { listener.onNotShown(what) } }
     })
     private val renderers = OwnRenderers(context, pictures)
@@ -124,9 +127,11 @@ class EditPlayer(context: Context, private val listener: Listener) {
         // The player knows only videos, so photos are drawn too.
         val drawn = timeline.segments.any { it.source.info.isImages } || output != null && (timeline.transitionCount > 0 || layers.seen.isNotEmpty())
         val videos = (timeline.segments + layers.filter { !it.hidden }.videos).map { it.source }.filter { !it.info.isImages }
-        pictures.show(if (drawn) EditPictures.Scene(timeline, output ?: OutputPicture(main, Effects.NONE.sizeOf(main.info)), videos.associateWith(listener::uriOf), layers.seen) else null)
-        if (drawn != isDrawn) player.createMessage(renderers.switch).setType(SurfaceSwitch.USE_EDIT).setPayload(drawn).send()
-        isDrawn = drawn
+        val wasDrawn = isDrawn
+        scene = if (drawn) EditPictures.Scene(timeline, output ?: OutputPicture(main, Effects.NONE.sizeOf(main.info)), videos.associateWith(listener::uriOf), layers.seen) else null
+        gaveUp = false
+        pictures.show(scene)
+        if (drawn != wasDrawn) player.createMessage(renderers.switch).setType(SurfaceSwitch.USE_EDIT).setPayload(drawn).send()
         // The current sound may have failed; then only another edit is worth a try.
         val edit = Edit(main, timeline.segments, ExportMode.Reencode, tracks = tracks, output = output, layers = LayersOver(layers, timeline, timeline.all))
         // Layers can be all that is heard.
@@ -200,6 +205,12 @@ class EditPlayer(context: Context, private val listener: Listener) {
     fun playFrom(frame: Int) {
         val t = timeline ?: return
         if (isDrawn) {
+            if (gaveUp) {
+                pictures.show(scene)
+                // The player leaves out a seek to the place where it is.
+                pictures.seekTo(t.startUs(frame))
+                gaveUp = false
+            }
             player.seekTo(t.startUs(frame) / 1000)
             player.prepare()
             return player.play()

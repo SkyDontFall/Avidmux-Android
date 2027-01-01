@@ -80,8 +80,11 @@ inline bool takesTwoPasses(Encoder e, const VideoEncoding& how) {
 /** What users call it, as in "The phone's HEVC encoder". */
 std::string nameOf(Encoder encoder);
 
+/** For this long, a failed try of the phone's encoder is not repeated. Another app may only have used it then. */
+constexpr int FAILURE_SECONDS = 5;
+
 /** Whether this encoder takes video of this size. Tries out the phone's, so the first time takes a moment. */
-bool canEncode(Encoder encoder, int width, int height, bool tenBit);
+bool canEncode(Encoder encoder, int width, int height, bool tenBit, int failureSeconds = FAILURE_SECONDS);
 
 /** The format of the frames it takes. */
 AVPixelFormat inputFormat(Encoder encoder, bool tenBit);

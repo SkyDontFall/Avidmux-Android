@@ -103,6 +103,8 @@ fun ExportSheet(
     val main = remember(draft) { state.mainOf(segments) }
     val info = main.source.info
     val output = remember(draft) { state.output }
+    /** For the frame-exact export. */
+    val encoded = remember(draft) { draft.exportOutput(state.main!!.source, main.source) }
     val container = state.export.container ?: Container.defaultFor(info)
     val look = if (container.storesLook) state.export.look else Look()
     val names = remember(draft) { draft.exportChapters().size }
@@ -114,7 +116,7 @@ fun ExportSheet(
     var applied by remember { mutableIntStateOf(0) }
     OptionsSheet("Export", info, container, { onChoose(state.export.copy(container = it)) }, onDismiss) {
         presets { applied++ }
-        if (container.isRaw) Text(rawLimits(segments, draft.exportRate(main.source)), style = MaterialTheme.typography.bodyMedium)
+        if (container.isRaw) Text(remember(draft) { rawLimits(segments, draft.exportRate(state.main!!.source)) }, style = MaterialTheme.typography.bodyMedium)
         LookSettings(state.export.look, container, state.picture) { onChoose(state.export.copy(look = it)) }
         if (container.storesLook && !container.androidTurns && (info.rotation + look.turn) % 360 != 0) Warning(
             "The file only says that the picture is turned. Android itself ignores that in ${container.label} files, so many galleries and " +
@@ -139,36 +141,36 @@ fun ExportSheet(
         val usual = settings.video
         val video = state.export.video ?: usual
         val decoding = decoding(state, segments, settings.phoneDecoder)
-        val rate = remember(draft, main) { draft.exportRate(main.source) }
+        val rate = remember(draft) { draft.exportRate(state.main!!.source) }
         CopyChoice(state, draft, segments, main, container, look, { edit, plan -> onExport(edit.copy(extras = extras(plan)), container) }, onGoTo)
         ReencodeChoice(
             title = "Frame-exact",
             about = "Keeps exactly the frames you chose.",
             draft = draft,
             edit = remember(draft, look, video, rate) {
-                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = output, rate = rate, layers = draft.exportLayers)
+                Edit(main.source, segments, ExportMode.Reencode, tracks = draft.sound, startUs = draft.exportStartUs, look = look, video = video, output = encoded, rate = rate, layers = draft.exportLayers)
             },
             container = container,
             wanted = state.export.sound,
             onSound = { onChoose(state.export.copy(sound = it)) },
             isReady = decoding.isKnown || !decoding.wanted,
             onExport = { onExport(it.copy(extras = extras(), phoneDecoder = decoding.byPhone), container) },
-            settings = { EncoderSettings(video, usual, info, output, decoding, { onChoose(state.export.copy(video = it)) }, onUsual, onPhoneDecoder) },
+            settings = { EncoderSettings(video, usual, info, encoded, decoding, { onChoose(state.export.copy(video = it)) }, onUsual, onPhoneDecoder) },
         ) {
             if (decoding.wanted) decoding.problem?.let {
                 Text("Decodes in software, as the phone's decoder cannot be used here. $it", style = MaterialTheme.typography.bodyMedium)
             }
-            if (output != null || rate != null) Text(
-                listOfNotNull(output?.size?.toString(), rate?.let { "${it.label} frames per second" }).joinToString(", ", "The result has ", "."),
+            if (encoded != null || rate != null) Text(
+                listOfNotNull(encoded?.size?.toString(), rate?.let { "${it.label} frames per second" }).joinToString(", ", "The result has ", "."),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            colorText(draft, main, output)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            colorText(state, draft, encoded)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             val others = segments.map { it.source }.filter { it != main.source }.distinct()
             if (others.isNotEmpty()) {
                 val silent = draft.sound == null && info.audio.isNotEmpty() && others.any { it.info.audio.isEmpty() }
                 Text(
-                    (if (output == null) "Parts from other videos are fitted into the frame of ${main.name} without cropping."
-                    else "Parts in another shape than ${output.size} are fitted as you chose under Effects.") +
+                    (if (encoded == null) "Parts from other videos are fitted into the frame of ${main.name} without cropping."
+                    else "Parts in another shape than ${encoded.size} are fitted as you chose under Effects.") +
                         if (silent) " Parts without sound will be silent." else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -367,7 +369,7 @@ private fun SoundPlanText(plan: List<PlannedTrack>, draft: Draft, segments: List
             Text("The sound will be converted to ${Exporter.usualCodec(container).label}. ${reasons[0]}", style = style)
         else -> plan.forEachIndexed { i, p -> Text(p.text(i), style = style) }
     }
-    if (plan.any { p -> p.track.needsMeasuring(segments) }) Text("The volume of a normalized track is measured again first.", style = style)
+    if (plan.any { p -> p.track.needsMeasuring(segments, draft.exportStartUs) }) Text("The volume of a normalized track is measured again first.", style = style)
 }
 
 @Composable
@@ -475,6 +477,7 @@ private fun ReencodeChoice(
 ) {
     val context = LocalContext.current
     val plan by produceState<Reencoding?>(null, edit, container, wanted) {
+        value = null
         value = withContext(Dispatchers.IO) {
             val picture = Exporter.newPicture(edit, container)
             // Where the sound cannot be read, that is said anyway.
@@ -554,12 +557,12 @@ fun jpegLoss(info: VideoInfo, output: OutputPicture?): String? = (output?.main?.
 }
 
 /** What happens to HDR in this export, or null if there is nothing to say. */
-private fun colorText(draft: Draft, main: OpenVideo, output: OutputPicture?): String? {
+private fun colorText(state: EditorState, draft: Draft, output: OutputPicture?): String? {
     val hdr = draft.exportSegments.any { it.source.info.isHdr }
     return when {
         !hdr || output == null || output.isHdr -> null
         output.conversion == Conversion.Video -> "HDR is converted to normal colors (SDR)."
-        else -> "HDR parts are converted to normal colors (SDR), like those of ${main.name}."
+        else -> "HDR parts are converted to normal colors (SDR), like those of ${state.videos.getValue(output.main).name}."
     }
 }
 

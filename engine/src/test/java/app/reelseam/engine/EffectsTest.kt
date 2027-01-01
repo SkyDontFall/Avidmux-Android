@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.reelseam.engine
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -177,7 +180,11 @@ class EffectsTest {
         assertEquals(from.effects.hidden.single().path, toSame.hidden.single().path)
         assertEquals(Span(3_200_000, null), toSame.hidden.single().span)
         assertEquals(Fade(3_000_000, 3_400_000), toSame.fadeIn)
-        assertEquals(Fade(3_600_000, 4_000_000, Fade.WHITE), toSame.fadeOut)
+        assertEquals("the last frame is only the color", Fade(3_560_000, 3_960_000, Fade.WHITE), toSame.fadeOut)
+        // Backwards, the same end is seen first. One frame has no room for a fade.
+        val back = same.copy(motion = Motion(reversed = true)).withEffectsOf(from, setOf("fade"))
+        assertEquals(Fade(3_000_000, 3_400_000, Fade.WHITE) to Fade(3_560_000, 3_960_000), back.fadeIn to back.fadeOut)
+        assertEquals(Effects(), Segment(b, 5..5).withEffectsOf(from, setOf("fade")))
         // Over the same share: the zoom took all of the segment.
         assertEquals(3_000_000L to 4_000_000L, toSame.zoom!!.run { startUs to endUs })
         val toOther = other.withEffectsOf(from, all)
@@ -370,6 +377,33 @@ class EffectsTest {
             val aspect = listOf(null, 0.3, 1.0, 2.0, 5.0).random(random)
             val new = crop.dragged(random.nextInt(-1, 2), random.nextInt(-1, 2), random.nextDouble(-900.0, 900.0), random.nextDouble(-900.0, 900.0), whole, aspect)
             assertTrue("$new", new.left + new.width <= whole.width && new.top + new.height <= whole.height)
+        }
+    }
+
+    /** What was found as black borders stays cut off, whatever the angle. */
+    @Test
+    fun straighteningKeepsBlackBordersOut() {
+        val whole = PictureSize(1920, 1080)
+        val hd = info.copy(width = 1920, height = 1080)
+        for (bare in listOf(Crop(0, 140, 1920, 800), Crop(0, 0, 1920, 800), Crop(1400, 0, 520, 1080))) {
+            val cut = Effects(crop = bare.copy(bare = bare))
+            for (tilt in listOf(20, -20, 150, -300)) {
+                val crop = cut.straightened(tilt, hd).crop!!
+                val angle = tilt * PI / 1800
+                for (x in listOf(crop.left, crop.left + crop.width)) for (y in listOf(crop.top, crop.top + crop.height)) {
+                    val dx = x - whole.width / 2.0
+                    val dy = y - whole.height / 2.0
+                    val inX = dx * cos(angle) + dy * sin(angle) + whole.width / 2.0
+                    val inY = dy * cos(angle) - dx * sin(angle) + whole.height / 2.0
+                    assertTrue("$bare at $tilt: $crop shows a border at $inX, $inY", inX > bare.left - 1 && inX < bare.left + bare.width + 1 && inY > bare.top - 1 && inY < bare.top + bare.height + 1)
+                }
+                assertTrue("$bare at $tilt: $crop is small", tilt !in -20..20 || crop.width > bare.width * 0.85)
+                assertEquals("another angle does not make it smaller", cut.straightened(20, hd), cut.straightened(tilt, hd).straightened(20, hd))
+                assertEquals("as before", cut, cut.straightened(tilt, hd).straightened(0, hd))
+                val turned = cut.straightened(tilt, hd)
+                assertEquals(turned, (1..4).fold(turned) { e, _ -> e.turnedBy(true, hd) })
+                assertEquals(turned, turned.swapped(true, hd).swapped(true, hd))
+            }
         }
     }
 

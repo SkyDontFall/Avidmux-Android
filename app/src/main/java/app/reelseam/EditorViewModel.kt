@@ -79,6 +79,7 @@ import app.reelseam.engine.changed
 import app.reelseam.engine.chapterMarkers
 import app.reelseam.engine.findBlack
 import app.reelseam.engine.findBorders
+import app.reelseam.engine.effectFiles
 import app.reelseam.engine.examineShake
 import app.reelseam.engine.speech
 import app.reelseam.engine.follow
@@ -282,6 +283,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private var openJob: Job? = null
     private var searchJob: Job? = null
     private var measureJob: Job? = null
+    private var following: Job? = null
     private var begun = false
 
     /** The picture is still the one from before playing. */
@@ -417,7 +419,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         _state.update {
             it.copy(
-                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, curving = false, silences = null, picture = null, pictureFrame = null, pictureProblem = null,
+                history = null, origin = origin, saved = saved, projectFile = file, export = export, heard = 0, curving = false, scenes = null, silences = null, adjusting = null, unreadSubtitles = null, picture = null, pictureFrame = null, pictureProblem = null,
             )
         }
         show(History(draft))
@@ -567,6 +569,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 use(found)
             } catch (e: EngineException) {
+                log.error("Searching", e)
                 say(e.message.orEmpty())
             } finally {
                 _state.update { it.copy(searching = null) }
@@ -613,7 +616,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val recorded = voice.stop()
         voice.problem?.let {
             log.error("Writing a recording", it)
-            say("The recording ended early, as it could not be written. Is the storage full?")
+            say(
+                if (it is MicrophoneException) "The recording ended early, as the phone gave no more sound from the microphone. Another app may use it."
+                else "The recording ended early, as it could not be written. Is the storage full?",
+            )
         }
         if (!recorded) return
         val ms = (recordFrom / 1000).toInt().coerceIn(-SoundTrack.MAX_SHIFT_MS, SoundTrack.MAX_SHIFT_MS)
@@ -906,6 +912,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         // A video that only a layer shows is no part of what the edit began with.
         val shown = draft.timeline.segments.map { it.source }
         startWith(draft, asOpened(sources.filter { it in shown }.map { it.whole() }), draft.takeIf { !unsaved }, file, project.export)
+        val gone = draft.effectFiles().filter { !it.file.exists() }.map { it.label }.distinct()
+        if (gone.isNotEmpty()) say(
+            "Files that effects or layers of this edit use are no longer on the phone: ${gone.joinToString { "“$it”" }}. Add the same files again, or remove what uses them.",
+        )
         if (file != null) remember(Recent(file.uri, file.name, isProject = true))
     }
 
@@ -1231,8 +1241,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun removeBorders(frames: IntRange, only: Footage?) {
         pause()
         val draft = state.value.draft ?: return
+        val (straight, tilted) = draft.timeline.slice(frames).filter { only == null || it.source == only }.partition { it.effects.tilt == 0 }
+        // The crop counts after straightening, where the borders are no longer straight.
+        val left = if (tilted.isEmpty()) "" else " ${if (straight.isEmpty()) "This part is" else "Straightened parts are"} left as ${if (straight.isEmpty()) "it is" else "they are"}: set “Straighten” to 0°, remove the borders, then straighten again."
+        if (straight.isEmpty()) return say(left.trim())
         // The same video has the same borders in all of its segments, as long as they are turned in the same way.
-        val parts = draft.timeline.slice(frames).filter { only == null || it.source == only }.groupBy { Triple(it.source, it.effects.turn, it.effects.mirrored to it.effects.flipped) }
+        val parts = straight.groupBy { Triple(it.source, it.effects.turn, it.effects.mirrored to it.effects.flipped) }
         search("Looking for black borders…", { progress ->
             var done = 0
             parts.mapValues { (key, segments) ->
@@ -1241,12 +1255,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             }
         }) { found ->
             val sizes = found.values.filterNotNull().map { it.size }.distinct()
-            if (sizes.isEmpty()) return@search say("There are no black borders.")
+            if (sizes.isEmpty()) return@search say("There are no black borders.$left")
             changeEffects(frames, only) { s ->
                 val crop = found[Triple(s.source, s.effects.turn, s.effects.mirrored to s.effects.flipped)]
-                if (crop == null) s.effects else s.effects.copy(crop = crop)
+                if (crop == null || s.effects.tilt != 0) s.effects else s.effects.copy(crop = crop.copy(bare = crop))
             }
-            say("Black borders are cut off. ${sizes.joinToString()} stays.")
+            say("Black borders are cut off. ${sizes.joinToString()} stays.$left")
         }
     }
 
@@ -1400,7 +1414,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val text = SubtitleFile.decode(bytes)
             val file = SubtitleFile(name, text ?: SubtitleFile.decode(bytes, SubtitleFile.CODINGS.first().first))
             withContext(Dispatchers.IO) { file.info }
-            if (text != null) add(file, video) else _state.update { it.copy(unreadSubtitles = UnreadSubtitles(name, bytes, video)) }
+            ({ if (text != null) add(file, video) else _state.update { it.copy(unreadSubtitles = UnreadSubtitles(name, bytes, video)) } })
         }
     }
 
@@ -1411,7 +1425,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (coding != null) tryToAdd({ unread.name }) {
             val file = SubtitleFile(unread.name, SubtitleFile.decode(unread.bytes, coding))
             withContext(Dispatchers.IO) { file.info }
-            add(file, unread.video)
+            ({ add(file, unread.video) })
         }
     }
 
@@ -1493,10 +1507,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun tryToAdd(name: () -> String, work: suspend () -> Unit) {
+    /** Runs what [read] gives back, unless another edit has been opened meanwhile. */
+    private fun tryToAdd(name: () -> String, read: suspend () -> () -> Unit) {
+        val origin = state.value.origin
         viewModelScope.launch {
             try {
-                work()
+                val use = read()
+                if (state.value.origin === origin) use()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1725,15 +1742,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val draft = s.draft ?: return
         if (s.playing) return pause()
         adjust(null)
+        // What failed before may work now: another app may have used the decoder. If not, the player says so again.
+        _state.update { it.copy(unplayable = emptySet()) }
         val from = if (draft.frame >= draft.timeline.lastFrame) 0 else draft.frame
         look { it.goTo(from) }
         _state.update { it.copy(playing = true) }
         editPlayer.playFrom(from)
-        viewModelScope.launch {
+        following?.cancel()
+        following = viewModelScope.launch {
             while (state.value.playing) {
                 followPlayer()
                 timeRecording()
-                // Writing failed, so the screen must not go on to say that it records.
+                // It has ended, so the screen must not go on to say that it records.
                 if (recorder?.problem != null) pause()
                 delay(33)
             }
@@ -1878,7 +1898,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         endComparison()
         state.value.videos.values.forEach { close(it.source) }
         state.value.sounds.values.forEach { close(it.source) }
-        art.close { stills.close { comparedStills.close() } }
+        art.close { stills.clear { comparedStills.clear() } }
     }
 }
 

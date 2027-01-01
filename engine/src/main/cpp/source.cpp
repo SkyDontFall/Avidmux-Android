@@ -264,9 +264,13 @@ void Source::readPackets(const Progress& progress) {
     AVStream* st = f.videoStream();
     const AVCodecParameters* par = st->codecpar;
     std::map<int, std::shared_ptr<TextTrack>> texts;  // by stream
+    // MP4 and others have an index, which finds sound wherever it is.
+    const bool mayBeFar = !strncmp(f.ctx->iformat->name, "matroska", 8) || !strcmp(f.ctx->iformat->name, "mpegts");
     for (unsigned i = 0; i < f.ctx->nb_streams; i++)
         if (TextTrack::isText(f.ctx->streams[i])) texts[int(i)] = std::make_shared<TextTrack>(f.ctx->streams[i]);
-        else if (int(i) != f.video) f.ctx->streams[i]->discard = AVDISCARD_ALL;
+        else if (int(i) != f.video && !(mayBeFar && f.ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)) f.ctx->streams[i]->discard = AVDISCARD_ALL;
+    // In seconds: the newest picture and the newest sound so far, and how far sound lies before and after the picture of its time.
+    double picture = NAN, sound = NAN, before = 0, after = 0;
 
     const bool nalCodec = par->codec_id == AV_CODEC_ID_H264 || par->codec_id == AV_CODEC_ID_HEVC;
     const int lengthSize = nalLengthSize(par);
@@ -302,11 +306,15 @@ void Source::readPackets(const Progress& progress) {
             break;
         }
         if (n % 256 == 0) report(progress, std::min(1.0, avio_tell(f.ctx->pb) / fileSize));
+        const int64_t time = pkt->dts != AV_NOPTS_VALUE ? pkt->dts : pkt->pts;
+        const double at = time == AV_NOPTS_VALUE ? NAN : time * av_q2d(f.ctx->streams[pkt->stream_index]->time_base);
         if (pkt->stream_index != f.video) {
+            if (mayBeFar && f.ctx->streams[pkt->stream_index]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) sound = std::fmax(sound, at), after = std::fmax(after, picture - at);
             if (auto t = texts.find(pkt->stream_index); t != texts.end()) t->second->add(f.ctx->streams[pkt->stream_index], pkt.get());
             av_packet_unref(pkt.get());
             continue;
         }
+        picture = std::fmax(picture, at), before = std::fmax(before, sound - at);
         PacketEntry e{};
         e.pts = pkt->pts;
         e.dts = pkt->dts;
@@ -339,7 +347,7 @@ void Source::readPackets(const Progress& progress) {
                           field == AV_PICTURE_STRUCTURE_BOTTOM_FIELD;
             if (par->codec_id == AV_CODEC_ID_H264 && single) {
                 bool second = lastField != AV_PICTURE_STRUCTURE_UNKNOWN && lastField != field;
-                if (second) e.flags = (e.flags & ~3) | PacketEntry::SecondField;
+                if (second) e.flags = (e.flags & ~(PacketEntry::Clean | PacketEntry::Open)) | PacketEntry::SecondField;
                 lastField = second ? AV_PICTURE_STRUCTURE_UNKNOWN : field;
             } else {
                 lastField = AV_PICTURE_STRUCTURE_UNKNOWN;
@@ -351,6 +359,9 @@ void Source::readPackets(const Progress& progress) {
         av_packet_unref(pkt.get());
     }
     if (packets_.empty()) throw Error("This file contains no video frames.");
+    // shortcut: at most a minute, as wrong times in a damaged file would make each jump slow. Read all of it if real files need more.
+    if (before > 2) soundBefore_ = int(std::min(59., before)) + 1;
+    if (after > 4) soundAfter_ = int(std::min(59., after)) + 1;
     for (auto& [stream, text] : texts) {
         text->finish();
         texts_.push_back(text);
@@ -556,8 +567,8 @@ void PacketReader::skipVideo() {
     skipping_ = true;
 }
 
-int readFrom(const Source& s, int target) {
-    const int64_t margin = av_rescale_q(3, {1, 1}, s.video()->time_base);
+int readFrom(const Source& s, int target, int seconds) {
+    const int64_t margin = av_rescale_q(seconds ? seconds : s.soundBefore(), {1, 1}, s.video()->time_base);
     const auto& p = s.packets();
     int i = target;
     while (i > 0 && (p[i].dts > p[target].dts - margin || !p[i].startable())) i--;

@@ -68,3 +68,27 @@ Before this list began, without a number (see the
 - [36](BUGS_FIXED.md#36-with-large-text-the-effects-panel-broke-words-and-cut-off-buttons). With large text, the Effects panel broke words and cut off buttons
 - [38](BUGS_FIXED.md#38-a-search-for-black-frames-can-find-the-wrong-frame-in-a-reversed-part-with-several-black-frames). A search for black frames can find the wrong frame in a reversed part with several black frames
 - [39](BUGS_FIXED.md#39-on-a-phone-a-gif-layer-shows-almost-nothing). On a phone, a GIF layer shows almost nothing
+- [40](BUGS_FIXED.md#40-the-apks-hold-the-name-of-the-user-who-built-them). The APKs hold the name of the user who built them
+- [41](BUGS_FIXED.md#41-names-of-pictures-and-projects-get-into-the-diagnostic-log). Names of pictures and projects get into the diagnostic log
+- [42](BUGS_FIXED.md#42-a-voice-recording-ends-without-a-word-when-the-microphone-gives-no-more-sound). A voice recording ends without a word when the microphone gives no more sound
+- [43](BUGS_FIXED.md#43-the-app-crashes-if-its-screen-ends-while-a-second-file-is-opening). The app crashes if its screen ends while a second file is opening
+- [44](BUGS_FIXED.md#44-a-marked-part-from-an-hdr-video-stays-hdr-in-an-edit-that-is-not). A marked part from an HDR video stays HDR in an edit that is not
+- [45](BUGS_FIXED.md#45-a-marked-part-of-a-second-video-has-the-size-and-the-frame-rate-of-that-video). A marked part of a second video has the size and the frame rate of that video
+- [46](BUGS_FIXED.md#46-a-normalized-audio-file-keeps-the-volume-of-another-part-of-it). A normalized audio file keeps the volume of another part of it
+- [47](BUGS_FIXED.md#47-the-end-of-a-sound-that-is-shorter-than-the-picture-is-not-found). The end of a sound that is shorter than the picture is not found
+- [48](BUGS_FIXED.md#48-the-details-of-a-video-without-keyframes-crash-the-app). The details of a video without keyframes crash the app
+- [49](BUGS_FIXED.md#49-a-fade-that-is-copied-to-another-part-is-at-the-wrong-place). A fade that is copied to another part is at the wrong place
+- [50](BUGS_FIXED.md#50-scene-changes-that-were-found-stay-when-another-video-is-opened). Scene changes that were found stay when another video is opened
+- [51](BUGS_FIXED.md#51-one-playback-error-blocks-playing-until-the-video-is-closed). One playback error blocks playing until the video is closed
+- [52](BUGS_FIXED.md#52-one-failed-try-of-the-phones-encoder-counts-until-the-app-restarts). One failed try of the phone's encoder counts until the app restarts
+- [53](BUGS_FIXED.md#53-a-saved-picture-of-an-hdr-video-loses-its-colors-if-the-edit-has-an-effect). A saved picture of an HDR video loses its colors if the edit has an effect
+- [54](BUGS_FIXED.md#54-a-copy-of-a-project-that-could-not-be-kept-leaves-a-file-behind). A copy of a project that could not be kept leaves a file behind
+- [55](BUGS_FIXED.md#55-effect-files-are-never-deleted). Effect files are never deleted
+- [56](BUGS_FIXED.md#56-opening-a-collected-project-can-leave-an-unfinished-effect-file). Opening a collected project can leave an unfinished effect file
+- [57](BUGS_FIXED.md#57-the-app-does-not-say-that-a-project-file-was-damaged-while-it-was-saved). The app does not say that a project file was damaged while it was saved
+- [58](BUGS_FIXED.md#58-version-040-opens-projects-whose-sound-settings-it-does-not-know). Version 0.4.0 opens projects whose sound settings it does not know
+- [59](BUGS_FIXED.md#59-a-subtitle-file-that-is-read-slowly-gets-into-the-next-edit). A subtitle file that is read slowly gets into the next edit
+- [60](BUGS_FIXED.md#60-sound-that-lies-far-from-its-picture-in-an-mkv-file-is-lost). Sound that lies far from its picture in an MKV file is lost
+- [61](BUGS_FIXED.md#61-black-borders-come-back-when-the-picture-is-straightened). Black borders come back when the picture is straightened
+- [62](BUGS_FIXED.md#62-small-faults-that-the-code-review-found). Small faults that the code review found
+- [63](BUGS_FIXED.md#63-copies-to-mkv-lost-the-start-of-the-sound). Copies to MKV lost the start of the sound

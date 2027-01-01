@@ -32,11 +32,16 @@ private const val MAX_PROJECT = 10_000_000
 internal inline fun InputStream.readProject(onStart: (String) -> Unit = {}): ByteArray {
     val bytes = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
+    var started = false
     while (true) {
         val n = read(buffer)
+        if (n > 0) bytes.write(buffer, 0, n)
+        // A first read can be too short to say anything.
+        if (!started && (n < 0 || bytes.size() >= 16)) {
+            started = true
+            onStart(bytes.toString())
+        }
         if (n < 0) return bytes.toByteArray()
-        bytes.write(buffer, 0, n)
-        if (bytes.size() == n) onStart(bytes.toString())
         if (bytes.size() > MAX_PROJECT) throw EngineException("This file is too large to be opened as a project.")
     }
 }
@@ -67,7 +72,15 @@ class ProjectStore(private val context: Context) {
             replace(uri, bytes)
         } catch (e: Exception) {
             // Opening the file has emptied it. This helps if the storage is full, not if the app is stopped.
-            if (before != null) runCatching { replace(uri, before) }.onFailure(e::addSuppressed)
+            if (before != null && before.isNotEmpty()) try {
+                replace(uri, before)
+            } catch (e2: Exception) {
+                e.addSuppressed(e2)
+                // If it could not even be opened, it is as it was.
+                if (!contentOf(uri).contentEquals(before)) throw EngineException(
+                    "The project was not saved, and the file now is damaged: what was in it before could not be put back. The edit is still open here. Save it in another place.",
+                ).apply { initCause(e) }
+            }
             throw e
         }
         keepAccess(uri)

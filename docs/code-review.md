@@ -3,10 +3,13 @@
 A review of the whole project for correctness, clean code and speed. Code: commit `6943bcc`, 25 December 2026. All line numbers are those of that
 commit. The review changed no code.
 
+**State after version 0.8.0 (1 January 2027): findings 2 to 14 are fixed.** 3, 4 and 5 were fixed before that version, the others after it, see
+[BUGS_FIXED.md](../BUGS_FIXED.md) from 41 on. 15 is fixed too, and 16 and 17 in small parts. The text of each finding below is that of the review.
+
 ## Verdict
 
 **The code is clean, and most of it is fast.** One fault breaks a promise about privacy (2), and one can replace the user's project with another one
-(3). Fix these two first, then 4 to 14.
+(3). Both are fixed now, and so are 4 to 14.
 
 Number 1 of an earlier version of this review is fixed: a sound track that starts late no longer fills the memory with silence. Measured again with a
 file moved by 30 minutes and by 24 hours: no more memory than without moving, and at most 0.1 s. The other findings keep their numbers.
@@ -27,24 +30,24 @@ What is good and should stay as it is:
 - **Measured:** a small program or a test ran the project's own code on a desktop computer. Times on a phone are different.
 - **Read:** follows from the code, but nobody has seen it happen.
 
-| # | Finding | Weight | Known |
-|---|---|---|---|
-| 2 | Names of pictures get into the diagnostic log | High (privacy) | Read |
-| 3 | After a slow save, the next save can replace the wrong project | High | Measured |
-| 4 | The app crashes if the user edits while several files are opening | Medium | Measured |
-| 5 | A project that cannot be saved completely destroys the one saved before | Medium | Read |
-| 6 | The end of a sound that is shorter than the picture is not found | Medium | Measured |
-| 7 | A marked part from an HDR video stays HDR in an edit that is not | Medium | Measured |
-| 8 | A marked part of a second video exports at that video's size, not the edit's | Medium | Measured |
-| 9 | A normalized audio file keeps the volume of another part of it | Medium | Measured |
-| 10 | A saved picture of an HDR video loses its colors if the edit has an effect | Medium | Measured |
-| 11 | The app crashes if its screen ends while a second file is opening | Medium | Measured |
-| 12 | One playback error blocks playing until the video is closed | Medium | Read |
-| 13 | One failed try of the phone's encoder counts until the app restarts | Medium | Read |
-| 14 | Turning a picture is about two to five times slower than necessary | Medium | Measured |
-| 15 | Smaller faults | Low | Read |
-| 16 | Slow parts that may matter | Low | Read |
-| 17 | Repeated code and large classes | Clean code | Read |
+| # | Finding | Weight | Known | State |
+|---|---|---|---|---|
+| 2 | Names of pictures get into the diagnostic log | High (privacy) | Read | Fixed, bug 41 |
+| 3 | After a slow save, the next save can replace the wrong project | High | Measured | Fixed in 0.8.0 or before |
+| 4 | The app crashes if the user edits while several files are opening | Medium | Measured | Fixed in 0.8.0 or before |
+| 5 | A project that cannot be saved completely destroys the one saved before | Medium | Read | Fixed in 0.8.0 or before, its message later (bug 57) |
+| 6 | The end of a sound that is shorter than the picture is not found | Medium | Measured | Fixed, bug 47 |
+| 7 | A marked part from an HDR video stays HDR in an edit that is not | Medium | Measured | Fixed, bug 44 |
+| 8 | A marked part of a second video exports at that video's size, not the edit's | Medium | Measured | Fixed, bug 45 |
+| 9 | A normalized audio file keeps the volume of another part of it | Medium | Measured | Fixed, bug 46 |
+| 10 | A saved picture of an HDR video loses its colors if the edit has an effect | Medium | Measured | Fixed, bug 53 |
+| 11 | The app crashes if its screen ends while a second file is opening | Medium | Measured | Fixed, bug 43 |
+| 12 | One playback error blocks playing until the video is closed | Medium | Read | Fixed, bug 51 |
+| 13 | One failed try of the phone's encoder counts until the app restarts | Medium | Read | Fixed, bug 52 |
+| 14 | Turning a picture is about two to five times slower than necessary | Medium | Measured | Fixed |
+| 15 | Smaller faults | Low | Read | Fixed, bugs 48, 50 and 58 to 63 |
+| 16 | Slow parts that may matter | Low | Read | Open, but for one, see there |
+| 17 | Repeated code and large classes | Clean code | Read | Open, but for `~3` |
 
 ## Fix first
 
@@ -247,6 +250,10 @@ guards the result; it also passes before the change.
 
 ### 15. Smaller faults
 
+All of these are fixed after version 0.8.0 (bugs 48, 50 and 58 to 63), or were fixed before it: `isOpen`, the lock that keeps the phone awake, and
+the last session when "Replace" fails. What is left: sound that lies more than 60 s from its picture, and FFmpeg looks only 5 s into a TS file for
+its tracks.
+
 - `Project.kt:89` writes version 3 if a project uses nothing newer, but does not look at the `shape` of the audio tracks (compression, bass, middle
   and treble, `:211`). A version of the app that knows version 3 but not `shape` opens such a project and loses these settings without a word, which
   decision 24 wants to prevent. Write version 4 also if any track has a shape. Test both cases in `ProjectTest`.
@@ -300,7 +307,7 @@ guards the result; it also passes before the change.
 
 ### 16. Slow parts that may matter
 
-Measure each one on a phone before changing it.
+Measure each one on a phone before changing it. Done after version 0.8.0: `rawLimits` is kept while the edit stays the same. The others are open.
 
 - `EditorViewModel.kt:504` (`keepSession`), `ProjectStore.kt:82`: 300 ms after the last change, the whole project is written, also when only the
   position moved. Usually it is small, but it holds the text of added subtitles, which can have many megabytes. If only the position moved since the

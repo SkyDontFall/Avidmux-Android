@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Before
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.common.util.UnstableApi
+import android.media.AudioRecord
 import android.Manifest.permission.RECORD_AUDIO
 import android.app.Activity
 import android.content.Intent
@@ -208,13 +209,14 @@ class SoundToolsScreenTest : ScreenTest() {
         assertTrue(!state.recording && !state.playing)
     }
 
-    /** A microphone that gives a tenth of a second of silence each tenth of a second. */
-    private fun speak() {
+    /** A microphone that gives a tenth of a second of silence each tenth of a second, and after so many [blocks] only an error. */
+    private fun speak(blocks: Int = Int.MAX_VALUE) {
+        var given = 0
         ShadowAudioRecord.setSourceProvider {
             object : ShadowAudioRecord.AudioRecordSource {
                 override fun readInByteArray(data: ByteArray, offset: Int, size: Int, blocking: Boolean): Int {
                     Thread.sleep(100)
-                    return size
+                    return if (given++ < blocks) size else AudioRecord.ERROR_DEAD_OBJECT
                 }
             }
         }
@@ -243,6 +245,23 @@ class SoundToolsScreenTest : ScreenTest() {
         waitFor("added: ${state.message}") { state.soundTracks.size == 2 }
         assertEquals("The recording ended early, as it could not be written. Is the storage full?", state.message)
         assertEquals(1_000_000.0, state.sounds.values.single().source.durationUs.toDouble(), 1000.0)
+    }
+
+    /** As when another app takes the microphone. What was recorded before is kept. */
+    @Test
+    fun aMicrophoneThatEndsEndsTheRecording() {
+        for (blocks in listOf(5, 0)) {
+            ShadowAudioRecord.clearSource()
+            speak(blocks)
+            open("sounds/long.mp4")
+            val before = state.soundTracks.size
+            model.record()
+            waitFor("stopped") { !state.recording && !state.playing }
+            waitFor("added: ${state.message}") { blocks == 0 || state.soundTracks.size == before + 1 }
+            assertEquals("The recording ended early, as the phone gave no more sound from the microphone. Another app may use it.", state.message)
+            if (blocks > 0) assertEquals(500_000.0, state.sounds.values.single().source.durationUs.toDouble(), 1000.0)
+            model.dismissMessage()
+        }
     }
 
     private fun records() {

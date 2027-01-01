@@ -125,6 +125,8 @@ class HostParcelFileDescriptor : ShadowParcelFileDescriptor() {
 class FolderProvider(private val folder: File) : ContentProvider() {
     /** Files are not given out until this is open: a slow storage. */
     @Volatile var gate = CountDownLatch(0)
+    /** So many more times, a file is emptied for writing and then cannot be written: the storage is full. */
+    @Volatile var full = 0
 
     override fun onCreate() = true
     override fun getType(uri: Uri) = "video/*"
@@ -139,7 +141,7 @@ class FolderProvider(private val folder: File) : ContentProvider() {
         gate.await()
         val file = File(folder, uri.path!!)
         if (!file.exists() && mode == "r") throw FileNotFoundException("missing")
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode)).also { if (mode != "r" && full-- > 0) it.close() }
     }
 }
 
@@ -147,6 +149,8 @@ class FolderProvider(private val folder: File) : ContentProvider() {
 class TreeProvider(private val root: File) : ContentProvider() {
     /** Some storages do not say how large files are. */
     var hidesSizes = false
+    /** This file can be opened, but not read. */
+    var broken: String? = null
 
     fun tree(folder: String): Uri = DocumentsContract.buildTreeDocumentUri("folders", folder)
 
@@ -196,7 +200,7 @@ class TreeProvider(private val root: File) : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val id = DocumentsContract.getDocumentId(uri)
         if (!id.startsWith(DocumentsContract.getTreeDocumentId(uri) + "/")) throw SecurityException("$uri is outside of the folder")
-        return ParcelFileDescriptor.open(File(root, id), ParcelFileDescriptor.parseMode(mode))
+        return ParcelFileDescriptor.open(File(root, id), ParcelFileDescriptor.parseMode(mode)).also { if (File(id).name == broken) it.close() }
     }
 }
 
@@ -321,7 +325,7 @@ class HostEngine : ExternalResource() {
     val media = MediaProvider()
     /** Files that tests may change. */
     val documents: File = Files.createTempDirectory("documents").toFile()
-    private val slow = FolderProvider(documents)
+    val slow = FolderProvider(documents)
     /** The folders in [documents]. */
     val folders = TreeProvider(documents)
 
@@ -340,6 +344,10 @@ class HostEngine : ExternalResource() {
     }
 
     override fun after() {
+        // The queue looks at the phone once more after its last job. If the phone is gone by then, a later test fails for it.
+        val exports = ReflectionHelpers.getField<Lazy<ExportManager>>(RuntimeEnvironment.getApplication(), "exports\$delegate")
+        val end = System.currentTimeMillis() + 1000
+        while (exports.isInitialized() && exports.value.isRunning && System.currentTimeMillis() < end) Thread.sleep(5)
         documents.deleteRecursively()
     }
 

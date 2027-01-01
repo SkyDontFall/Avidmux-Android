@@ -750,7 +750,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         val passes = File(notes, System.nanoTime().toString())
         val report = try {
             if (!passes.mkdirs()) throw IOException("There is no room for temporary files.")
-            context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+            openNew(uri).use {
                 val report = if (work is ExportJob.Video) {
                     Exporter.export(work.edit, work.container, it, progress, passes) { n ->
                         log.add("The file got too large. Try $n")
@@ -784,7 +784,7 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
                 if (!progress.onProgress(done.toDouble() / count)) throw CancellationException()
                 val uri = outputs.create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, pictureName(work, done), work.format.mimeType)
                 created += uri
-                context.contentResolver.openFileDescriptor(uri, "rw")!!.use {
+                openNew(uri).use {
                     if (work.format == PictureFormat.Png) stills.savePng(frame, it) else stills.saveJpeg(frame, it)
                 }
             }
@@ -796,10 +796,13 @@ class ExportManager(private val context: Context, private val log: DiagnosticLog
         return ExportState.Saved(place, note, created[0], work.format.mimeType)
     }
 
+    private fun openNew(uri: Uri): ParcelFileDescriptor =
+        context.contentResolver.openFileDescriptor(uri, "rw") ?: throw IOException("Android gave no access to the new file.")
+
     private fun saveImage(title: String, type: String, created: MutableList<Uri>, write: (ParcelFileDescriptor) -> Unit): ExportState.Saved {
         val uri = outputs.create(MediaStore.Images.Media.getContentUri(VOLUME), PICTURE_FOLDER, title, type)
         created += uri
-        context.contentResolver.openFileDescriptor(uri, "rw")!!.use(write)
+        openNew(uri).use(write)
         return ExportState.Saved("$PICTURE_FOLDER/${outputs.publish(uri, title)}", null, uri, type)
     }
 
@@ -880,10 +883,8 @@ class MediaOutputs(private val context: Context) : Outputs {
     override fun delete(uri: String) {
         try {
             resolver.delete(Uri.parse(uri), null, null)
-        } catch (_: SecurityException) {
-            // It is no longer this app's file.
-        } catch (_: IllegalArgumentException) {
-            // Its storage is gone.
+        } catch (_: RuntimeException) {
+            // It is no longer this app's file, its storage is gone, or Android's list of files has a problem. Nothing else can be done about it here.
         }
     }
 

@@ -76,6 +76,8 @@ public:
         AVChannelLayout& places = to_->codecpar->ch_layout;
         if (places.order == AV_CHANNEL_ORDER_UNSPEC && places.nb_channels <= 2) av_channel_layout_default(&places, places.nb_channels);
         to_->time_base = from->time_base;
+        // What players leave out at the start of the source is not in an MKV file, whose sound begins with the first whole packet of the cut.
+        if (out.container() == Container::Mkv) to_->codecpar->initial_padding = 0;
         if (out.container() == Container::Flac) {
             flac_ = std::make_unique<FlacCopy>(from->codecpar);
             flac_->describe(to_->codecpar);

@@ -117,7 +117,7 @@ class ExportTest {
                     val all = listOf(0, new.index.lastFrame).map(::frame)
                     for (f in all) assertTrue("frame ${f.number}: ${apart(f.original, f.new)}", apart(f.original, f.new) < 6)
                     assertTrue("another frame looks different", apart(all[0].original, all[1].new) > 6)
-                    runBlocking { suspendCoroutine { done -> stills.close { done.resume(Unit) } } }
+                    runBlocking { suspendCoroutine { done -> stills.clear { done.resume(Unit) } } }
                 }
             }
         }

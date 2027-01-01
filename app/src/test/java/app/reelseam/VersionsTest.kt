@@ -10,7 +10,9 @@ import app.reelseam.engine.Project
 import app.reelseam.engine.ProjectSegment
 import app.reelseam.engine.ProjectSource
 import java.io.File
+import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +38,18 @@ class VersionsTest : ScreenTest() {
         for (i in 0..<MOST_VERSIONS + 5) versions.add(project(20 + i), onlyIfDue = false, now = 2_000_000L + i)
         assertEquals(MOST_VERSIONS, versions.all().size)
         assertEquals(20 + MOST_VERSIONS + 4, lasts().first())
+    }
+
+    /** A full storage would else keep the half of each try. */
+    @Test
+    fun aVersionThatCannotBeKeptLeavesNothing() {
+        val folder = File(screen.activity.cacheDir, "versions-full")
+        val versions = Versions(folder)
+        // A folder of this name is in the way.
+        File(folder, "1000.new").mkdirs()
+        File(folder, "900.new").writeText("the app was stopped here")
+        assertThrows(IOException::class.java) { versions.add(project(10), onlyIfDue = false, now = 1000) }
+        assertEquals(0, folder.list()!!.size)
     }
 
     @Test

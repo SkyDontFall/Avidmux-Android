@@ -97,6 +97,9 @@ data class Project(
     /** Whether it has something that only version 6 knows. */
     private val captions get() = subtitles.orEmpty().any { !it.isSimple }
 
+    /** Whether its sound has something that only version 4 knows. */
+    private val shapes get() = tracks.orEmpty().any { t -> t.tempo != 100 || t.settings.run { !shape.isNone || fadeInMs > 0 || fadeOutMs > 0 || curve.isNotEmpty() } }
+
     /** Whether it has something that only version 5 knows. */
     private val mixes get() = layers.isNotEmpty() || beats != null || segments.any { it.transition != null } || tracks.orEmpty().any { it.settings.mixed || it.settings.ducking != null }
 
@@ -115,7 +118,7 @@ data class Project(
             val s = t.settings
             val from = if (t.sound == null) s.from else SoundFrom.Added(files[t.sound], s.from.track)
             // Projects only hold peaks that were right when they were saved.
-            val level = (s.level as? Level.Normalized)?.measured?.let { Level.Normalized(it.copy(part = part)) } ?: s.level
+            val level = (s.level as? Level.Normalized)?.measured?.let { Level.Normalized(it.copy(part = part, startUs = draft.exportStartUs)) } ?: s.level
             s.copy(from = from, level = level, tempo = t.tempo)
         })
     }
@@ -123,7 +126,7 @@ data class Project(
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
         // Older versions of the app can open what they know.
-        .put("version", if (captions) VERSION else if (mixes) BEFORE_CAPTIONS else if (canvas == null && rate == null && !sdr && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else BEFORE_LAYERS)
+        .put("version", if (captions) VERSION else if (mixes) BEFORE_CAPTIONS else if (canvas == null && rate == null && !sdr && !shapes && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else BEFORE_LAYERS)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
         .put("segments", segments.toArray { write(it) })
         .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
@@ -177,7 +180,7 @@ data class Project(
                 draft.markers.start, draft.markers.end, draft.frame, export,
                 files.map(describeSound),
                 draft.sound?.map { t ->
-                    val level = if (t.needsMeasuring(part)) Level.Normalized() else (t.level as? Level.Normalized)?.run { Level.Normalized(Peak(measured?.db, emptyList())) } ?: t.level
+                    val level = if (t.needsMeasuring(part, draft.exportStartUs)) Level.Normalized() else (t.level as? Level.Normalized)?.run { Level.Normalized(Peak(measured?.db, emptyList())) } ?: t.level
                     val file = (t.from as? SoundFrom.Added)?.file
                     // Without the file itself, so that equal projects are equal.
                     ProjectTrack(file?.let(files::indexOf), t.copy(from = SoundFrom.Videos(t.from.track), level = level, tempo = 100), t.tempo)

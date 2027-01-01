@@ -120,6 +120,9 @@ public:
     /** The subtitles made of text, in the order of the file. */
     const std::vector<std::shared_ptr<const TextTrack>>& texts() const { return texts_; }
     bool unpackBFrames() const { return unpackBFrames_; }
+    /** How many seconds of the picture to read before the time of a sound, and after it, until the sound must have turned up. */
+    int soundBefore() const { return soundBefore_; }
+    int soundAfter() const { return soundAfter_; }
     /** Whether packets are found by their place in the file, as such files have no index. */
     bool byteSeek() const { return byteSeek_; }
     /** Which of packets() starts at this place in the file and has this size, or -1 if that is not certain. */
@@ -144,6 +147,7 @@ private:
     std::vector<std::shared_ptr<const TextTrack>> texts_;
     ParamsPtr videoParams_;
     bool unpackBFrames_ = false, byteSeek_ = false;
+    int soundBefore_ = 3, soundAfter_ = 5;
     std::vector<PacketEntry> packets_;
     std::vector<int> frames_, copyStarts_, joinStarts_, copyEnds_;
     std::vector<std::pair<int, std::vector<std::string>>> sets_;  // from which packet on they apply
@@ -193,5 +197,5 @@ BsfPtr openUnpacker(const AVStream* st);
 /** The decoder that this app uses for a codec, or null. It never needs the phone's hardware. */
 const AVCodec* softwareDecoder(AVCodecID id);
 
-/** A packet far enough before the target that audio stored earlier in the file is not missed. */
-int readFrom(const Source& source, int targetPacket);
+/** A packet far enough before the target that audio stored earlier in the file is not missed. Without seconds, as far as this file needs. */
+int readFrom(const Source& source, int targetPacket, int seconds = 0);

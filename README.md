@@ -64,7 +64,7 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 ### Batch Work & Larger Projects
 - **Export queue:** Add more exports while one runs. The queue survives a crash, a restart and Android's limits, waits when the phone is hot or low on battery, and asks for a file that has moved.
 - **Presets, templates & batches:** Save export settings and where a video is cut, then run them over many videos, with a list of what each export will be before anything starts.
-- **Projects:** Earlier versions of an edit, your own intro, outro and watermark, and "collect into a folder": a project with all of its files, to move or to keep.
+- **Projects:** Earlier versions of an edit, your own intro, outro and watermark, and "collect into a folder": a project with all of its files, to move or to keep. The app's copies of effect files (pictures, color looks, subtitles) are listed under "About and licenses", where you can delete them.
 
 ### Subtitles, Chapters & Utility Exports
 - **Subtitles & chapters:** SRT/ASS and embedded text subtitles that automatically follow your cuts, plus chapter generation from named markers.

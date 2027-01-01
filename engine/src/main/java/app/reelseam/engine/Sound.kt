@@ -29,8 +29,8 @@ sealed interface SoundFrom {
     data class Layer(val segment: Segment, val startUs: Long, override val track: Int) : SoundFrom
 }
 
-/** The highest peak found in [part], in dBFS. Null means there is only silence. */
-data class Peak(val db: Double?, val part: List<Segment>)
+/** The highest peak found in [part], which begins at [startUs] of the edit, in dBFS. Null means there is only silence. */
+data class Peak(val db: Double?, val part: List<Segment>, val startUs: Long = 0)
 
 sealed interface Level {
     val gainDb: Double
@@ -239,8 +239,9 @@ data class SoundTrack(
     /** The same in an export of these [segments], whose fades and transitions of the picture can change the videos' own sound. */
     fun isProcessedIn(segments: List<Segment>): Boolean = isProcessed || from is SoundFrom.Videos && segments.any { it.fadesSound || it.transition != null }
 
-    /** Whether the peak still has to be found for an export of [part]. */
-    fun needsMeasuring(part: List<Segment>): Boolean = level is Level.Normalized && level.measured?.part != part
+    /** Whether the peak still has to be found for an export of [part], which begins at [startUs] of the edit. That decides which part of an added file is heard. */
+    fun needsMeasuring(part: List<Segment>, startUs: Long): Boolean =
+        level is Level.Normalized && (level.measured?.part != part || from is SoundFrom.Added && level.measured.startUs != startUs)
 
     companion object {
         const val UNKNOWN_LANGUAGE = "und"

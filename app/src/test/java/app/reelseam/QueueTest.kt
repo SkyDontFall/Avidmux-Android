@@ -267,7 +267,7 @@ class QueueTest {
             waitFor("recovered") { second.queue.jobs.value.single().state == JobState.NeedsSpace }
         }
         second.resume()
-        waitFor("done") { second.queue.jobs.value.single().state == JobState.Done }
+        waitFor("done") { !second.isRunning && second.queue.jobs.value.single().state == JobState.Done }
         assertEquals(listOf("a.mp4"), files(pending = 0))
     }
 

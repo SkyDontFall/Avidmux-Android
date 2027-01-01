@@ -29,6 +29,7 @@ private:
 struct Colors {
     AVColorSpace matrix = AVCOL_SPC_BT709;
     AVColorTransferCharacteristic curve = AVCOL_TRC_BT709;
+    AVColorPrimaries primaries = AVCOL_PRI_BT709;
     bool fullRange = false;
     bool deep = false;  // 10 bits instead of 8
 
@@ -102,12 +103,13 @@ private:
     const Colors colors_;
     FramePool pool_;
     SwsPtr sws_;
-    int width_ = 0, height_ = 0, format_ = -1;  // of the frames that sws_ is for
+    Looks scaled_;  // the frames that sws_ is for
     std::unique_ptr<Deinterlacer> deinterlacer_;
     std::unique_ptr<PictureFilter> denoiser_, sharpener_;
     std::unique_ptr<ColorChange> look_;
     std::vector<Layer> layers_;
     std::unique_ptr<TextLayer> text_;
+    FramePtr light_;  // says how bright an HDR video gets: what the frame that was decoded last says, without its picture
     std::vector<Steady> steady_;
     std::unique_ptr<ToneMapper> tones_;  // for an HDR video in a normal output
     struct Lines {

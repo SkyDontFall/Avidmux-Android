@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -298,6 +299,61 @@ class PlaybackTest {
             waitFor("end without pictures") { ended || problems.isNotEmpty() }
             assertEquals(mixed.lastFrame, player.frame())
             assertEquals(emptyList<String>(), problems)
+        } finally {
+            player.release()
+        }
+    }
+
+    /** A failure can pass, such as a decoder that another app used. */
+    @Test
+    fun playTriesAgainAfterAnError() {
+        open("h264_bf.mp4")
+        val player = model.player as ExoPlayer
+        fun fail() {
+            player.createMessage { _, _ -> throw ExoPlaybackException.createForUnexpected(RuntimeException("test")) }.setLooper(player.playbackLooper).send()
+            waitFor("reported") { state.unplayable.isNotEmpty() }
+            assertFalse(state.playing)
+            assertEquals(Player.STATE_IDLE, player.playbackState)
+        }
+        fail()
+        model.togglePlay()
+        assertEquals(null, state.playbackProblem)
+        waitFor("some frames") { draft.frame > 5 || state.unplayable.isNotEmpty() }
+        assertEquals(emptySet<Any>(), state.unplayable)
+        fail()
+        model.goTo(0)
+        play()
+    }
+
+    /** The same for an edit whose pictures the app draws itself. */
+    @Config(shadows = [HostSurfaceTexture::class])
+    @Test
+    fun playTriesToDrawAgain() {
+        open("h264_bf.mp4", "insert.mp4")
+        val (one, two) = draft.timeline.segments.map { it.source }
+        var failures = 0
+        var ended = false
+        val player = EditPlayer(ApplicationProvider.getApplicationContext(), object : EditPlayer.Listener {
+            override fun uriOf(source: Footage) = if (source == one) host.document("later.mp4") else state.videos.getValue(source).uri
+            override fun onEnded() { ended = true }
+            override fun onUnplayable(source: Footage) { failures++ }
+            override fun onSoundProblem(problem: String?) = Unit
+            override fun onNotShown(what: String) = Unit
+        })
+        try {
+            player.player.setVideoSurface(Surface(SurfaceTexture(1)))
+            val timeline = Timeline.of(listOf(Segment(one, 0..29), Segment(two, 0..29, transition = Transition(TransitionKind.Crossfade, 400_000))))
+            player.show(timeline, state.main!!.source, emptyList(), Draft(timeline).output(one))
+            waitFor("reported") { failures == 1 }
+            player.pause()
+            player.playFrom(0)
+            waitFor("reported again") { failures == 2 }
+            player.pause()
+            host.document("later.mp4", "h264_bf.mp4")
+            ended = false
+            player.playFrom(0)
+            waitFor("end") { ended || failures > 2 }
+            assertEquals(2, failures)
         } finally {
             player.release()
         }

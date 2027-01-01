@@ -38,7 +38,7 @@ fun QueuedJob.work(draft: Draft, first: Footage): ExportJob {
         main, plan.segments, ExportMode.Copy, export.sound, draft.sound, plan.startUs(draft.exportStartUs), export.look, extras, layers = draft.exportLayers,
     ) else Edit(
         main, segments, ExportMode.Reencode, export.sound, draft.sound, draft.exportStartUs, export.look, extras, export.video ?: VideoSettings(),
-        phoneDecoder, draft.output(whole), draft.exportRate(main), draft.exportLayers,
+        phoneDecoder, draft.exportOutput(whole, main), draft.exportRate(whole), draft.exportLayers,
     )
     return ExportJob.Video(edit, container, name)
 }

@@ -46,7 +46,8 @@ public:
         reader_.seek(readFrom(*source_, frame));
         reader_.skipVideo();
         // Sound for this time should have turned up well before; else the track has ended.
-        last_ = until < INT64_MAX - 5 * SECOND ? until + 5 * SECOND : until;
+        const int64_t more = source_->soundAfter() * SECOND;
+        last_ = until < INT64_MAX - more ? until + more : until;
     }
 
     bool next(AVPacket* pkt) override {
@@ -233,6 +234,7 @@ Extent Source::extent(int track) const {
     PacketReader reader(*this, true, st->index);
     PacketPtr pkt = newPacket();
     auto look = [&](int packets) {
+        const int wanted = packets;
         for (int index; packets > 0 && reader.next(pkt.get(), index); av_packet_unref(pkt.get())) {
             const int64_t time = index < 0 && pkt->stream_index == st->index ? packetTime(st, pkt.get()) : AV_NOPTS_VALUE;
             if (time == AV_NOPTS_VALUE) continue;
@@ -241,11 +243,16 @@ Extent Source::extent(int track) const {
             packets--;
         }
         av_packet_unref(pkt.get());
+        return packets < wanted;
     };
-    look(1);
-    reader.seek(readFrom(*this, frames_.back()));
-    reader.skipVideo();
-    look(INT_MAX);
+    // The sound may end long before the picture, so this looks further and further before the end.
+    bool found = !look(1);
+    for (int seconds = 3; !found; seconds *= 2) {
+        const int from = readFrom(*this, frames_.back(), seconds);
+        reader.seek(from);
+        reader.skipVideo();
+        found = look(INT_MAX) || from == 0;
+    }
     if (e.start > e.end) e = {0, 0};
     return extents_[track] = e;
 }

@@ -21,6 +21,15 @@ bool isFullRange(const AVFrame* f);
 SwsPtr openScaler(const AVFrame* src, int dstW, int dstH, AVPixelFormat dstFormat, int flags,
                   AVColorSpace dstMatrix = AVCOL_SPC_RGB, bool dstFullRange = true);
 
+/** What a scaler was made for. Within one file, all of it can change. */
+struct Looks {
+    int width = 0, height = 0, format = -1;
+    AVColorSpace matrix = AVCOL_SPC_UNSPECIFIED;
+    bool fullRange = false;
+    static Looks of(const AVFrame* f) { return {f->width, f->height, f->format, matrixOf(f), isFullRange(f)}; }
+    bool operator==(const Looks&) const = default;
+};
+
 /** Copies packed pixels, turning them clockwise by 0, 90, 180 or 270 degrees. */
 void rotatePixels(const uint8_t* src, int srcStride, int srcW, int srcH, uint8_t* dst,
                   int dstStride, int bytesPerPixel, int degrees);

@@ -142,7 +142,7 @@ private val components = listOf(
 
 /** Licenses of everything in the app, and where its source code is. */
 @Composable
-fun AboutScreen(onClose: () -> Unit) {
+fun AboutScreen(model: EditorViewModel, onClose: () -> Unit) {
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler { if (shown != null) shown = null else onClose() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -152,6 +152,7 @@ fun AboutScreen(onClose: () -> Unit) {
             when (file) {
                 null -> Components { shown = it }
                 LOG -> LogText()
+                EFFECT_FILES -> StoredFilesPage(model)
                 else -> LicenseText(file)
             }
         }
@@ -173,6 +174,7 @@ private fun Components(onShow: (String) -> Unit) {
                 },
                 Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium,
             )
+            TextButton({ onShow(EFFECT_FILES) }) { Text("Stored effect files") }
             TextButton({ onShow(LOG) }) { Text("Show diagnostic log") }
         }
         items(components) { c ->
@@ -203,8 +205,9 @@ private fun AnnotatedString.Builder.link(address: String) {
     withLink(LinkAnnotation.Url(address, TextLinkStyles(style))) { append(address) }
 }
 
-/** Stands for the log where the name of a license could be. */
+/** Stand for the log and the files of effects where the name of a license could be. */
 private const val LOG = "log"
+private const val EFFECT_FILES = "effects"
 
 /** Shows exactly what would be shared, so the user can decide. */
 @Composable

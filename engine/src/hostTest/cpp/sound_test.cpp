@@ -911,6 +911,85 @@ std::string lateSound() {
     return note;
 }
 
+/** Sound that lies far before or after its picture in the file is heard as it is beside it. FFmpeg looks only 5 seconds into a TS file for its tracks. */
+std::string farSound() {
+    const auto original = load(CLIPS + "golden/claps.mp4");
+    const auto heard = [](const SourcePtr& s) {
+        SoundTrack t;
+        t.codec = SoundCodec::Aac;
+        SoundStream sound(t, Layout::of({{s, 300, 349}}, NANO));
+        std::vector<float> left(48000), right(left.size());
+        for (int at = 0; at < int(left.size()); at += 4800) {
+            float* planes[] = {left.data() + at, right.data() + at};
+            sound.read(planes, 0, 4800);
+        }
+        return left;
+    };
+    const auto wanted = heard(original);
+    std::string note;
+    for (const std::string type : {"matroska", "mpegts"})
+        for (const int later : {type == "mpegts" ? -4 : -8, type == "mpegts" ? 4 : 8}) {
+            const std::string path = TEMP + "/far_sound";
+            {
+                Format in = original->open();
+                std::vector<std::pair<double, PacketPtr>> packets;
+                for (PacketPtr p = newPacket(); av_read_frame(in.ctx.get(), p.get()) >= 0; p = newPacket()) {
+                    const double at = p->dts * av_q2d(in.ctx->streams[p->stream_index]->time_base) + (p->stream_index == in.video ? 0 : later);
+                    packets.emplace_back(at, std::move(p));
+                }
+                std::stable_sort(packets.begin(), packets.end(), [](auto& a, auto& b) { return a.first < b.first; });
+                AVFormatContext* out = nullptr;
+                check(avformat_alloc_output_context2(&out, nullptr, type.c_str(), path.c_str()), "output");
+                for (unsigned i = 0; i < in.ctx->nb_streams; i++) {
+                    AVStream* st = avformat_new_stream(out, nullptr);
+                    check(avcodec_parameters_copy(st->codecpar, in.ctx->streams[i]->codecpar), "output");
+                    st->codecpar->codec_tag = 0, st->time_base = in.ctx->streams[i]->time_base;
+                }
+                check(avio_open(&out->pb, path.c_str(), AVIO_FLAG_WRITE), "output");
+                check(avformat_write_header(out, nullptr), "output");
+                for (auto& [at, p] : packets) {
+                    av_packet_rescale_ts(p.get(), in.ctx->streams[p->stream_index]->time_base, out->streams[p->stream_index]->time_base);
+                    check(av_write_frame(out, p.get()), "output");
+                }
+                check(av_write_trailer(out), "output");
+                avio_closep(&out->pb);
+                avformat_free_context(out);
+            }
+            const auto got = heard(load(path));
+            remove(path.c_str());
+            float loud = 0;
+            for (float v : got) loud = std::max(loud, std::abs(v));
+            float most = 0;
+            for (float v : wanted) most = std::max(most, std::abs(v));
+            const std::string what = type + (later > 0 ? ", sound later" : ", sound earlier");
+            require(most > 0.3f && loud > most * 0.9f, what + ": the sound is lost, the loudest is " + std::to_string(loud) + " instead of " + std::to_string(most));
+            note += what + " ok; ";
+        }
+    return note;
+}
+
+/** The end of a sound that is much shorter than the picture is found. */
+std::string shortSound() {
+    std::string note;
+    for (const std::string name : {"sounds/short.mp4", "sounds/short.mkv"}) {
+        const auto s = load(CLIPS + name);
+        const Extent e = s->extent(0);
+        note += ms(double(e.end - 10 * SECOND) / 1e9) + " ";
+        require(std::abs(e.end - 10 * SECOND) < SECOND / 10, name + ": the sound ends at " + std::to_string(double(e.end) / 1e9) + " s");
+        Loudness loudness(s, 0, 2, 0, {});
+        std::vector<float> loud(20);
+        loudness.read(5 * SECOND / Loudness::STRETCH, loud.data(), 20);
+        require(*std::max_element(loud.begin(), loud.end()) > 0.3f, name + ": silence in the middle of the sound");
+    }
+    // This type knows no times, so a gap would be a reason not to copy.
+    SoundTrack t;
+    const auto s = load(CLIPS + "sounds/short.mkv");
+    const auto why = [&](int last) { return copyProblem(t, Layout::of({{s, 50, last}}, NANO), Container::Mp3, true); };
+    require(why(200).empty(), "a part with sound throughout: " + why(200));
+    require(!why(500).empty(), "the gap at the end is not noticed");
+    return note;
+}
+
 /** Parts of a video at another speed: each beep and each frame is where the speed puts it, and the beeps are as high as they should be. */
 std::string speeds(bool keeps) {
     const auto s = load(CLIPS + "h264_nobf.mp4");
@@ -1613,7 +1692,7 @@ const std::map<std::string, std::string (*)()> TESTS = {
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},
     {"gains", gains}, {"rates", rates}, {"channels", channels}, {"added", added}, {"long_video", longVideo}, {"codecs", codecs},
     {"copied_files", copiedFiles}, {"converted_files", convertedFiles}, {"preview", preview},
-    {"failing_storage", failingStorage}, {"empty_track", emptyTrack}, {"late_sound", lateSound}};
+    {"failing_storage", failingStorage}, {"empty_track", emptyTrack}, {"late_sound", lateSound}, {"short_sound", shortSound}, {"far_sound", farSound}};
 
 }  // namespace
 

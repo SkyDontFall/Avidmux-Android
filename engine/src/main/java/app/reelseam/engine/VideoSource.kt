@@ -76,12 +76,20 @@ class VideoSource private constructor(@Volatile private var pointer: Long) : Foo
     companion object {
         /** Reads the whole file once to index it. The descriptor may be closed afterwards. */
         fun open(file: ParcelFileDescriptor, progress: Progress? = null): VideoSource =
-            VideoSource(Native.openSource(file.fd, progress))
+            made(Native.openSource(file.fd, progress), ::VideoSource)
 
         /** Reads only the first picture. The others are opened while they are needed, one at a time. */
         fun open(images: ImageFiles): VideoSource =
-            VideoSource(Native.openImages(images.names.toTypedArray(), images.sizes.toLongArray(), images.rate.pictures, images.rate.seconds, images.opener))
+            made(Native.openImages(images.names.toTypedArray(), images.sizes.toLongArray(), images.rate.pictures, images.rate.seconds, images.opener), ::VideoSource)
     }
+}
+
+/** Nobody else could close the file if its description cannot be read. */
+private inline fun <T> made(pointer: Long, make: (Long) -> T): T = try {
+    make(pointer)
+} catch (e: Throwable) {
+    Native.closeFile(pointer)
+    throw e
 }
 
 internal fun <T> JSONArray.map(read: JSONObject.() -> T): List<T> = List(length()) { getJSONObject(it).read() }
@@ -128,7 +136,7 @@ class SoundSource private constructor(@Volatile private var pointer: Long) : Add
     companion object {
         /** Reads the whole file once to note where its sound is. The descriptor may be closed afterwards. */
         fun open(file: ParcelFileDescriptor, progress: Progress? = null): SoundSource =
-            SoundSource(Native.openSound(file.fd, progress))
+            made(Native.openSound(file.fd, progress), ::SoundSource)
     }
 }
 

@@ -80,7 +80,7 @@ fun infoParts(info: VideoInfo, index: FrameIndex, details: VideoDetails?, file: 
         "Shape of the pixels" to String.format(Locale.ROOT, "%.3f to 1", info.pixelAspect).takeIf { abs(info.pixelAspect - 1) > 0.004 },
         "Frame rate" to index.rateText,
         "Frames" to "${index.count}",
-        "Keyframes" to "${index.keyframeCount}, every ${formatTime(index.durationUs / index.keyframeCount)} on average",
+        "Keyframes" to if (index.keyframeCount == 0) "none" else "${index.keyframeCount}, every ${formatTime(index.durationUs / index.keyframeCount)} on average",
         "Bit rate" to bitrate(info.videoBitrate),
         "Pixels" to listOfNotNull("${info.bitDepth} bits per channel", details?.pixels?.let(::sampling), "interlaced".takeIf { details?.interlaced == true }).joinToString(),
         "Colors" to details?.run { listOf(primaries, transfer, matrix).distinct().filter { it.isNotEmpty() }.joinToString(transform = ::colorLabel) },

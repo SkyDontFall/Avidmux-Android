@@ -255,11 +255,11 @@ private fun TrackSettings(
             if (level is Level.Normalized) change { it.copy(level = Level.None) } else onNormalize()
         }, { Text("Normalize") })
         if (level is Level.Normalized) {
-            val stale = track.needsMeasuring(draft.exportSegments)
+            val stale = track.needsMeasuring(draft.exportSegments, draft.exportStartUs)
             if (stale) TextButton(onNormalize) { Text("Measure again") }
         }
     }
-    if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.exportSegments)))
+    if (level is Level.Normalized) Small(normalText(level, track.needsMeasuring(draft.exportSegments, draft.exportStartUs)))
 
     val shape = track.shape
     fun shaped(edit: (SoundShape) -> SoundShape) = change { it.copy(shape = edit(it.shape)) }

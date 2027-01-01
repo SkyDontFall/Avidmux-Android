@@ -14,6 +14,7 @@ public:
     Images(std::vector<std::string> names, std::vector<int64_t> sizes, AVRational rate, std::function<int(int)> open);
 
     int count() const { return static_cast<int>(sizes_.size()); }
+    /** In messages, names need “ and ” around them, as the app keeps what is between those out of its log. */
     const std::string& name(int i) const { return names_[i]; }
     AVCodecID codec() const { return codec_; }
     /** Where the data of a picture starts in the file that these seem to be. */

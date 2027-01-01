@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.reelseam.engine.Project
+import app.reelseam.engine.EngineException
 import app.reelseam.engine.Container
 import app.reelseam.engine.ExportChoices
 import app.reelseam.engine.Sound
@@ -112,6 +114,56 @@ class ProjectsTest : ScreenTest() {
         model.saveProject()
         repeat(20) { screen.waitForIdle(); Thread.sleep(10) }
         assertEquals(written, file.readText())
+    }
+
+    @Test
+    fun aSubtitleFileThatIsReadSlowlyDoesNotGetIntoTheNextEdit() {
+        makeEdit()
+        File(host.documents, "late.srt").writeText("1\n00:00:01,000 --> 00:00:02,000\nLate\n")
+        host.whileReading {
+            model.addSubtitles(host.document("late.srt"))
+            model.open(listOf(host.clip("noaudio.mp4")))
+            model.answerReceived(EditorViewModel.Received.Replace)
+            waitFor("other video") { state.main?.name == "noaudio.mp4" && state.opening == null }
+        }
+        repeat(30) { screen.waitForIdle(); Thread.sleep(10) }
+        assertEquals(0, draft.subtitleTracks.size)
+        assertNull(state.message)
+    }
+
+    /** Once what was in the file can be put back, and once it cannot. */
+    @Test
+    fun aFullStorageKeepsTheOldProjectOrSaysThatItIsDamaged() {
+        makeEdit()
+        save("cut.reelseam")
+        val file = File(host.documents, "cut.reelseam")
+        val before = file.readText()
+        model.keepMarked()
+        for (times in 1..2) {
+            host.slow.full = times
+            model.saveProject()
+            waitFor("refused") { state.message != null }
+            assertEquals("${state.message}", times == 2, "the file now is damaged" in state.message!!)
+            assertEquals(if (times == 1) before else "", file.readText())
+            assertTrue(state.hasUnsavedEdits)
+            model.dismissMessage()
+        }
+    }
+
+    /** Some storages give a few bytes at first. */
+    @Test
+    fun aProjectIsKnownByMoreThanItsFirstByte() {
+        val text = "\uFEFF\n {\"format\":\"reelseam-project\"}"
+        val slow = object : java.io.InputStream() {
+            val bytes = text.byteInputStream()
+            override fun read() = bytes.read()
+            override fun read(to: ByteArray, from: Int, length: Int) = bytes.read(to, from, 1)
+        }
+        val starts = mutableListOf<String>()
+        assertEquals(text, slow.readProject { starts += it }.decodeToString())
+        assertEquals(listOf(true), starts.map { Project.startsLikeOne(it) })
+        "{}".byteInputStream().readProject { starts += it }
+        assertEquals("{}", starts[1])
     }
 
     /** Two saves of the same edit, of which the second one has more. */
@@ -298,7 +350,7 @@ class ProjectsTest : ScreenTest() {
             assertEquals("The last edit could not be opened. $why", next.message)
             assertEquals(text, aside.readText())
         }
-        assertTrue(File(app.filesDir, "log.txt").readText().contains("Reading the last edit: JSONException"))
+        assertTrue(File(app.filesDir, "events.txt").readText().contains("Reading the last edit: JSONException"))
     }
 
     @Test
@@ -344,6 +396,14 @@ class ProjectsTest : ScreenTest() {
         assertEquals(emptyList<Recent>(), startAgain().state.value.recents)
     }
 
+    /** It can hold names of pictures. */
+    @Test
+    fun theLogOfOlderVersionsIsDeleted() {
+        val old = File(app.filesDir, "log.txt").apply { writeText("The picture “secret.jpg” is damaged\n") }
+        assertFalse("secret" in DiagnosticLog(app).text())
+        assertFalse(old.exists())
+    }
+
     @Test
     fun theLogTellsWhatHappenedButNoNames() {
         makeEdit()
@@ -358,6 +418,11 @@ class ProjectsTest : ScreenTest() {
         assertTrue(text, text.contains("Android 16"))
         for (secret in listOf("a.mp4", "b.mp4", "gone", "cut", "content:", "documents", "storage", "secret", "reelseam\""))
             assertFalse("$secret in\n$text", secret in text)
+        // The engine names pictures of a series in its messages. A name can hold anything.
+        app.log.error("Test", EngineException("Move “secret ”\nsecret“.jpg” or “secret.png” away."))
+        app.log.error("Test", EngineException("Only “secret"))
+        val named = app.log.text()
+        assertTrue(named, "Test: Move “…” away.\n" in named && "Test: Only “…”\n" in named && "secret" !in named)
         app.log.clear()
         assertTrue(app.log.text().endsWith("Events:\nnone\n"))
     }

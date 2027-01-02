@@ -21,6 +21,7 @@ in `app/src/main/assets/licenses`, under the information button.
 | FriBidi, linked into the engine | 1.0.18 | LGPL-2.1-or-later | https://github.com/fribidi/fribidi |
 | HarfBuzz, linked into the engine | 15.2.0 | MIT ("Old MIT"; `src/ms-use` MIT) | https://github.com/harfbuzz/harfbuzz |
 | vid.stab, linked into the engine | 1.1.2 | GPL-2.0-or-later | https://github.com/georgmartius/vid.stab |
+| The model of RNNoise, in the form that FFmpeg reads, in `engine/src/main/assets/noise` | 0.1 | BSD-3-Clause | https://github.com/xiph/rnnoise, as `std.rnnn` in https://github.com/richardpl/arnndn-models |
 | Noto Sans Regular, unhinted, in `engine/src/main/assets/fonts` | 2.015 | OFL-1.1 | https://github.com/notofonts/latin-greek-cyrillic |
 | Inter Regular and Medium, with fewer letters and features, in `app/src/main/res/font` | 4.1 | OFL-1.1 | https://github.com/rsms/inter |
 | AndroidX, including Jetpack Compose and Media3 | see `gradle/libs.versions.toml` | Apache-2.0 | https://developer.android.com/jetpack/androidx |

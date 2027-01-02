@@ -117,6 +117,10 @@ private val components = listOf(
         "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz", "HarfBuzz-license",
     ),
     Component(
+        "RNNoise's model", "What the noise remover has learned, from RNNoise 0.1 in the form that FFmpeg reads. Copyright © 2017 Mozilla and others. BSD 3-clause license.",
+        "https://github.com/xiph/rnnoise", "RNNoise-license",
+    ),
+    Component(
         "Noto Sans", "The font of text in the picture. Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1.",
         "https://github.com/notofonts/latin-greek-cyrillic", "NotoSans-OFL",
     ),

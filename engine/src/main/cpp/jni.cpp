@@ -257,7 +257,7 @@ std::vector<Segment> segmentsFrom(JNIEnv* env, jlongArray sources, jlongArray ra
 }
 
 /** What Flat in Kotlin holds for each track. After those of all tracks, longs has the numbers of the segment for each one that is the sound of a layer. */
-constexpr int LONGS = 4, INTS = 23;
+constexpr int LONGS = 4, INTS = 24;
 
 std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints, jdoubleArray gains, jobjectArray languages) {
     const jsize n = env->GetArrayLength(languages);
@@ -319,6 +319,7 @@ std::vector<SoundTrack> tracksFrom(JNIEnv* env, jlongArray longs, jintArray ints
         t.shape = {b[15], b[16], b[17], b[18]};
         t.pitch = b[19];
         t.tempo = b[20];
+        t.noise = b[23];
         if (t.tempo != 100 && !t.file) throw Error("Only an added file can have another tempo.");
         auto text = static_cast<jstring>(env->GetObjectArrayElement(languages, k));
         t.language = textOf(env, text);
@@ -609,6 +610,9 @@ JNI(void, useFont)(JNIEnv* env, jobject, jbyteArray data) {
         env->GetByteArrayRegion(data, 0, jsize(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
         useFont(std::move(bytes));
     });
+}
+JNI(void, useNoiseModel)(JNIEnv* env, jobject, jstring path) {
+    guard(env, [&] { useNoiseModel(textOf(env, path)); });
 }
 JNI(void, renderFrame)(JNIEnv* env, jobject, jlong decoder, jint frame, BESIDE, jobject bitmap) {
     guard(env, [&] {

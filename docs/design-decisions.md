@@ -1380,3 +1380,31 @@ and makes the add-on about 130 MB larger. In English it was not better (decision
 - **Decision of the user:** 1 January 2027. A project file that is saved elsewhere names these copies, and the app cannot know all such files, so it deletes nothing by itself.
 - The page "Stored effect files" (`StoredFiles.kt`) shows what is known to use each copy: earlier versions, presets and the recent projects. What the open edit, the last edit or an unfinished export needs cannot be selected.
 - A copy is named by its contents, so adding the same file again repairs every project that uses it.
+
+## 10. Decisions of Phase 9
+
+### 97. Noise removal is part of the app: RNNoise, through FFmpeg's `arnndn`
+
+- **Decision:** no add-on. FFmpeg 9.1, which the app already has, contains RNNoise as the filter `arnndn`, with a mix of cleaned and original sound. It needed one word in `engine/ffmpeg/build.sh` and a model of 0.3 MB (0.11 MB compressed).
+- **Measured** on the desktop, over 158 recordings of one speaker in the test set of VoiceBank-DEMAND (noisy and clean pairs, 48 kHz). Higher is better in the first three columns. One thread, with starting the program.
+
+| Filter | PESQ | STOI | SI-SDR | Time for 1 s of mono |
+|---|---|---|---|---|
+| none | 2.17 | 0.919 | 8.5 dB | |
+| **`arnndn`, RNNoise's own model (`std`)** | **2.39** | 0.915 | **12.0 dB** | 6 ms |
+| `arnndn`, five other models (`bd`, `cb`, `lq`, `mp`, `sh`) | 2.35 to 2.38 | 0.911 to 0.917 | 10.7 to 11.6 dB | 4 to 5 ms |
+| `afftdn` (no model) | 2.23 | 0.918 | 8.5 dB | 2 ms |
+| `anlmdn` (no model) | 2.20 | 0.919 | 8.5 dB | 18 ms |
+
+- STOI says how well speech is understood. It does not get better: this makes noisy speech more pleasant, not clearer.
+- **License:** the model file holds exactly the 87,502 numbers of `rnn_data.c` in RNNoise 0.1 (compared), which is under the BSD 3-clause license.
+- **Size:** `libavfilter.so` grows from 389,208 to 415,144 bytes, and the model takes 127,366 bytes in the APK: about 0.15 MB together.
+- **Not measured:** RNNoise 0.2 (1.4 MB of weights, BSD) and DeepFilterNet3 (MIT or Apache 2.0; its command line program has 27 MB, so it would be an add-on). Both are newer and may well sound better. `NoiseRemover` in `noise.cpp` is the only place that knows the filter, so another one can take its place.
+
+### 98. It is a setting of the track, not a cleaned copy
+
+- **Decision:** `SoundShape.noise`, from 0 (off) to 100 %, next to pitch and the bands. It works while playing and exporting, before all other settings of the track. So undo, presets, templates, projects and collected projects have it without code of their own, and there is no file that can be missing.
+- The filter gives its sound back 10 ms late. `NoiseRemover` reads that much ahead, so nothing moves. Each channel is cleaned for itself.
+- It learns the noise from what came before. After a seek it begins one to two seconds earlier; samples then differ by up to 0.004 of full scale from playing up to there. Exports always begin at the start.
+- **Projects** are of version 7 only if they use it, so that an older app says it is too old, and does not leave the noise in without a word.
+- **Known limits:** it takes most music for noise. The waveform shows the sound before it.

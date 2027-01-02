@@ -143,14 +143,16 @@ data class Encoding(val codec: SoundCodec, val kbps: Int? = null, val bits: Int?
 enum class Compression(val label: String) { Off("Off"), Light("Light"), Medium("Medium"), Strong("Strong") }
 
 /**
- * Pitch in semitones, bands in dB, and compression, in this order. They come before the level, so normalizing measures after them.
+ * How much of its noise is taken out in percent, pitch in semitones, bands in dB, and compression, in this order. They come before the level,
+ * so normalizing measures after them.
  * Another pitch keeps the length.
  */
 data class SoundShape(
     val compression: Compression = Compression.Off, val bassDb: Int = 0, val middleDb: Int = 0, val trebleDb: Int = 0, val pitch: Int = 0,
+    val noise: Int = 0,
 ) {
     init {
-        require(listOf(bassDb, middleDb, trebleDb).all { it in BAND } && pitch in PITCH) { "bad shape $this" }
+        require(listOf(bassDb, middleDb, trebleDb).all { it in BAND } && pitch in PITCH && noise in NOISE) { "bad shape $this" }
     }
 
     val isNone get() = this == NONE
@@ -158,13 +160,14 @@ data class SoundShape(
     /** What is changed, for the user. */
     val names: List<String>
         get() = listOfNotNull(
-            "pitch".takeIf { pitch != 0 }, "compression".takeIf { compression != Compression.Off }, "bass".takeIf { bassDb != 0 },
+            "noise removal".takeIf { noise != 0 }, "pitch".takeIf { pitch != 0 }, "compression".takeIf { compression != Compression.Off }, "bass".takeIf { bassDb != 0 },
             "middle".takeIf { middleDb != 0 }, "treble".takeIf { trebleDb != 0 },
         )
 
     companion object {
         val BAND = -12..12
         val PITCH = -12..12
+        val NOISE = 0..100
         val NONE = SoundShape()
     }
 }

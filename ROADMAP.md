@@ -590,7 +590,11 @@ Design one reusable, versioned cross-app contract in Phase 8 that also powers al
 
 ---
 
-## Phase 9: modular on-device AI add-ons (not started)
+## Phase 9: modular on-device AI add-ons (noise removal built, phone tests open)
+
+**Noise removal needs no add-on:** a model of 0.3 MB does it in the main app, without a sidecar file (2 January 2027, decisions 97 and 98 in
+[docs/design-decisions.md](docs/design-decisions.md)). What a phone still has to show is in [docs/phase-9-checks.md](docs/phase-9-checks.md).
+The other two are not started, and the user chooses their order.
 
 Each capability below ships as its own standalone APK built on the **ReelSeam Add-On Protocol v1** from Phase 8, inheriting all signature-security, offline, versioning, progress/cancel, crash-isolation, and on-device memory/speed smoke-test requirements. Add-ons ship independently in the order chosen by the user.
 

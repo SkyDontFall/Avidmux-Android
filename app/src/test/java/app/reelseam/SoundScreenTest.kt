@@ -417,6 +417,28 @@ class SoundScreenTest : ScreenTest() {
     }
 
     @Test
+    fun noiseRemoval() {
+        open("sounds/loud.mp4")
+        openAudio()
+        tap("Settings")
+        tap("Normalize")
+        waitFor("measured") { state.measuring == null && (state.soundTracks.single().level as? Level.Normalized)?.measured != null }
+        screen.onNodeWithContentDescription("Remove noise").performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(80f) }
+        screen.waitForIdle()
+        assertEquals(SoundShape(noise = 80), state.soundTracks.single().shape)
+        assertNull("measured again", (state.soundTracks.single().level as Level.Normalized).measured)
+        shows("Its settings change the sound itself, so it cannot be copied.")
+        picture("audio_noise")
+        tap("Measure again")
+        waitFor("measured again") { state.measuring == null && (state.soundTracks.single().level as Level.Normalized).measured != null }
+        model.export(Edit(state.main!!.source, draft.markedSegments, ExportMode.Copy, tracks = draft.sound), Container.Mp4)
+        assertNull(finished().note)
+        model.undo()
+        model.undo()
+        assertEquals("one step for the noise", SoundShape.NONE, state.soundTracks.single().shape)
+    }
+
+    @Test
     fun clippingIsReportedAfterTheExport() {
         open("sounds/loud.mp4")
         model.changeSound { all -> all.changed(0) { it.copy(level = Level.Gain(12.0)) } }

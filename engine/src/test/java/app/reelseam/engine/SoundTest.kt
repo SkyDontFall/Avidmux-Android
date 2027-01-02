@@ -133,6 +133,7 @@ class SoundTest {
         assertTrue(t.copy(rate = 48000).isProcessed)
         assertTrue(t.copy(channels = Channels.Mix(2)).isProcessed)
         assertTrue(t.copy(shape = SoundShape(pitch = 1)).isProcessed)
+        assertTrue(t.copy(shape = SoundShape(noise = 1)).isProcessed)
         assertTrue(t.copy(fadeOutMs = 1).isProcessed)
         assertTrue(t.copy(curve = listOf(CurvePoint(0, 0.0))).isProcessed)
         assertTrue(SoundTrack(SoundFrom.Added(FakeSound("x")), tempo = 99).isProcessed)

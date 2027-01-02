@@ -340,10 +340,29 @@ void SoundStream::readPiece(Voice& v, size_t piece, float** planes, int offset, 
             }
 }
 
+void SoundStream::seekClean(int64_t sample) {
+    if (!track_.noise) return seekPieces(sample);
+    if (sample == cleanAt_) return;
+    // It learns what the noise is from what came before, so it starts at a whole second, at least one second earlier.
+    cleanAt_ = std::max<int64_t>(0, sample / format_.rate - 1) * format_.rate;
+    seekPieces(cleanAt_);
+    cleaner_ = std::make_unique<NoiseRemover>(track_.noise, format_.rate, format_.layout);
+    std::vector<std::vector<float>> unused(format_.layout.nb_channels, std::vector<float>(size_t(sample - cleanAt_)));
+    std::vector<float*> to;
+    for (auto& u : unused) to.push_back(u.data());
+    readClean(to.data(), 0, int(sample - cleanAt_));
+}
+
+void SoundStream::readClean(float** planes, int offset, int count) {
+    if (!track_.noise) return readPieces(planes, offset, count);
+    cleaner_->read(planes, offset, count, [this](float** to, int o, int n) { readPieces(to, o, n); });
+    cleanAt_ += count;
+}
+
 void SoundStream::pitched(float** planes, int offset, int count, int64_t at) {
     if (!track_.pitch) {
-        seekPieces(at);
-        readPieces(planes, offset, count);
+        seekClean(at);
+        readClean(planes, offset, count);
         return;
     }
     if (at != pitchAt_) {
@@ -352,7 +371,7 @@ void SoundStream::pitched(float** planes, int offset, int count, int64_t at) {
         // seek the sound is the same as when playing up to there, but not each sample.
         const double ratio = std::pow(2.0, track_.pitch / 12.0);
         const int64_t begin = std::max<int64_t>(0, at - format_.rate / 4);
-        seekPieces(begin);
+        seekClean(begin);
         pitchGlide_ = std::make_unique<Glide>(format_.layout.nb_channels, [ratio](int64_t k) { return double(k) * ratio; });
         pitchTempo_ = std::make_unique<Tempo>(format_.layout.nb_channels, format_.rate, [ratio](int64_t k) { return std::llround(double(k) / ratio); });
         pitchAt_ = begin;
@@ -364,7 +383,7 @@ void SoundStream::pitched(float** planes, int offset, int count, int64_t at) {
         }
     }
     pitchTempo_->read(planes, offset, count, [this](float** to, int o, int n) {
-        pitchGlide_->read(to, o, n, [this](float** from, int p, int m) { readPieces(from, p, m); });
+        pitchGlide_->read(to, o, n, [this](float** from, int p, int m) { readClean(from, p, m); });
     });
     pitchAt_ = at + count;
 }

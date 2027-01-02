@@ -16,7 +16,7 @@ class PresetTest {
         val edited = draft(small)
             .withEffects(0..<100) { it.effects.copy(turn = 90, grade = Grade(brightness = 10), sharpen = 30, fadeIn = Fade(0, 400_000)) }
             .copy(canvas = PictureSize(720, 1280))
-            .withSound(small) { tracks -> tracks.map { it.copy(level = Level.Gain(-6.0), shiftMs = 200, shape = SoundShape(bassDb = 3)) } }
+            .withSound(small) { tracks -> tracks.map { it.copy(level = Level.Gain(-6.0), shiftMs = 200, shape = SoundShape(bassDb = 3, noise = 40)) } }
         val export = ExportChoices(Container.Mkv, name = "holiday", video = VideoSettings(quality = Quality.High))
         return Preset.of("Upright", "{name}_up", edited, small, export, reencodes = false)
     }

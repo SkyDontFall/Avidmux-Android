@@ -263,9 +263,11 @@ private fun TrackSettings(
 
     val shape = track.shape
     fun shaped(edit: (SoundShape) -> SoundShape) = change { it.copy(shape = edit(it.shape)) }
+    NumberSlider("Remove noise", shape.noise, SoundShape.NOISE, "%") { v -> shaped { it.copy(noise = v) } }
+    Small("For speech: takes out hiss, hum and traffic. 0 is off; less than 100 leaves some of the original in. It also takes out most music.")
     Text("Compression", style = MaterialTheme.typography.bodyMedium)
     Chips(Compression.entries, shape.compression, Compression::label) { c -> shaped { it.copy(compression = c) } }
-    Small("Brings loud and quiet parts closer together, for speech or a noisy place. It comes before the volume and normalizing. The waveform shows the sound without it and the bands.")
+    Small("Brings loud and quiet parts closer together, for speech or a noisy place. It comes before the volume and normalizing. The waveform shows the sound without noise removal, compression and the bands.")
     @Composable
     fun band(name: String, at: String, db: Int, set: (SoundShape, Int) -> SoundShape) = NumberSlider(name, db, SoundShape.BAND, "dB", at) { v -> shaped { set(it, v) } }
     band("Bass", "100 Hz", shape.bassDb) { it, v -> it.copy(bassDb = v) }

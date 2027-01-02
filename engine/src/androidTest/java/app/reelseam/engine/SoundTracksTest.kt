@@ -338,31 +338,55 @@ class SoundTracksTest {
         }
     }
 
-    /** Steady noise goes, the length stays, and ten minutes of stereo take at most 0.1 s more for each second. Without it, sound is still copied. */
+    /** The signal of `noises` in sound_test.cpp: a buzz with the strong parts of a vowel, in syllables, with a steady hiss. Before second 1 and after second 6, only the hiss. */
+    private fun noisyVoice(): File {
+        val random = java.util.Random(5)
+        val samples = ByteBuffer.allocate(44 + 9 * 48000 * 2).order(ByteOrder.LITTLE_ENDIAN)
+        samples.put("RIFF".toByteArray()).putInt(samples.capacity() - 8).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+        samples.putInt(48000).putInt(96000).putShort(2).putShort(16).put("data".toByteArray()).putInt(samples.capacity() - 44)
+        for (i in 0 until 9 * 48000) {
+            val t = i / 48e3
+            val phase = 2 * PI * (130 * t + 1.5 * sin(2 * PI * 1.3 * t))
+            fun near(k: Int, hz: Int, width: Double) = ((130 * k - hz) / width).let { kotlin.math.exp(-it * it) }
+            val voice = if (t < 1 || t > 6) 0.0 else (1 until 30).sumOf { k -> sin(k * phase) * (near(k, 600, 250.0) + 0.5 * near(k, 1500, 300.0) + 0.05 / k) }
+            samples.putShort(((0.12 * voice * maxOf(0.0, sin(2 * PI * 3 * t)) + 0.02 * random.nextGaussian()) * 32767).toInt().coerceIn(-32768, 32767).toShort())
+        }
+        return File.createTempFile("noisy", ".wav", cache).apply { writeBytes(samples.array()) }
+    }
+
+    /** Steady noise goes, the voice and the length stay, and ten minutes of stereo take at most 0.1 s more for each second. Without it, sound is still copied. */
     @Test
     fun noiseRemoval() {
         NoiseModel.from(InstrumentationRegistry.getInstrumentation().targetContext)
-        Clips.openSound("sounds/vbr.mp3").use { noisy ->
-            fun edit(source: VideoSource, noise: Int, encoding: Encoding? = pcm) =
-                only(source, SoundTrack(SoundFrom.Added(noisy), encoding = encoding, shape = SoundShape(noise = noise)))
-            Clips.open("h264_bf.mp4").use { source ->
-                val (before, after) = listOf(0, 100).map { wavOf(edit(source, it)) }
+        fun edit(source: VideoSource, sound: SoundSource, noise: Int, encoding: Encoding? = pcm) =
+            only(source, SoundTrack(SoundFrom.Added(sound), encoding = encoding, shape = SoundShape(noise = noise)))
+        Clips.open("sounds/long.mp4").use { source ->
+            val file = noisyVoice()
+            Clips.openSound(file).use { voice ->
+                val (before, after) = listOf(0, 100).map { noise ->
+                    wavOf(Edit(source, listOf(Segment(source, 0..224)), ExportMode.Copy, tracks = edit(source, voice, noise).tracks))
+                }
                 assertEquals(before.channels.map { it.size }, after.channels.map { it.size })
-                // Between the beeps, when it has heard the noise for a second.
-                fun hiss(w: Wav) = w.channels[0].let { c -> sqrt((w.rate * 5 / 4..<w.rate * 7 / 4).sumOf { c[it].toDouble() * c[it] } / (w.rate / 2)) }
-                val less = 20 * log10(hiss(before) / (hiss(after) + 1e-9))
-                println("noise: %.1f dB less".format(less))
-                assertTrue("only $less dB less noise", less > 15)
-                assertEquals(listOf(true), edit(source, 0, null).isCopied(Container.Mp4))
-                assertEquals(listOf(false), edit(source, 1, null).isCopied(Container.Mp4))
+                fun changed(from: Double, to: Double): Double {
+                    fun power(w: Wav) = (w.rate * from).toInt().until((w.rate * to).toInt()).sumOf { w.channels[0][it].toDouble().let { v -> v * v } }
+                    return 10 * log10((power(after) + 1e-12) / power(before))
+                }
+                val noise = changed(7.0, 8.5)
+                val kept = changed(2.0, 6.0)
+                println("noise removal: noise %.1f dB, voice %.1f dB".format(noise, kept))
+                assertTrue("the noise changed by only $noise dB", noise < -15)
+                assertEquals("the voice", 0.0, kept, 3.0)
             }
-            Clips.open("sounds/long.mp4").use { source ->
-                val seconds = edit(source, 0).durationUs / 1e6
+            file.delete()
+            Clips.openSound("sounds/vbr.mp3").use { stereo ->
+                assertEquals(listOf(true), edit(source, stereo, 0, null).isCopied(Container.Mp4))
+                assertEquals(listOf(false), edit(source, stereo, 1, null).isCopied(Container.Mp4))
+                val seconds = edit(source, stereo, 0).durationUs / 1e6
                 val (without, with) = listOf(0, 100).map { noise ->
                     val start = System.nanoTime()
-                    soundFile(edit(source, noise), 0) { (System.nanoTime() - start) / 1e9 }
+                    soundFile(edit(source, stereo, noise), 0) { (System.nanoTime() - start) / 1e9 }
                 }
-                println("%.0f s of stereo: %.1f s without, %.1f s with noise removal".format(seconds, without, with))
+                println("noise removal: %.0f s of stereo took %.1f s without, %.1f s with it".format(seconds, without, with))
                 assertTrue("${with - without} s more for $seconds s", with - without < 0.1 * seconds)
             }
         }

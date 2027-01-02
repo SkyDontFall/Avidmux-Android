@@ -1408,7 +1408,7 @@ and makes the add-on about 130 MB larger. In English it was not better (decision
 | RNNoise 0.2 (1.4 MB of weights, BSD) | 2.56 | 1.95 | 3.98 | 0.927 | 6 ms |
 | DeepFilterNet3 (MIT or Apache 2.0, a program of 27 MB) | **3.18** | **2.60** | **4.54** | **0.941** | 103 ms |
 
-- DeepFilterNet3 is clearly the best, also for clean speech, and the one with the highest STOI. It is about 17 times slower. RNNoise 0.2 is a little better with noise and a little worse without. The user has not chosen to change the model. `NoiseRemover` in `noise.cpp` is the only place that knows the filter, so another one can take its place.
+- DeepFilterNet3 is clearly the best, also for clean speech, and the one with the highest STOI. It is about 17 times slower. RNNoise 0.2 is a little better with noise and a little worse without. The user chose to keep the model in the app, and to put DeepFilterNet3 in the roadmap for later, as an optional add-on. `NoiseRemover` in `noise.cpp` is the only place that knows the filter, so another one can take its place.
 
 ### 98. It is a setting of the track, not a cleaned copy
 

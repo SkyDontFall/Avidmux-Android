@@ -39,6 +39,8 @@ internal object Native {
     external fun pictureSize(path: String): IntArray
     /** The font that all text is drawn with: the bytes of a TrueType or OpenType file. */
     external fun useFont(data: ByteArray)
+    /** The file with the model of the noise remover. */
+    external fun useNoiseModel(path: String)
 
     external fun findBorders(source: Long, first: Int, last: Int, effects: String, progress: Progress?): IntArray?
     /** The time where the object was lost or -1, then the time and middle of the area in each frame from [first] on. */

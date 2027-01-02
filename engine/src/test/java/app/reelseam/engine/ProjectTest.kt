@@ -234,6 +234,17 @@ class ProjectTest {
             assertEquals("$track", 4, version(track))
     }
 
+    /** Version 6 did not know that noise can be taken out. */
+    @Test
+    fun noiseRemovalIsSavedAndNeedsVersion7() {
+        val cleaned = draft.copy(sound = listOf(SoundTrack(SoundFrom.Videos(0), shape = SoundShape(noise = 60))))
+        val text = projectOf(cleaned).toJson()
+        assertEquals(7, JSONObject(text).getInt("version"))
+        assertEquals(cleaned, Project.fromJson(text).toDraft(listOf(a, b)))
+        val wrong = JSONObject(text).apply { getJSONArray("tracks").getJSONObject(0).getJSONObject("shape").put("noise", 101) }.toString()
+        assertEquals("This project file is damaged.", failure(wrong))
+    }
+
     @Test
     fun peaksOfAnotherPartAreNotSaved() {
         val read = Project.fromJson(projectOf(processed.mark(0..3)).toJson()).toDraft(listOf(a, b), listOf(music))
@@ -259,7 +270,7 @@ class ProjectTest {
     @Test
     fun wrongFilesAreRefused() {
         assertTrue(failure("{}").startsWith("This is not"))
-        assertTrue(failure(changed { put("version", 7) }).contains("newer version"))
+        assertTrue(failure(changed { put("version", 8) }).contains("newer version"))
         val damaged = listOf(
             "", "[", project.toJson().dropLast(20), changed { remove("segments") }, changed { put("position", 16) },
             changed { put("position", -1) }, changed { getJSONObject("markers").put("end", 17) },

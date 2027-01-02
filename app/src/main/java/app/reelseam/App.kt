@@ -5,6 +5,7 @@ import android.app.Application
 import app.reelseam.engine.Preset
 import app.reelseam.engine.Template
 import app.reelseam.engine.EffectFile
+import app.reelseam.engine.NoiseModel
 import app.reelseam.engine.TextFont
 import java.io.File
 
@@ -24,5 +25,6 @@ class App : Application() {
         log.watchForCrashes()
         EffectFile.folder = File(filesDir, "effects")
         TextFont.from(this)
+        NoiseModel.from(this)
     }
 }

@@ -58,7 +58,7 @@ Most mobile video editors force a full re-encode just to trim a clip, bloat to h
 ### Audio Studio
 - **Multi-track management:** Keep, remove, reorder, duplicate, or export audio-only tracks.
 - **External audio import:** Bring in MP3, AAC, M4A, FLAC, WAV, OGG, Opus, AC3, MKA, or extract audio directly from another video.
-- **Processing & cleanup:** Time shift, gain, loudness normalization, resampling, channel mix/remap, dynamic range compression (DRC), 3-band EQ, pitch shift, fades, volume curves, and automatic silence removal.
+- **Processing & cleanup:** Time shift, gain, loudness normalization, resampling, channel mix/remap, dynamic range compression (DRC), 3-band EQ, noise removal for speech, pitch shift, fades, volume curves, and automatic silence removal.
 - **Mixed sound:** Several sounds at once without clipping, ducking under speech, beat markers and tempo, lining up two recordings by their sound, and voice recording (the app asks for the microphone only when you press "Record voice").
 
 ### Batch Work & Larger Projects

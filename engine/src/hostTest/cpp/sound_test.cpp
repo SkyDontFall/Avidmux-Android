@@ -1416,6 +1416,70 @@ std::string pitches() {
     return notes + "beeps moved by up to " + ms(worst);
 }
 
+/** Something like a voice, a buzz with the strong parts of a vowel that comes in syllables, with a steady hiss. In the first second and after the last one, only the hiss. */
+double voice(double t) {
+    if (t < 1 || t > 6) return 0;
+    double v = 0;
+    const double phase = 2 * M_PI * (130 * t + 1.5 * sin(2 * M_PI * 1.3 * t));
+    for (int k = 1; k < 30; k++) v += sin(k * phase) * (exp(-pow((130 * k - 600) / 250.0, 2)) + 0.5 * exp(-pow((130 * k - 1500) / 300.0, 2)) + 0.05 / k);
+    return 0.12 * v * std::max(0.0, sin(2 * M_PI * 3 * t));
+}
+
+/** Noise goes and the voice stays, at its time and with the same length, whatever the rate. Less of it leaves the original in. A seek gives what playing gives. */
+std::string noises() {
+    useNoiseModel("../main/assets/noise/rnnoise.rnnn");
+    const auto s = load(CLIPS + "h264_nobf.mp4");
+    const auto layout = Layout::of({whole(s)}, NANO);
+    std::mt19937 random(5);
+    std::normal_distribution<double> hiss(0, 0.02);
+    const auto noisy = wavOf("noisy", 9, [&](double t) { return voice(t) + hiss(random); });
+    const auto rms = [](const Decoded& d, double from, double to) {
+        double sum = 0;
+        const auto a = size_t(from * d.rate), b = std::min(size_t(to * d.rate), d.ch[0].size());
+        for (size_t i = a; i < b; i++) sum += d.ch[0][i] * d.ch[0][i];
+        return sqrt(sum / double(b - a));
+    };
+    std::string notes;
+    for (const int rate : {48000, 44100, 32000}) {
+        SoundTrack t = converted(SoundCodec::Pcm, rate);
+        t.file = noisy;
+        SoundStream plain(t, layout);
+        const Decoded was = readAll(plain);
+        t.noise = 100;
+        SoundStream clean(t, layout), seeking(t, layout);
+        const Decoded is = readAll(clean);
+        require(is.ch[0].size() == was.ch[0].size(), "another length");
+        const double less = 20 * log10(rms(was, 0.6, 1) / rms(is, 0.6, 1)), kept = 20 * log10(rms(is, 1.5, 4.5) / rms(was, 1.5, 4.5));
+        require(less > 15, "the noise is only " + std::to_string(less) + " dB quieter");
+        require(std::abs(kept) < 3, "the voice changed by " + std::to_string(kept) + " dB");
+        // At which distance both fit best, in samples.
+        int best = 0;
+        double most = 0;
+        for (int by = -rate / 50; by <= rate / 50; by++) {
+            double sum = 0;
+            for (int i = rate * 3 / 2; i < rate * 4; i += 3) sum += was.ch[0][size_t(i)] * is.ch[0][size_t(i + by)];
+            if (sum > most) most = sum, best = by;
+        }
+        require(std::abs(best) <= 1, "the voice moved by " + std::to_string(best) + " samples");
+        double off = 0;
+        for (const int at : {1, rate / 3, rate * 5 / 2 + 7, rate * 4 + 123}) {
+            const Decoded late = readAll(seeking, at, 5000);
+            for (size_t i = 0; i < 5000; i++) off = std::max(off, double(std::abs(late.ch[1][i] - is.ch[1][size_t(at) + i])));
+        }
+        require(off < 0.02, "after a seek, samples differ by " + std::to_string(off));
+        // With only one percent of it, what comes out is nearly the original, sample by sample.
+        t.noise = 1;
+        SoundStream little(t, layout);
+        const Decoded nearly = readAll(little);
+        double worst = 0;
+        for (size_t i = 0; i < nearly.ch[0].size(); i++) worst = std::max(worst, double(std::abs(nearly.ch[0][i] - was.ch[0][i])));
+        require(worst < 0.03, "with one percent, a sample is off by " + std::to_string(worst));
+        notes += std::to_string(rate) + ": noise -" + std::to_string(less).substr(0, 4) + " dB, voice " + std::to_string(kept).substr(0, 4) + " dB, moved " + std::to_string(best) +
+                 ", seeks " + std::to_string(off).substr(0, 6) + ", 1 % " + std::to_string(worst).substr(0, 6) + "; ";
+    }
+    return notes;
+}
+
 /** Silent parts of a tone with known gaps: true silence, a short gap and a quiet hum, found where they are, with 0.1 s left at each end. */
 std::string silences() {
     const auto s = load(CLIPS + "h264_nobf.mp4");
@@ -1686,7 +1750,7 @@ std::string layerSounds() {
 
 const std::map<std::string, std::string (*)()> TESTS = {
     {"crossfades", crossfades}, {"layers", layerSounds}, {"mixes", mixes},
-    {"silences", silences}, {"pitches", pitches}, {"tempos", tempos}, {"envelopes", envelopes}, {"pitch_seeks", pitchSeeks},
+    {"silences", silences}, {"noises", noises}, {"pitches", pitches}, {"tempos", tempos}, {"envelopes", envelopes}, {"pitch_seeks", pitchSeeks},
     {"shapes", shapes}, {"shape_seeks", shapeSeeks},
     {"speed", samePitch}, {"tape_speed", asATape}, {"long_speed", longSpeed}, {"motions", motions}, {"backwards", backwards}, {"motion_seeks", motionSeeks},
     {"selection", selection}, {"many_copied", manyCopied}, {"many_reencoded", manyReencoded}, {"shifted_packets", shiftedPackets},

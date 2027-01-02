@@ -2,6 +2,7 @@
 #pragma once
 
 #include "glide.h"
+#include "noise.h"
 #include "sound.h"
 
 extern "C" {
@@ -108,6 +109,9 @@ private:
     /** The pieces one after the other, from at_ on. In a transition, the one becomes the other evenly, so that no sample gets louder than those of both. */
     void seekPieces(int64_t sample);
     void readPieces(float** planes, int offset, int count);
+    /** The same without noise. */
+    void seekClean(int64_t sample);
+    void readClean(float** planes, int offset, int count);
     /** The same with another pitch, from this sample on. */
     void pitched(float** planes, int offset, int count, int64_t at);
     /** The same with the shape. */
@@ -117,8 +121,10 @@ private:
 
     std::unique_ptr<Mixer> mixer_;  // instead of all that follows, for a track that has parts
     const bool clips_;
-    SoundTrack track_;  // only pitch, curve and ramps count here
+    SoundTrack track_;  // only noise, pitch, curve and ramps count here
     int64_t pos_ = 0;   // of the output
+    std::unique_ptr<NoiseRemover> cleaner_;
+    int64_t cleanAt_ = -1;  // the sample it goes on with
     std::unique_ptr<Glide> pitchGlide_;
     std::unique_ptr<Tempo> pitchTempo_;
     int64_t pitchAt_ = -1;  // the sample the pitch goes on with

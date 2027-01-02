@@ -28,6 +28,8 @@ added. It has the same license as Media3, which `NOTICE.md` already lists.
 
 Phase 7 (the export queue, presets, templates, versions and collected projects) added no library. A basic version could leave all of it out; only the queue is then worth keeping, as every video export runs through it.
 
+Phase 9 added FFmpeg's filter `arnndn` and the model of RNNoise (0.3 MB, in `engine/src/main/assets/noise`), for "Remove noise". Without both, only that setting is lost.
+
 Leaving out the four video encoders (x264, x265, SVT-AV1, libvpx) saves about 13 MB. A usual export does not need them, as it uses the
 phone's own encoder.
 

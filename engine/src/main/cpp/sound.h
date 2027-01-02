@@ -115,6 +115,7 @@ struct SoundTrack {
     std::vector<int> map;  // the input for each channel, or -1 for silence; empty mixes as usual
     double gain = 1;
     Shape shape;    // before the gain
+    int noise = 0;  // how much of its noise is taken out, in percent, before all the rest
     int pitch = 0;  // in semitones, before the shape; the length stays
     int tempo = 100;  // of an added file, in percent; its pitch stays
     /** Points of the volume curve: seconds since the start of the export, and dB. Straight in dB between them. After the gain. */

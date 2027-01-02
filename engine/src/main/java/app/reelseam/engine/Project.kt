@@ -94,6 +94,9 @@ data class Project(
 
     private val layerVideos get() = layers.flatMap { t -> t.layers.mapNotNull { it.video } }
 
+    /** Whether it has something that only version 7 knows. */
+    private val cleans get() = tracks.orEmpty().any { it.settings.shape.noise != 0 }
+
     /** Whether it has something that only version 6 knows. */
     private val captions get() = subtitles.orEmpty().any { !it.isSimple }
 
@@ -126,7 +129,7 @@ data class Project(
     fun toJson(): String = JSONObject()
         .put("format", FORMAT)
         // Older versions of the app can open what they know.
-        .put("version", if (captions) VERSION else if (mixes) BEFORE_CAPTIONS else if (canvas == null && rate == null && !sdr && !shapes && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else BEFORE_LAYERS)
+        .put("version", if (cleans) VERSION else if (captions) BEFORE_NOISE else if (mixes) BEFORE_CAPTIONS else if (canvas == null && rate == null && !sdr && !shapes && segments.all { it.effects.isNone && it.motion.isUsual }) BEFORE_EFFECTS else BEFORE_LAYERS)
         .put("sources", sources.toArray { put("uri", it.uri).put("name", it.name).put("size", it.size).put("frames", it.frames) })
         .put("segments", segments.toArray { write(it) })
         .put("canvas", canvas?.let { JSONObject().put("width", it.width).put("height", it.height) })
@@ -156,7 +159,8 @@ data class Project(
     companion object {
         private const val FORMAT = "reelseam-project"
         private const val OLD_FORMAT = "avidmuxport-project" // the app's former name
-        private const val VERSION = 6
+        private const val VERSION = 7
+        private const val BEFORE_NOISE = 6
         private const val BEFORE_CAPTIONS = 5
         private const val BEFORE_LAYERS = 4
         private const val BEFORE_EFFECTS = 3
@@ -275,7 +279,7 @@ data class Project(
                 is Channels.Mix -> put("mix", c.count)
                 is Channels.Map -> put("map", JSONArray(c.inputs.map { it ?: -1 }))
             }
-            if (!s.shape.isNone) put("shape", JSONObject().put("compression", s.shape.compression.name.lowercase()).put("bass", s.shape.bassDb).put("middle", s.shape.middleDb).put("treble", s.shape.trebleDb).apply { if (s.shape.pitch != 0) put("pitch", s.shape.pitch) })
+            if (!s.shape.isNone) put("shape", JSONObject().put("compression", s.shape.compression.name.lowercase()).put("bass", s.shape.bassDb).put("middle", s.shape.middleDb).put("treble", s.shape.trebleDb).apply { if (s.shape.pitch != 0) put("pitch", s.shape.pitch); if (s.shape.noise != 0) put("noise", s.shape.noise) })
             if (track.tempo != 100) put("tempo", track.tempo)
             if (s.fadeInMs > 0) put("fadeInMs", s.fadeInMs)
             if (s.fadeOutMs > 0) put("fadeOutMs", s.fadeOutMs)
@@ -303,7 +307,7 @@ data class Project(
             }
             val shape = optJSONObject("shape")?.run {
                 val compression = Compression.entries.find { it.name.lowercase() == getString("compression") } ?: throw JSONException("unknown compression")
-                SoundShape(compression, getInt("bass"), getInt("middle"), getInt("treble"), optInt("pitch"))
+                SoundShape(compression, getInt("bass"), getInt("middle"), getInt("treble"), optInt("pitch"), optInt("noise"))
             } ?: SoundShape.NONE
             return ProjectTrack(
                 number("sound"),

@@ -590,7 +590,15 @@ Design one reusable, versioned cross-app contract in Phase 8 that also powers al
 
 ---
 
-## Phase 9: modular on-device AI add-ons (not started)
+## Phase 9: modular on-device AI add-ons (noise removal built and tested on a phone, the others open)
+
+**Noise removal needs no add-on:** a model of 0.3 MB does it in the main app, without a sidecar file (2 January 2027, decisions 97 and 98 in
+[docs/design-decisions.md](docs/design-decisions.md)). The checks are in [docs/phase-9-checks.md](docs/phase-9-checks.md).
+The other two are not started. The user chose person background removal as the next one (2 January 2027).
+
+**For later: "best quality" noise removal as an optional add-on** (the user's choice, 2 January 2027; not started, no date). DeepFilterNet3 did clearly
+better on the desktop than the model in the app: PESQ 3.18 against 2.39, with 2.17 for no noise removal. But it needs about 17 times as long, and its
+program has 27 MB. The model in the app stays as it is, and works without the add-on. First measure speed and memory on a phone. The numbers are in decision 97.
 
 Each capability below ships as its own standalone APK built on the **ReelSeam Add-On Protocol v1** from Phase 8, inheriting all signature-security, offline, versioning, progress/cancel, crash-isolation, and on-device memory/speed smoke-test requirements. Add-ons ship independently in the order chosen by the user.
 

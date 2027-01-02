@@ -294,7 +294,7 @@ class ProjectsTest : ScreenTest() {
         File(host.documents, "bad.reelseam").writeText("{\"format\":\"reelseam-project\",\"version\":1}")
         model.open(listOf(host.document("bad.reelseam")))
         waitFor("message") { state.message == "This project file is damaged." }
-        File(host.documents, "new.reelseam").writeText("{\"format\":\"reelseam-project\",\"version\":7}")
+        File(host.documents, "new.reelseam").writeText("{\"format\":\"reelseam-project\",\"version\":8}")
         model.open(listOf(host.document("new.reelseam")))
         waitFor("message") { state.message?.contains("newer version") == true }
         assertNull(state.draft)

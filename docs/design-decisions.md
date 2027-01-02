@@ -1399,7 +1399,16 @@ and makes the add-on about 130 MB larger. In English it was not better (decision
 - STOI says how well speech is understood. It does not get better: this makes noisy speech more pleasant, not clearer.
 - **License:** the model file holds exactly the 87,502 numbers of `rnn_data.c` in RNNoise 0.1 (compared), which is under the BSD 3-clause license.
 - **Size:** `libavfilter.so` grows from 389,208 to 415,144 bytes, and the model takes 127,366 bytes in the APK: about 0.15 MB together.
-- **Not measured:** RNNoise 0.2 (1.4 MB of weights, BSD) and DeepFilterNet3 (MIT or Apache 2.0; its command line program has 27 MB, so it would be an add-on). Both are newer and may well sound better. `NoiseRemover` in `noise.cpp` is the only place that knows the filter, so another one can take its place.
+- **Newer models,** measured later on the same recordings as they are, with as much noise as voice (0 dB), and without noise, where 4.64 is unchanged:
+
+| Model | PESQ as recorded | PESQ at 0 dB | PESQ without noise | STOI as recorded | Time for 1 s of mono |
+|---|---|---|---|---|---|
+| none | 2.17 | 1.52 | 4.64 | 0.919 | |
+| `arnndn std`, in the app | 2.39 | 1.75 | 4.18 | 0.915 | 6 ms |
+| RNNoise 0.2 (1.4 MB of weights, BSD) | 2.56 | 1.95 | 3.98 | 0.927 | 6 ms |
+| DeepFilterNet3 (MIT or Apache 2.0, a program of 27 MB) | **3.18** | **2.60** | **4.54** | **0.941** | 103 ms |
+
+- DeepFilterNet3 is clearly the best, also for clean speech, and the one with the highest STOI. It is about 17 times slower. RNNoise 0.2 is a little better with noise and a little worse without. The user has not chosen to change the model. `NoiseRemover` in `noise.cpp` is the only place that knows the filter, so another one can take its place.
 
 ### 98. It is a setting of the track, not a cleaned copy
 

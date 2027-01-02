@@ -22,6 +22,6 @@ Back up the app's data first (`AGENTS.md`).
 
 1. Noisy speech, "Remove noise" at 100, 50 and 0 while it plays: no gaps in the sound, and the change can be heard. Also in landscape.
 2. An export of it: the same sound as in the preview, in time with the picture, and the same length.
-3. Time: ten minutes of stereo with and without it. The budget is 0.1 s more for each second.
+3. Time: ten minutes of stereo with and without it (`SoundTracksTest#noiseRemoval`). The budget is 0.1 s more for each second.
 4. Undo, redo, save, close and open the project; collect it and open the collected one.
 5. An edit without it still exports as a copy.

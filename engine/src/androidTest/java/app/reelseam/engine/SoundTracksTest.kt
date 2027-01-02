@@ -338,6 +338,36 @@ class SoundTracksTest {
         }
     }
 
+    /** Steady noise goes, the length stays, and ten minutes of stereo take at most 0.1 s more for each second. Without it, sound is still copied. */
+    @Test
+    fun noiseRemoval() {
+        NoiseModel.from(InstrumentationRegistry.getInstrumentation().targetContext)
+        Clips.openSound("sounds/vbr.mp3").use { noisy ->
+            fun edit(source: VideoSource, noise: Int, encoding: Encoding? = pcm) =
+                only(source, SoundTrack(SoundFrom.Added(noisy), encoding = encoding, shape = SoundShape(noise = noise)))
+            Clips.open("h264_bf.mp4").use { source ->
+                val (before, after) = listOf(0, 100).map { wavOf(edit(source, it)) }
+                assertEquals(before.channels.map { it.size }, after.channels.map { it.size })
+                // Between the beeps, when it has heard the noise for a second.
+                fun hiss(w: Wav) = w.channels[0].let { c -> sqrt((w.rate * 5 / 4..<w.rate * 7 / 4).sumOf { c[it].toDouble() * c[it] } / (w.rate / 2)) }
+                val less = 20 * log10(hiss(before) / (hiss(after) + 1e-9))
+                println("noise: %.1f dB less".format(less))
+                assertTrue("only $less dB less noise", less > 15)
+                assertEquals(listOf(true), edit(source, 0, null).isCopied(Container.Mp4))
+                assertEquals(listOf(false), edit(source, 1, null).isCopied(Container.Mp4))
+            }
+            Clips.open("sounds/long.mp4").use { source ->
+                val seconds = edit(source, 0).durationUs / 1e6
+                val (without, with) = listOf(0, 100).map { noise ->
+                    val start = System.nanoTime()
+                    soundFile(edit(source, noise), 0) { (System.nanoTime() - start) / 1e9 }
+                }
+                println("%.0f s of stereo: %.1f s without, %.1f s with noise removal".format(seconds, without, with))
+                assertTrue("${with - without} s more for $seconds s", with - without < 0.1 * seconds)
+            }
+        }
+    }
+
     // Added files
 
     private val files = listOf(

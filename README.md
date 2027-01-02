@@ -16,7 +16,7 @@ Android 10+ · arm64-v8a · GPL-3.0-or-later
 
 ## Edit video without an unnecessary quality loss
 
-ReelSeam is an offline video editor for Android phones. It can copy compatible video and audio streams when cutting or joining, so those operations do not require a new encode. Choose re-encoding for frame-accurate boundaries, effects, or a different output format. Files stay on your device; the app does not request internet access.
+ReelSeam is an offline video editor for Android phones. It can copy compatible video and audio streams when cutting or joining, so those operations do not require a new encode. Choose re-encoding for frame-accurate boundaries, effects, or a different output format. Files stay on your device; the app does not request internet access. Exports leave out the recording location unless you turn it on.
 
 ### Editing and image tools
 
@@ -27,9 +27,9 @@ ReelSeam is an offline video editor for Android phones. It can copy compatible v
 
 ### Audio, subtitles, and export
 
-- Manage multiple audio tracks; import audio, record voice, align recordings, and adjust gain, timing, EQ, compression, pitch, and noise.
-- Open or create SRT and ASS subtitles and chapters. Automatic speech captions are available through the separate ReelSeam Captions add-on and run on-device.
-- Export video, audio, image sequences, contact sheets, GIF, and animated WebP. Use presets, templates, batches, and an export queue for repeat work.
+- Manage multiple audio tracks; import audio, record voice, align recordings, and adjust gain, timing, EQ, compression, and pitch.
+- Add SRT and ASS subtitle files that follow your cuts, and save named markers as chapters. In 0.8.0 alpha, you can also edit subtitle texts (not ASS), save them as SRT, and make captions from speech on your phone with the separate ReelSeam Captions add-on.
+- Export video, audio, image sequences, contact sheets, GIF, and animated WebP. 0.8.0 alpha adds presets, templates, batches, and an export queue for repeat work.
 - Save and reopen projects, recover edits after a crash, and open videos from Android sharing and file apps.
 
 ## Screenshots
@@ -42,14 +42,16 @@ ReelSeam is an offline video editor for Android phones. It can copy compatible v
 
 The latest stable release is **0.6.0**. **0.8.0 alpha** is available for evaluation and includes the export queue, presets, templates, batch exports, collected projects, and automatic captions through the separate add-on. Alpha builds may have unfinished behavior; see the release notes and [known limitations](#known-limitations) before use.
 
-1. Download the `arm64-v8a` ReelSeam APK from the [latest release](https://github.com/SkyDontFall/ReelSeam/releases/latest). To try 0.8.0 alpha, choose its [release page](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.8.0-alpha).
+**Before you install the alpha,** save your important projects as files. Going back to 0.6.0 needs an uninstall, which deletes the app's data, and 0.6.0 cannot open projects that use newer features.
+
+1. Download `ReelSeam-<version>.apk` (not the `-debug` file) from the [latest release](https://github.com/SkyDontFall/ReelSeam/releases/latest). To try 0.8.0 alpha, get it from its [release page](https://github.com/SkyDontFall/ReelSeam/releases/tag/v0.8.0-alpha).
 2. Install it on a device running Android 10 or later.
 3. Open a video in ReelSeam, or share it from another app and choose **Open with ReelSeam**.
-4. For automatic captions, install the matching ReelSeam Captions add-on APK from the same release.
+4. For automatic captions (0.8.0 alpha only), also install `ReelSeam-Captions-<version>.apk` from the same release page.
 
 ## Supported formats
 
-ReelSeam supports common video containers including MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB, and MXF. It can export video, audio-only files, still images, image sequences, contact sheets, GIF, and animated WebP. Encoding options include supported device hardware codecs and bundled software encoders. Container and codec combinations vary by device and source file; see the [format compatibility guide](docs/formats.md).
+ReelSeam supports common video containers including MP4, MOV, MKV, MPEG-TS, AVI, FLV, WMV, MPG, VOB, and MXF. It can export video, audio-only files, still images, image sequences, contact sheets, GIF, and animated WebP. Video exports go to MP4, MKV, MOV, MPEG-TS, FLV, MPG (copies of MPEG-1 and MPEG-2 video only), or raw H.264/HEVC. Encoding options include supported device hardware codecs and bundled software encoders. Container and codec combinations vary by device and source file; see the [format compatibility guide](docs/formats.md).
 
 ## Known limitations
 
@@ -57,19 +59,26 @@ ReelSeam supports common video containers including MP4, MOV, MKV, MPEG-TS, AVI,
 - Stream-copy cuts follow keyframe boundaries. Hybrid smart-cut is not yet available in the app UI.
 - Re-encoding drops Dolby Vision and HDR10+ dynamic metadata.
 - Playback previews may not show every effect exactly as exported. The still picture and export apply the edit.
-- Android may limit long background exports. See the release notes and in-app information for current constraints.
+- Android 15 and later usually limits background exports to 6 hours a day.
+- Automatic captions write down clear English speech well. Other languages can be clearly worse (measured: German and Spanish).
+- Text drawn into the picture uses one bundled font, Noto Sans Regular.
+- Lining up two recordings listens to the first 30 minutes of each and does not correct drift.
+- Version 0.5.0 cannot open projects saved by 0.6.0 or later.
 
 ## Build from source
 
-Requirements: Android SDK (compile SDK 37, minimum SDK 29), Java 17, Android NDK `30.0.16248370`, and CMake.
+Requirements: Android SDK (compile SDK 37, minimum SDK 29), Java 17, Android NDK `30.0.16248370`, and CMake 4.1.2.
+
+FFmpeg is not in Git, so build it once before the app. Run that step in Windows with MSYS2 (the tested setup) or in Linux (not tested yet); [engine/ffmpeg/README.md](engine/ffmpeg/README.md) lists the tools it needs.
 
 ```bash
 git clone https://github.com/SkyDontFall/ReelSeam.git
 cd ReelSeam
-./gradlew :app:assembleRelease
+ANDROID_NDK=/path/to/ndk engine/ffmpeg/build.sh
+./gradlew :app:assembleDebug
 ```
 
-To install a side-by-side test build without replacing app data:
+The debug APK is signed with your own debug key, so it cannot replace a downloaded release. To install a side-by-side test build without replacing app data:
 
 ```bash
 ./gradlew :app:installDebug -PcheckId

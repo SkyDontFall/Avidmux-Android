@@ -2,7 +2,7 @@
 
 The criteria are in `BUILD_PROMPT.md`, the decisions and numbers in [design-decisions.md](design-decisions.md), section 10.
 
-**Status:** noise removal is built and tested on the desktop. No phone has shown it yet. The other two capabilities are not started.
+**Status:** noise removal is built, and tested on the desktop and on the test phone. Nobody has listened to it on a phone yet. The other two capabilities are not started.
 
 ## Desktop tests
 
@@ -16,12 +16,19 @@ The criteria are in `BUILD_PROMPT.md`, the decisions and numbers in [design-deci
 **Result, 2 January 2027:** all 532 unit tests pass, lint has 0 errors, and both apps build with the new FFmpeg. 22 of the 23 engine test programs
 pass. `smart_test`, an experiment outside the product, fails with the same output as before this phase.
 
-## To check on the test phone
+## Checks on the test phone (Android 16, 2 January 2027)
 
-Back up the app's data first (`AGENTS.md`).
+All 75 engine tests and all 37 app tests passed, with the new FFmpeg. One engine test first lacked its clip and passed when run again. Then, in the
+app, with 30 seconds of speech in noise:
 
-1. Noisy speech, "Remove noise" at 100, 50 and 0 while it plays: no gaps in the sound, and the change can be heard. Also in landscape.
-2. An export of it: the same sound as in the preview, in time with the picture, and the same length.
-3. Time: ten minutes of stereo with and without it (`SoundTracksTest#noiseRemoval`). The budget is 0.1 s more for each second.
-4. Undo, redo, save, close and open the project; collect it and open the collected one.
-5. An edit without it still exports as a copy.
+| Check | Result |
+|---|---|
+| Noise and voice (`SoundTracksTest#noiseRemoval`) | Noise 35.1 dB quieter, voice 0.3 dB, the same length |
+| Time for 640 s of stereo | 12.5 s with it, 1.2 s without: 0.02 s more for each second, the limit is 0.1 s |
+| Playing at 100 % and 50 %, and in landscape | No gaps: Android's mixer counted 0 underruns. At 100 %, each full run was exactly 30 s |
+| Export with it | Picture copied bit for bit, 30 s, not shifted, and the same sound as the filter on the desktop (43 dB above the difference, after AAC) |
+| Export without it | Picture and sound copied |
+| Undo, redo, collecting, opening the collected project, restart of the app | The value stays right each time |
+
+**Still open:** listening to it on a phone. The speaker was at volume 0 during these checks. Opening the audio panel pauses playing, so the value cannot
+be changed while it plays.
